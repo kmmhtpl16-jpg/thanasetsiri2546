@@ -12683,7 +12683,9 @@ function xsInvState(){
   var adj=XS.adj||{on:false}, kiu=srcK, adjDays=null, adjBad=false, adjFrom=null;
   /* ค่าที่แก้ผูกกับยอดท่าจ่ายตอนแก้ — ถ้ายอดต้นทางเปลี่ยน (ติ๊กแหล่ง/เปลี่ยนช่วง) กลับไปใช้ยอดใหม่ */
   if(adj.totalSrc!==srcK){ adj.total=String(srcK); adj.totalSrc=srcK; }
-  if(adj.days) days.forEach(function(x){ var o=adj.days[x.d]; if(o && o.src!==x.src) delete adj.days[x.d]; });   /* ยอดต้นทางวันนั้นเปลี่ยน → ทิ้งค่าที่แก้ (ไม่กลับมาอีกแม้ยอดเปลี่ยนกลับ) */
+  /* ยอดต้นทางวันนั้นเปลี่ยน หรือวันนั้นหายจากรายการ → ทิ้งค่าที่แก้ (ไม่กลับมาอีกแม้ยอดเปลี่ยนกลับ) */
+  if(adj.days){ var cur={}; days.forEach(function(x){ cur[x.d]=x.src; });
+    Object.keys(adj.days).forEach(function(d){ if(!Object.prototype.hasOwnProperty.call(cur,d) || adj.days[d].src!==cur[d]) delete adj.days[d]; }); }
   /* ช่องว่าง = ผิด (ต้องพิมพ์ 0 เองถ้าไม่วางบิลวันนั้น) กันลบค่าแล้วยอดหายโดยไม่รู้ตัว */
   var pk=function(v){ v=String(v==null?'':v).trim(); if(v===''){ adjBad=true; return 0; } var n=Number(v); if(!isFinite(n) || n<0){ adjBad=true; return 0; } return xsR2(n); };
   if(adj.on){
