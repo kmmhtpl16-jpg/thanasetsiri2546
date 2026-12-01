@@ -1848,7 +1848,7 @@ select{color-scheme:light;}
       <!-- ── ซื้อทรายท่าอื่น ── -->
       <div class="xs-pane" id="xs-jr" style="display:none">
         <div class="card">
-          <div class="card-title">📄 นำเข้าไฟล์สรุปเที่ยว (PDF)</div>
+          <div class="card-title">📄 นำเข้าไฟล์สรุปเที่ยว (PDF) หรือใบวางบิล (Excel)</div>
           <div class="frow">
             <label>ท่าที่ซื้อ <input type="text" id="xsJrSup" value="จิราวัฒน์"></label>
             <label>ส่งให้โครงการ <select id="xsJrProj" class="xs-sel"></select></label>
@@ -1856,10 +1856,10 @@ select{color-scheme:light;}
             <label>ค่าเที่ยว (บาท/เที่ยว) <input type="number" id="xsJrFreight" value="" placeholder="0" step="0.01" style="width:110px;min-width:110px"></label>
           </div>
           <div class="drop-zone" style="margin-top:12px">
-            <input type="file" accept="application/pdf,.pdf" onchange="xsJrFile(event)">
+            <input type="file" accept="application/pdf,.pdf,.xlsx,.xls" onchange="xsJrFile(event)">
             <div class="dico">📂</div>
-            <p><strong>แตะหรือลากไฟล์ PDF สรุปเที่ยวมาวางที่นี่</strong></p>
-            <p>ระบบอ่านตารางให้เอง · ตรวจเลขบิลซ้ำ · เทียบยอดกับตารางสรุปท้ายไฟล์</p>
+            <p><strong>แตะหรือลากไฟล์ PDF สรุปเที่ยว หรือ Excel ใบวางบิลมาวางที่นี่</strong></p>
+            <p>ระบบอ่านตารางให้เอง · ตรวจเลขบิลซ้ำ · เทียบยอดกับตารางสรุปท้ายไฟล์ · Excel: เตือนทะเบียน/เลขบิลที่น่าจะพิมพ์ผิด</p>
           </div>
           <div id="xsJrPreview" style="margin-top:12px"></div>
         </div>
@@ -11831,13 +11831,15 @@ function xsDrawRc(){
     +'<div class="kpi-card"><div class="kpi-label">📦 คงเหลือในกอง</div><div class="kpi-val">'+xsN(bal)+'</div><div class="kpi-unit">คิว'+(lastCount?' · นับจริงล่าสุด '+xsTh(lastCount.date)+(tadj?' (ปรับรวม '+(tadj>0?'+':'')+xsN(tadj)+')':''):(tsale?'':' · ยังไม่หักยอดรุ่งชัยขาย'))+'</div></div>';
   xsRcTypeChanged();
 }
-function xsExtWrite(mut){
+function xsExtWrite(mut, also){
   return db.runTransaction(function(tx){
     return tx.get(xsRef('ext_sand')).then(function(d){
       var rows=(d.exists && Array.isArray(d.data().rows)) ? d.data().rows.slice() : [];
       var next=mut(rows); if(!next) throw new Error('ยกเลิก');
-      tx.set(xsRef('ext_sand'), {rows:next, updatedAt:new Date().toISOString(), updatedBy:xsWho()});
-      return next;
+      return Promise.resolve(also ? also(tx, rows, next) : null).then(function(){
+        tx.set(xsRef('ext_sand'), {rows:next, updatedAt:new Date().toISOString(), updatedBy:xsWho()});
+        return next;
+      });
     });
   }).then(function(next){ XS.ext=next; return next; });
 }
@@ -11867,7 +11869,7 @@ function xsRowDel(id){
     var t=rows.filter(function(x){return x.id===id;})[0];
     if(t && t.invDoc) throw new Error('แถวนี้เพิ่งถูกวางบิล ('+t.invDoc+')');
     return rows.filter(function(x){ return x.id!==id; });
-  }).then(function(){ toast('ลบแล้ว'); xsSub(XS.sub); }).catch(function(e){ alert('ลบไม่สำเร็จ: '+e.message); });
+  }, function(tx, rows){ return xsJrXlDelTrips(db, tx, rows.filter(function(x){return x.id===id;})[0]); }).then(function(){ toast('ลบแล้ว'); xsSub(XS.sub); }).catch(function(e){ alert('ลบไม่สำเร็จ: '+e.message); });
 }
 function xsStockSave(list){
   return xsRef('ext_cfg').set({stock:list, updatedAt:new Date().toISOString(), updatedBy:xsWho()},{merge:true}).then(function(){ XS.cfg.stock=list; xsDrawRc(); });
@@ -11939,6 +11941,8 @@ function xsPdfLib(){
 function xsJrFile(evt){
   var f=evt.target.files[0]; evt.target.value=''; if(!f) return;
   var pv=document.getElementById('xsJrPreview'); pv.innerHTML='<div class="smsg info">⏳ กำลังอ่าน '+xsEsc(f.name)+'…</div>';
+  var seq=++XS_XL_SEQ; XS.jr=null; XS.jrX=null; XS.jrXfp='';
+  if(/\.xlsx?$/i.test(f.name)){ xsJrXlFile(f, seq); return; }
   var fr=new FileReader();
   fr.onload=function(){
     xsPdfLib().then(function(lib){ return lib.getDocument({data:new Uint8Array(fr.result)}).promise; })
@@ -11947,9 +11951,11 @@ function xsJrFile(evt){
       return Promise.all(ps);
     }).then(function(tcs){
       var lines=[]; tcs.forEach(function(tc){ lines=lines.concat(xsLines(tc.items.map(function(it){ return {str:it.str,x:it.transform[4],y:it.transform[5]}; }))); });
+      if(seq!==XS_XL_SEQ) return;
       var p=xsParseJr(lines); p.file=f.name; XS.jr=p; xsJrPreview();
-    }).catch(function(e){ pv.innerHTML='<div class="smsg err">❌ อ่านไฟล์ไม่ได้: '+xsEsc(e.message)+'</div>'; });
+    }).catch(function(e){ if(seq===XS_XL_SEQ) pv.innerHTML='<div class="smsg err">❌ อ่านไฟล์ไม่ได้: '+xsEsc(e.message)+'</div>'; });
   };
+  fr.onerror=function(){ if(seq===XS_XL_SEQ) pv.innerHTML='<div class="smsg err">❌ อ่านไฟล์ไม่ได้</div>'; };
   fr.readAsArrayBuffer(f);
 }
 function xsJrKnownBills(sup){ var s={}; xsExt('jr').forEach(function(x){ if((x.sup||'')===sup) (x.bills||[]).forEach(function(b){ s[b]=x.date; }); }); return s; }
@@ -11971,7 +11977,10 @@ function xsJrPreview(){
   var manD={}; xsExt('jr').forEach(function(x){ if(x.manual && (x.sup||'')===sup) manD[x.date]=1; });
   var manHit=dNew.filter(function(d){ return manD[d.date]; });
   if(manHit.length) chk.push('❌ วันที่ '+manHit.map(function(d){return xsTh(d.date);}).join(', ')+' เคยกรอกเองไว้แล้ว — ลบรายการกรอกเองวันนั้นก่อน ไม่งั้นยอดซ้ำ');
-  if(mism.length || manHit.length) ok=false;
+  var projP=document.getElementById('xsJrProj').value, fdP={}; xsExt('jr').forEach(function(x){ if(!x.manual && (x.sup||'')===sup && x.project===projP) fdP[x.date]=1; });
+  var dayHit=dNew.filter(function(d){ return fdP[d.date]; });
+  if(dayHit.length) chk.push('❌ วันที่ '+dayHit.map(function(d){return xsTh(d.date);}).join(', ')+' โครงการนี้มีแถวจากไฟล์อื่นอยู่แล้ว (บิลคนละชุด) — ลบแถวเดิมก่อนแล้วนำเข้าทั้งวันใหม่');
+  if(mism.length || manHit.length || dayHit.length) ok=false;
   var price=parseFloat(document.getElementById('xsJrPrice').value)||0, frt=parseFloat(document.getElementById('xsJrFreight').value)||0;
   var body=dNew.map(function(d){ return '<tr><td>'+xsTh(d.date)+'</td><td class="r">'+d.trips+'</td><td class="r">'+xsN(d.tons)+'</td><td class="r">'+xsN(d.kiu)+'</td><td class="r">'+xsN(d.kiu*price)+'</td><td class="r">'+xsN(d.trips*frt,0)+'</td></tr>'; }).join('');
   var tT=dNew.reduce(function(a,d){return a+d.trips;},0), tK=dNew.reduce(function(a,d){return a+d.kiu;},0);
@@ -11994,10 +12003,343 @@ function xsJrCommit(){
     var add=days.map(function(d){ return {id:'j'+d.date.replace(/-/g,'')+Math.random().toString(36).slice(2,7), src:'jr', sup:sup, date:d.date, project:proj,
       trips:d.trips, tons:d.tons, kiu:d.kiu, bills:d.bills, buy:price, freight:frt, file:file, by:who, at:now}; })
       .filter(function(r){ return !r.bills.some(function(b){ return known[b]; }); });
+    if(add.length<days.length) throw new Error('มีคนนำเข้าบางวันของไฟล์นี้ไปแล้วหลังพรีวิว — เลือกไฟล์ใหม่อีกครั้งเพื่อตรวจ (ไม่ได้บันทึกอะไร)');
+    var manX=add.filter(function(r){ return rows.some(function(x){ return x.src==='jr' && x.manual && (x.sup||'')===sup && x.date===r.date; }); });
+    if(manX.length) throw new Error('วันที่ '+xsTh(manX[0].date)+' เพิ่งมีรายการกรอกเอง — ลบรายการกรอกเองวันนั้นก่อน ไม่งั้นยอดซ้ำ');
+    var dayX=add.filter(function(r){ return rows.some(function(x){ return x.src==='jr' && !x.manual && (x.sup||'')===sup && x.project===proj && x.date===r.date; }); });
+    if(dayX.length) throw new Error('วันที่ '+xsTh(dayX[0].date)+' โครงการนี้มีแถวจากไฟล์อื่นอยู่แล้ว — ลบแถวเดิมก่อนแล้วนำเข้าทั้งวันใหม่');
     if(!add.length) throw new Error('ไม่มีเที่ยวใหม่ (มีคนนำเข้าไปแล้ว)');
     return rows.concat(add);
   }).then(function(){ toast('✅ บันทึกทรายซื้อแล้ว'); XS.jr=null; xsJrPreview(); xsDrawJr(); })
     .catch(function(e){ alert('บันทึกไม่สำเร็จ: '+e.message); });
+}
+/* ══════════ นำเข้า Excel ใบวางบิลจิราวัฒน์ (B6c · 30 พ.ย. 69) ══════════
+   ใช้คู่กับนำเข้า PDF เดิม: แถวสรุปรายวันลง os_config/ext_sand แบบเดิม (src:'jr', bills, file) + fmt:'xlsx'
+   รายเที่ยวลง ext_sand_trips/{jr_<ท่า>_<เลขบิล>} (สร้างแบบต้องยังไม่มี ใน transaction เดียวกับแถวสรุปของวันนั้น)
+   1 วันในไฟล์ = 1 transaction · วันไหนล้ม = วันนั้นไม่มีอะไรถูกเขียน กดนำเข้าซ้ำได้ (วันที่สำเร็จแล้วถูกข้าม)
+   ฟังก์ชัน xsXl* / xsParseJrXlsx / xsJrXlCheck / xsJrXlSaveDay ไม่แตะหน้าจอ → ทดสอบใน node ได้ */
+var XS_XL_MAX_TRIPS_DAY=400;   /* เพดานเที่ยวต่อวัน (1 transaction เขียนได้ 500) */
+/* นับเป็นหน่วย UTF-16 = เท่ากับ size() ของกฎ Firestore (ทดสอบบน Emulator: emoji 1 ตัว = 2 · "ที่" = 3)
+   ตัดไม่ให้เกิน n หน่วย และไม่ผ่าคู่ surrogate (emoji ไม่ขาดครึ่ง) */
+function xsLen(s){ return String(s==null?'':s).length; }
+function xsCut(s,n){ s=String(s==null?'':s); if(s.length<=n) return s; var c=s.slice(0,n), last=c.charCodeAt(c.length-1); return (last>=0xD800 && last<=0xDBFF) ? c.slice(0,-1) : c; }
+function xsXlTxt(v){ return v==null?'':String(v).replace(/\s+/g,' ').trim(); }
+/* วันที่: เลขวันของ Excel (ปีอาจเป็น พ.ศ.) หรือข้อความ 19/11/2569 · 19/11/69 → 'YYYY-MM-DD' (ค.ศ.) หรือ null */
+function xsXlDate(v){
+  var y,m,d;
+  if(typeof v==='number'){
+    if(!isFinite(v) || v<1 || v>3000000) return null;
+    var dt=new Date(Math.round((Math.floor(v)-25569)*86400000));
+    y=dt.getUTCFullYear(); m=dt.getUTCMonth()+1; d=dt.getUTCDate();
+  } else {
+    var s=xsXlTxt(v), mm=/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/.exec(s);
+    if(!mm) return null;
+    d=+mm[1]; m=+mm[2]; y=+mm[3]; if(y<100) y+=2500;   /* ปี 2 หลักในไฟล์ไทย = พ.ศ. */
+  }
+  if(y>2400) y-=543;
+  if(y<2020 || y>2100 || m<1 || m>12 || d<1 || d>31) return null;
+  var chk=new Date(Date.UTC(y,m-1,d));
+  if(chk.getUTCFullYear()!==y || chk.getUTCMonth()!==m-1 || chk.getUTCDate()!==d) return null;   /* 31/02 */
+  return y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+}
+/* เลขบิล: ตัดช่องว่าง · ขีดแบบต่าง ๆ → '-' · ตัวเลขล้วน (เต็มจำนวน) → ข้อความ */
+function xsXlBill(v){
+  if(typeof v==='number') return (Number.isSafeInteger(v) && v>=0 && v<1e12) ? String(v) : '';
+  return String(v==null?'':v).replace(/\s+/g,'').replace(/[‐-―−]/g,'-');
+}
+function xsXlTons(v){
+  var n=NaN;
+  if(typeof v==='number') n=v;
+  else { var s=xsXlTxt(v); if(/^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/.test(s)) n=parseFloat(s.replace(/,/g,'')); }   /* จุลภาคต้องคั่นหลักพันจริง (1,2 = ไม่รับ) */
+  return (isFinite(n) && n>0) ? Math.round(n*100)/100 : NaN;
+}
+function xsXlPlate(v){ return String(v==null?'':v).replace(/\s+/g,'').replace(/[‐-―−]/g,'-').replace(/\.+/g,''); }
+function xsXlFind(row, re){ for(var i=0;i<row.length;i++){ if(typeof row[i]==='string' && re.test(row[i].replace(/\s+/g,''))) return i; } return -1; }
+/* aoa = sheet_to_json(header:1, raw:true, defval:'') → {rows, summary, total, sumTot, bad, err} */
+function xsParseJrXlsx(aoa){
+  var out={rows:[], summary:{}, total:null, sumTot:null, bad:[], err:''};
+  if(!Array.isArray(aoa)){ out.err='อ่านแผ่นงานไม่ได้'; return out; }
+  var h=-1, c={};
+  for(var i=0;i<Math.min(aoa.length,80);i++){
+    var r=aoa[i]||[]; var cb=xsXlFind(r,/^เลขที่?บิล/), cp=xsXlFind(r,/^ทะเบียน/);
+    if(cb<0 || cp<0) continue;
+    c={d:xsXlFind(r,/^วันที่/), b:cb, p:cp, t:xsXlFind(r,/ตัน/), it:xsXlFind(r,/^รายการ/), cu:xsXlFind(r,/^ลูกค้า/)};
+    h=i; break;
+  }
+  if(h<0 || c.d<0 || c.t<0){ out.err='ไม่เจอหัวตาราง (ต้องมีคอลัมน์ วันที่ · เลขที่บิล · ทะเบียน · จำนวน(ตัน))'; return out; }
+  var mode='trip', s={};
+  for(var j=h+1;j<aoa.length;j++){
+    var row=aoa[j]||[], line=j+1;
+    if(xsXlFind(row,/^จำนวนเที่ยว/)>=0){
+      mode='sum'; s={d:xsXlFind(row,/^วันที่/), tr:xsXlFind(row,/^จำนวนเที่ยว/), to:xsXlFind(row,/ตัน/), k:xsXlFind(row,/คิว/), pr:xsXlFind(row,/^ราคา/), amt:xsXlFind(row,/^เป็นเงิน/)};
+      continue;
+    }
+    if(mode==='trip'){
+      if(row.some(function(x){ return typeof x==='string' && /^รวม/.test(x.trim()); })){ var tt=xsXlTons(row[c.t]); if(tt>0) out.total={tons:tt}; continue; }
+      var rd=row[c.d], rb=row[c.b], rp=row[c.p], rt=row[c.t];
+      var any=[rd,rb,rp,rt].concat(c.it>=0?[row[c.it]]:[], c.cu>=0?[row[c.cu]]:[]).some(function(x){ return xsXlTxt(x)!==''; });   /* มีรายการ/ลูกค้าแต่ขาดคอลัมน์หลัก = แถวผิด (ไม่ข้ามเงียบ) */
+      if(!any) continue;
+      var date=xsXlDate(rd), bill=xsXlBill(rb), plate=xsXlPlate(rp), tons=xsXlTons(rt);
+      if(date && bill && plate && tons>0){
+        var rawN=typeof rt==='number'?rt:parseFloat(xsXlTxt(rt).replace(/,/g,''));
+        var rec={line:line, date:date, bill:bill, plate:plate, tons:tons, item:c.it>=0?xsXlTxt(row[c.it]):'', cust:c.cu>=0?xsXlTxt(row[c.cu]):''};
+        if(Math.abs(rawN*100-Math.round(rawN*100))>1e-6) rec.rounded=rawN;   /* ทศนิยมเกิน 2 ตำแหน่งจริง (ไม่ใช่เศษลอยของ Excel) */
+        out.rows.push(rec);
+      } else {
+        out.bad.push({line:line, why:(!date?'วันที่':!bill?'เลขบิล':!plate?'ทะเบียน':'ตัน')+'อ่านไม่ออก', text:[rd,rb,rp,rt].map(xsXlTxt).join(' | ')});
+      }
+    } else {
+      if(s.d<0 || s.tr<0) continue;
+      var sd=xsXlDate(row[s.d]), tr=row[s.tr];
+      var num=function(k){ var v=k>=0?row[k]:''; return typeof v==='number'&&isFinite(v)?v:NaN; };
+      if(sd && typeof tr==='number'){
+        if(out.summary[sd]) out.bad.push({line:line, why:'วันที่ซ้ำในตารางสรุป', text:sd});
+        out.summary[sd]={trips:tr, tons:Math.round(num(s.to)*100)/100, kiu:num(s.k), price:num(s.pr), amt:num(s.amt), line:line};
+      } else if(!sd && num(s.to)>0){
+        out.sumTot={tons:Math.round(num(s.to)*100)/100, kiu:Math.round(num(s.k)*100)/100, amt:Math.round(num(s.amt)*100)/100};
+      } else if(row.some(function(x){ return xsXlTxt(x)!==''; })){
+        out.bad.push({line:line, why:'แถวในตารางสรุปอ่านไม่ออก', text:row.map(xsXlTxt).filter(Boolean).join(' | ')});
+      }
+    }
+  }
+  return out;
+}
+/* ทะเบียน → ป้ายรถ · veh = {docId: {ownerName, canonical, active}} (vehicles ท่าทราย)
+   ตรงเต็ม (ตัดช่องว่าง/จุด) = รู้จัก · ตรงแค่ตัวเลขล้วน = เดา ต้องยืนยัน · ไม่เจอ = ไม่รู้จัก + เดาทะเบียนที่ต่าง 1 ตัว */
+function xsJrXlPlate(plate, veh){
+  veh=veh||{}; var keys=Object.keys(veh), np=xsXlPlate(plate), nd=np.replace(/[^0-9]/g,'');
+  var lab=function(k,how){ var v=veh[k]||{}, ow=String(v.ownerName||'').trim();
+    return {how:how, key:k, owner:ow, label:/รุ่งชัย/.test(ow)?'รถรุ่งชัย':(ow?'รถร่วม ('+ow+')':'มีในทะเบียนรถ (ไม่ระบุเจ้าของ)')}; };
+  for(var i=0;i<keys.length;i++) if(xsXlPlate(keys[i])===np) return lab(keys[i],'exact');
+  var dig=keys.filter(function(k){ return nd && xsXlPlate(k).replace(/[^0-9]/g,'')===nd; });
+  if(dig.length===1) return lab(dig[0],'digits');
+  if(dig.length>1) return {how:'many', label:'ไม่รู้จัก', key:'', owner:'', many:dig};
+  var near=keys.filter(function(k){ var kd=xsXlPlate(k).replace(/[^0-9]/g,''); if(!nd || kd.length!==nd.length) return false;
+    var n=0; for(var q=0;q<kd.length;q++) if(kd[q]!==nd[q]) n++; return n===1; });
+  return {how:'none', label:'ไม่รู้จัก', key:'', owner:'', near:near.slice(0,3)};
+}
+function xsJrXlNums(bill){ var m=/^(\d+)(?:-(\d+))?$/.exec(bill); return m?[m[1]].concat(m[2]?[m[2]]:[]):[]; }
+/* ตรวจทั้งไฟล์ · ctx = {sup, price, known:{bill:date}, manualDates:{date:1}, veh}
+   → {block:[ข้อความ], warn:[{line,bill,msg}], fresh:[แถวใหม่], skipped:[แถวที่นำเข้าแล้ว], info:[...], daily, plates:{line:ป้าย}} */
+function xsJrXlCheck(p, ctx){
+  ctx=ctx||{}; var known=ctx.known||{}, block=[], warn=[], info=[], plates={};
+  if(p.err){ return {block:[p.err], warn:[], fresh:[], skipped:[], info:[], daily:[], plates:{}}; }
+  if(!p.rows.length) block.push('ไม่เจอแถวเที่ยวในไฟล์');
+  p.bad.forEach(function(b){ block.push('แถว '+b.line+': '+b.why+' ('+b.text+')'); });
+  var W=function(r,msg){ warn.push({line:r.line, bill:r.bill, msg:msg}); };
+  /* เลขบิล: ตัวอักษรแปลก = บล็อก · ซ้ำในไฟล์ = บล็อก */
+  var seen={};
+  p.rows.forEach(function(r){
+    if(!/^\d{1,12}(-\d{1,12})?$/.test(r.bill)) block.push('แถว '+r.line+': เลขบิล "'+r.bill+'" ต้องเป็นตัวเลข (ไม่เกิน 12 หลัก) หรือ ตัวเลข-ตัวเลข');
+    if(seen[r.bill]) block.push('เลขบิล '+r.bill+' ซ้ำในไฟล์ (แถว '+seen[r.bill]+' และ '+r.line+')'); else seen[r.bill]=r.line;
+  });
+  /* เลขเดี่ยวชนกับบิลอื่น (ในไฟล์ หรือที่นำเข้าแล้ว) = เตือน — อาจเป็นบิลเดียวกันที่พิมพ์ต่างกัน */
+  var numOwner={};
+  Object.keys(known).forEach(function(b){ xsJrXlNums(b).forEach(function(n){ (numOwner[n]=numOwner[n]||{})[b]='เคยนำเข้า '+known[b]; }); });
+  p.rows.forEach(function(r){ xsJrXlNums(r.bill).forEach(function(n){ (numOwner[n]=numOwner[n]||{})[r.bill]='แถว '+r.line; }); });
+  var fresh=[], skipped=[], lastHead={};
+  p.rows.forEach(function(r){
+    if(known[r.bill]){ skipped.push(r); return; }
+    fresh.push(r);
+    var ns=xsJrXlNums(r.bill);
+    ns.forEach(function(n){ var o=numOwner[n]||{}; Object.keys(o).forEach(function(b){ if(b!==r.bill) W(r,'เลข '+n+' ไปซ้ำกับบิล '+b+' ('+o[b]+') — เช็กว่าเป็นคนละบิลจริง'); }); });
+    if(ns.length===2){ var hd=+ns[0], tl=+ns[1]; if(!(tl>hd && tl-hd<=2)) W(r,'เลขบิลหัว-หาง '+r.bill+' ไม่ต่อกัน (น่าจะพิมพ์ผิด)'); }
+    if(ns.length){ var hd2=+ns[0]; if(lastHead[r.date]!=null && hd2<lastHead[r.date]) W(r,'เลขบิลถอยหลัง (ก่อนหน้าในวันเดียวกัน '+lastHead[r.date]+')'); lastHead[r.date]=hd2; }
+    if(xsLen(r.plate)>30) block.push('แถว '+r.line+': ทะเบียนยาวเกิน 30 ตัวอักษร');
+    if(r.tons>=1000) block.push('แถว '+r.line+': น้ำหนัก '+r.tons+' ตัน เกินที่รับได้');
+    if(r.tons<15 || r.tons>40) W(r,'น้ำหนัก '+r.tons+' ตัน ผิดปกติ (ปกติ 15–40)');
+    if(r.rounded!=null) W(r,'น้ำหนักในไฟล์ '+r.rounded+' ตัน มีทศนิยมเกิน 2 ตำแหน่ง → ปัดเป็น '+r.tons);
+    if(r.item && !/ทราย/.test(r.item)) W(r,'รายการ "'+r.item+'" ไม่ใช่ทราย');
+    if(r.cust && !/ธนเศรษฐ์/.test(r.cust)) W(r,'ลูกค้า "'+r.cust+'" ไม่ใช่ธนเศรษฐ์ศิริ');
+    var pl=xsJrXlPlate(r.plate, ctx.veh); plates[r.line]=pl;
+    if(pl.how==='digits') W(r,'ทะเบียน '+r.plate+' ไม่ตรงเต็ม — เดาว่าเป็น '+pl.key+' ('+pl.label+')');
+    if(pl.how==='many') W(r,'ทะเบียน '+r.plate+' ตรงตัวเลขกับหลายคัน: '+pl.many.join(', '));
+    if(pl.how==='none') W(r,'ไม่รู้จักทะเบียน '+r.plate+(pl.near&&pl.near.length?' — น่าจะเป็น '+pl.near.join(' / ')+'?':''));
+  });
+  p.rows.forEach(function(r){ if(!plates[r.line]) plates[r.line]=xsJrXlPlate(r.plate, ctx.veh); });
+  /* เทียบตารางสรุปในไฟล์ (ทุกแถว ไม่ใช่แค่ใหม่) */
+  var daily=xsDaily(p.rows), sk=Object.keys(p.summary);
+  /* ต้องมีตารางสรุปรายวัน (Codex B6c r1) · เทียบ เที่ยว + ตัน + คิว (ตัน ÷ 1.5) · ไม่ใช้ราคา/เงินในไฟล์ (ราคาซื้อมาจากช่องราคา) */
+  if(!sk.length) block.push('ไฟล์นี้ไม่มีตารางสรุปรายวัน (วันที่ · จำนวนเที่ยว · ตัน · คิว) — เทียบยอดไม่ได้ ใช้ "กรอกเอง" แทน หรือขอไฟล์ใบวางบิลฉบับเต็ม');
+  else {
+    daily.forEach(function(d){ var s=p.summary[d.date];
+      if(!s) block.push('วันที่ '+d.date+' ไม่มีในตารางสรุปท้ายไฟล์');
+      else if(s.trips!==d.trips || !(Math.abs(s.tons-d.tons)<0.005)) block.push('วันที่ '+d.date+' ยอดไม่ตรงตารางสรุป (อ่านได้ '+d.trips+' เที่ยว '+d.tons+' ตัน · ตารางสรุป '+s.trips+' เที่ยว '+s.tons+' ตัน)');
+      else if(!(Math.abs(s.kiu-d.tons/1.5)<0.005)) block.push('วันที่ '+d.date+' คิวในตารางสรุป '+s.kiu+' ≠ ตัน ÷ 1.5 ('+Math.round(d.tons/1.5*100)/100+') — ไฟล์อาจใช้อัตราแปลงอื่น');
+      else if(isFinite(s.amt) && isFinite(s.price) && Math.abs(s.amt-s.kiu*s.price)>1) W({line:'-',bill:''},'วันที่ '+d.date+' เงินในตารางสรุป '+s.amt+' ≠ คิว × ราคาในไฟล์ ('+Math.round(s.kiu*s.price*100)/100+') — ใบวางบิลอาจคิดเงินผิด');
+    });
+    sk.forEach(function(k){ if(!daily.some(function(d){ return d.date===k; })) block.push('ตารางสรุปมีวันที่ '+k+' แต่ไม่มีเที่ยวของวันนั้น'); });
+  }
+  var sumT=Math.round(daily.reduce(function(a,d){ return a+d.tons; },0)*100)/100;
+  [['ยอดรวมท้ายตารางเที่ยว',p.total],['ยอดรวมท้ายตารางสรุป',p.sumTot]].forEach(function(x){
+    if(x[1] && !(Math.abs(x[1].tons-sumT)<0.005)) block.push(x[0]+' '+x[1].tons+' ตัน ≠ อ่านได้ '+sumT+' ตัน');
+  });
+  /* ราคาในไฟล์ ≠ ช่องราคา = เตือน (ไม่เปลี่ยนให้เอง) */
+  var prices={}; sk.forEach(function(k){ var pr=p.summary[k].price; if(isFinite(pr)) prices[pr]=1; });
+  var pl2=Object.keys(prices).map(Number);
+  if(pl2.length===1 && ctx.price!=null && Math.abs(pl2[0]-ctx.price)>0.001) W({line:'-',bill:''},'ไฟล์บอกราคา '+pl2[0]+' บาท/คิว แต่ช่องราคาซื้อเป็น '+ctx.price+' — เช็กก่อนบันทึก');
+  if(pl2.length>1) W({line:'-',bill:''},'ตารางสรุปในไฟล์มีหลายราคา: '+pl2.join(', '));
+  /* เงินในไฟล์: ไม่มีราคา/เงิน = เตือนว่าไม่ได้ตรวจ · ยอดเงินรวมท้ายตาราง ≠ ผลรวมรายวัน = เตือน (เงินที่บันทึกคิดจากช่องราคาเสมอ) */
+  if(sk.length && sk.some(function(k){ return !isFinite(p.summary[k].price) || !isFinite(p.summary[k].amt); })) W({line:'-',bill:''},'ตารางสรุปบางวันไม่มีราคา/เงิน — ไม่ได้ตรวจยอดเงินในไฟล์วันนั้น');
+  if(p.sumTot && isFinite(p.sumTot.amt) && sk.every(function(k){ return isFinite(p.summary[k].amt); })){
+    var sa=sk.reduce(function(a,k){ return a+p.summary[k].amt; },0);
+    if(Math.abs(sa-p.sumTot.amt)>1) W({line:'-',bill:''},'เงินรวมท้ายตารางสรุป '+p.sumTot.amt+' ≠ ผลรวมรายวัน '+Math.round(sa*100)/100);
+  }
+  var dNew=xsDaily(fresh), skD={}; skipped.forEach(function(r){ skD[r.date]=1; });
+  dNew.forEach(function(d){
+    /* วันที่นำเข้าไปแล้วบางส่วน = บล็อก (ปัดคิวแยกส่วนจะต่างจากปัดทั้งวัน · Codex B6c r2) */
+    if(skD[d.date]) block.push('วันที่ '+d.date+' มีบางบิลนำเข้าไปแล้ว บางบิลยังไม่ได้นำเข้า — ลบแถววันนั้นของเดิมก่อนแล้วนำเข้าทั้งวันใหม่');
+    else if((ctx.fileDays||{})[d.date]) block.push('วันที่ '+d.date+' ท่านี้โครงการนี้มีแถวจากไฟล์อื่นอยู่แล้ว (บิลคนละชุด) — ลบแถวเดิมก่อนแล้วนำเข้าทั้งวันจากไฟล์เดียว');
+    if((ctx.manualDates||{})[d.date]) block.push('วันที่ '+d.date+' เคยกรอกเองไว้แล้ว — ลบรายการกรอกเองวันนั้นก่อน ไม่งั้นยอดซ้ำ');
+    if(d.trips>XS_XL_MAX_TRIPS_DAY) block.push('วันที่ '+d.date+' มี '+d.trips+' เที่ยว เกิน '+XS_XL_MAX_TRIPS_DAY+' ต่อครั้ง');
+  });
+  if(skipped.length) info.push('เคยนำเข้าแล้ว '+skipped.length+' เที่ยว (ข้าม)');
+  return {block:block, warn:warn, fresh:fresh, skipped:skipped, info:info, daily:daily, dNew:dNew, plates:plates};
+}
+/* ตัดเฉพาะ [space \t \n \r \f /] = ชุดเดียวกับ \s ของ RE2 (กฎ Firestore) + / · กฎตรวจว่ารหัสเอกสาร = jr_ + ชื่อท่าที่ตัดแล้ว + _ + เลขบิล
+   ชื่อท่าที่มีอักขระควบคุมอื่น (\v ฯลฯ) ถูกปฏิเสธก่อนถึงตรงนี้ (xsJrXlSupBad) */
+function xsJrTripId(sup, bill){ return 'jr_'+String(sup||'').replace(/[ \t\n\r\f\/]+/g,'')+'_'+bill; }
+function xsJrXlSupBad(sup){ return !sup || xsLen(sup)>100 || /[\u0000-\u001f\u007f]/.test(sup); }
+/* บันทึก 1 วัน (1 transaction) · day = {date, rows:[แถวเที่ยว]} · meta = {sup, proj, price, frt, file, who, now, plates}
+   อ่าน ext_sand + เอกสารรายเที่ยวทุกใบของวันนั้นก่อน → มีใบไหนอยู่แล้ว / เลขบิลอยู่ใน ext_sand แล้ว / วันนั้นกรอกเองไว้ = ไม่เขียนอะไรเลย */
+function xsJrXlSaveDay(fdb, day, meta){
+  var extRef=fdb.collection('os_config').doc('ext_sand');
+  var refs=day.rows.map(function(r){ return fdb.collection('ext_sand_trips').doc(xsJrTripId(meta.sup, r.bill)); });
+  return fdb.runTransaction(function(tx){
+    return Promise.all([tx.get(extRef)].concat(refs.map(function(r){ return tx.get(r); }))).then(function(s){
+      var d=s[0], rows=(d.exists && Array.isArray(d.data().rows)) ? d.data().rows.slice() : [];
+      var hit=s.slice(1).filter(function(x){ return x.exists; });
+      if(hit.length) throw new Error('มีเลขบิลในระบบแล้ว '+hit.length+' ใบ (เช่น '+hit[0].id+')');
+      var known={}, man=false, sameDay=false;
+      rows.forEach(function(x){ if(x.src==='jr' && (x.sup||'')===meta.sup){ (x.bills||[]).forEach(function(b){ known[b]=1; });
+        if(x.date===day.date){ if(x.manual) man=true; else if(x.project===meta.proj) sameDay=true; } } });
+      var dupB=day.rows.filter(function(r){ return known[r.bill]; });
+      if(dupB.length) throw new Error('มีคนนำเข้าเลขบิล '+dupB[0].bill+' ไปแล้ว');
+      if(man) throw new Error('วันที่ '+day.date+' มีรายการกรอกเองอยู่แล้ว');
+      /* ข้อมูลล่าสุดใน transaction: วันนี้ท่านี้โครงการนี้มีแถวจากไฟล์อยู่แล้ว (บิลคนละชุด) = ไม่เขียน (กันคิวปัดแยกส่วน · Codex B6c r3) */
+      if(sameDay) throw new Error('วันที่ '+day.date+' โครงการนี้มีแถวจากไฟล์อื่นอยู่แล้ว (เพิ่งบันทึก) — ลบแถวเดิมแล้วนำเข้าทั้งวันใหม่');
+      var dd=xsDaily(day.rows)[0];
+      var id='j'+day.date.replace(/-/g,'')+Math.random().toString(36).slice(2,7);
+      var row={id:id, src:'jr', fmt:'xlsx', sup:meta.sup, date:day.date, project:meta.proj, trips:dd.trips, tons:dd.tons, kiu:dd.kiu, bills:dd.bills,
+               buy:meta.price, freight:meta.frt, file:meta.file, by:meta.who, at:meta.now};
+      day.rows.forEach(function(r,i){
+        var pl=(meta.plates||{})[r.line]||{};
+        /* ตัดความยาวตามเพดานในกฎ (xsTrip) — ฟิลด์ประกอบ ไม่ใช่ตัวตัดสิน */
+        tx.set(refs[i], {sup:meta.sup, bill:r.bill, date:r.date, plate:r.plate, plateKey:xsCut(r.plate.replace(/[^0-9]/g,''),30), vehKey:xsCut(pl.key,100), vehLabel:xsCut(pl.label,200),
+                         tons:r.tons, line:r.line, rowId:id, project:meta.proj, file:xsCut(meta.file,300), by:xsCut(meta.who,200), at:meta.now});
+      });
+      var next=rows.concat([row]);
+      tx.set(extRef, {rows:next, updatedAt:meta.now, updatedBy:meta.who});
+      return next;
+    });
+  });
+}
+/* ลบแถวสรุปที่มาจาก Excel: อ่านเอกสารรายเที่ยวทุกใบก่อน (ใน transaction เดียวกับ ext_sand) · rowId ต้องตรงแถวนี้ ไม่ตรง = หยุดทั้งหมด
+   ไม่มีเอกสาร = ข้าม · แถว PDF/กรอกเอง (ไม่มี fmt:'xlsx') = ไม่แตะ (Codex B6c r1 ข้อ 5) */
+function xsJrXlDelTrips(fdb, tx, row){
+  if(!row || row.fmt!=='xlsx') return Promise.resolve(0);
+  var bills=row.bills||[]; if(bills.length>XS_XL_MAX_TRIPS_DAY) return Promise.reject(new Error('แถวนี้มีบิล '+bills.length+' ใบ เกินที่ลบได้ในครั้งเดียว'));
+  var refs=bills.map(function(b){ return fdb.collection('ext_sand_trips').doc(xsJrTripId(row.sup||'', b)); });
+  return Promise.all(refs.map(function(r){ return tx.get(r); })).then(function(s){
+    var bad=s.filter(function(x){ return x.exists && (x.data()||{}).rowId!==row.id; });
+    if(bad.length) throw new Error('รายเที่ยว '+bad[0].id+' เป็นของแถวอื่น — ไม่ลบ (แจ้งผู้ดูแล)');
+    var n=0; s.forEach(function(x,i){ if(x.exists){ tx.delete(refs[i]); n++; } });
+    return n;
+  });
+}
+/* ลายนิ้วมือของชุดตรวจ (ท่า ราคา ข้อบล็อก คำเตือน บิลใหม่) */
+function xsJrXlFp(c, ctx){ return JSON.stringify([ctx.sup, ctx.price, ctx.proj||'', ctx.frt||0, c.block, c.warn, c.fresh.map(function(r){ return r.bill; })]); }
+/* แบ่งแถวใหม่เป็นรายวัน (เรียงวันที่) */
+function xsJrXlDays(fresh){
+  var g={}; fresh.forEach(function(r){ (g[r.date]=g[r.date]||[]).push(r); });
+  return Object.keys(g).sort().map(function(k){ return {date:k, rows:g[k]}; });
+}
+/* ── ส่วนหน้าจอ ── */
+/* ลำดับคำขออ่านไฟล์กลาง (ทั้ง PDF และ Excel) · xsJrFile เพิ่มเลขและล้างพรีวิวทุกครั้งที่เลือกไฟล์ (Codex B6c r1 ข้อ 4 · r2) */
+var XS_XL_SEQ=0;
+function xsJrXlFile(f, seq){
+  var pv=document.getElementById('xsJrPreview');
+  var stale=function(){ return seq!==XS_XL_SEQ; };
+  var fr=new FileReader();
+  fr.onerror=function(){ if(!stale()) pv.innerHTML='<div class="smsg err">❌ อ่านไฟล์ไม่ได้</div>'; };
+  fr.onload=function(){
+    if(stale()) return;
+    var pveh=Object.keys(vehData||{}).length?Promise.resolve():db.collection('vehicles').get().then(function(q){ q.docs.forEach(function(x){ vehData[x.id]=x.data(); }); });
+    pveh.then(function(){
+      if(stale()) return;
+      var wb=XLSX.read(new Uint8Array(fr.result),{type:'array',raw:true});
+      if(wb.Workbook && wb.Workbook.WBProps && wb.Workbook.WBProps.date1904){ pv.innerHTML='<div class="smsg err">❌ ไฟล์นี้ใช้ระบบวันที่แบบ 1904 (Excel Mac รุ่นเก่า) — เปิดแล้ว Save As ใหม่ก่อน</div>'; return; }
+      var names=wb.SheetNames||[], pick=null, res=null;
+      /* แผ่นแรกที่เจอหัวตาราง (ไฟล์จริงชื่อแผ่น "ธนเศรษฐ์") */
+      for(var i=0;i<names.length && !pick;i++){
+        var aoa=XLSX.utils.sheet_to_json(wb.Sheets[names[i]],{header:1,defval:'',raw:true});
+        var p=xsParseJrXlsx(aoa); if(!p.err){ pick=names[i]; res=p; }
+      }
+      if(!res){ pv.innerHTML='<div class="smsg err">❌ ไม่เจอตารางใบวางบิลในไฟล์นี้ — ต้องมีหัวตาราง วันที่ · เลขที่บิล · ทะเบียน · จำนวน(ตัน)</div>'; return; }
+      res.file=f.name; res.sheet=pick; XS.jr=null; XS.jrX=res; xsJrXlPreview();
+    }).catch(function(e){ if(!stale()) pv.innerHTML='<div class="smsg err">❌ อ่านไฟล์ไม่ได้: '+xsEsc(e.message)+'</div>'; });
+  };
+  fr.readAsArrayBuffer(f);
+}
+function xsJrXlCtx(){
+  var sup=(document.getElementById('xsJrSup').value||'').trim(), price=parseFloat(document.getElementById('xsJrPrice').value);
+  var proj=document.getElementById('xsJrProj').value||'';
+  var man={}, fd={}; xsExt('jr').forEach(function(x){ if((x.sup||'')!==sup) return; if(x.manual) man[x.date]=1; else if(x.project===proj) fd[x.date]=1; });
+  return {sup:sup, price:isFinite(price)?price:null, known:xsJrKnownBills(sup), manualDates:man, fileDays:fd, veh:vehData||{},
+          proj:proj, frt:parseFloat(document.getElementById('xsJrFreight').value)||0};
+}
+function xsJrXlPreview(){
+  var p=XS.jrX, pv=document.getElementById('xsJrPreview'); if(!p){ pv.innerHTML=''; return; }
+  var ctx=xsJrXlCtx(), c=xsJrXlCheck(p, ctx); XS.jrXc=c;
+  XS.jrXfp=xsJrXlFp(c, ctx);   /* ลายนิ้วมือของชุดที่โชว์ · ตอนกดบันทึกต้องตรงกัน ไม่งั้นต้องติ๊กใหม่ (Codex B6c r1 ข้อ 9) */
+  var price=ctx.price||0, frt=parseFloat(document.getElementById('xsJrFreight').value)||0;
+  var ok=!c.block.length;
+  var head='<div class="smsg '+(ok?(c.warn.length?'warn':'ok'):'err')+'" style="line-height:1.8">📗 '+xsEsc(p.file)+' (แผ่น '+xsEsc(p.sheet||'')+') · '+p.rows.length+' เที่ยว · '+c.daily.length+' วัน'
+    +'<br>'+(c.block.length?('❌ ต้องแก้ก่อนบันทึก '+c.block.length+' ข้อ:<br>'+c.block.map(function(b){ return '• '+xsEsc(b); }).join('<br>')):'✅ ยอดรายวันตรงตารางสรุปท้ายไฟล์ · ไม่มีเลขบิลซ้ำ')
+    +(c.warn.length?'<br>⚠️ คำเตือน '+c.warn.length+' ข้อ (ดูในตาราง — ไม่บล็อก แต่ต้องติ๊กยืนยัน)':'')
+    +(c.info.length?'<br>'+c.info.map(xsEsc).join('<br>'):'')+'</div>';
+  var wBy={}; c.warn.forEach(function(w){ (wBy[w.line]=wBy[w.line]||[]).push(w.msg); });
+  var gen=(wBy['-']||[]).map(function(m){ return '<div>⚠️ '+xsEsc(m)+'</div>'; }).join('');
+  var skip={}; c.skipped.forEach(function(r){ skip[r.line]=1; });
+  var trs=p.rows.map(function(r){
+    var pl=c.plates[r.line]||{}, ws=wBy[r.line]||[], sk=skip[r.line];
+    return '<tr style="'+(sk?'opacity:.45':(ws.length?'background:rgba(245,158,11,.12)':''))+'"><td>'+r.line+'</td><td>'+xsTh(r.date)+'</td><td>'+xsEsc(r.bill)+'</td><td>'+xsEsc(r.plate)+'</td><td>'+xsEsc(pl.label||'')+'</td><td class="r">'+xsN(r.tons)+'</td><td style="font-size:12px">'
+      +(sk?'นำเข้าแล้ว (ข้าม)':ws.map(function(m){ return '⚠️ '+xsEsc(m); }).join('<br>'))+'</td></tr>';
+  }).join('');
+  var dNew=c.dNew||[], tT=dNew.reduce(function(a,d){ return a+d.trips; },0), tK=dNew.reduce(function(a,d){ return a+d.kiu; },0);
+  var body=dNew.map(function(d){ return '<tr><td>'+xsTh(d.date)+'</td><td class="r">'+d.trips+'</td><td class="r">'+xsN(d.tons)+'</td><td class="r">'+xsN(d.kiu)+'</td><td class="r">'+xsN(d.kiu*price)+'</td><td class="r">'+xsN(d.trips*frt,0)+'</td></tr>'; }).join('');
+  pv.innerHTML=head+(gen?'<div class="smsg warn" style="margin-top:8px;line-height:1.8">'+gen+'</div>':'')
+    +'<details style="margin-top:10px"'+(c.warn.length?' open':'')+'><summary style="cursor:pointer">รายเที่ยวในไฟล์ ('+p.rows.length+')</summary><div class="table-wrap"><table><thead><tr><th>แถว</th><th>วันที่</th><th>เลขบิล</th><th>ทะเบียน</th><th>รถของ</th><th class="r">ตัน</th><th>หมายเหตุ</th></tr></thead><tbody>'+trs+'</tbody></table></div></details>'
+    +(dNew.length?('<div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>วันที่ (ใหม่)</th><th class="r">เที่ยว</th><th class="r">ตัน</th><th class="r">คิว</th><th class="r">ค่าทราย</th><th class="r">ค่าเที่ยว</th></tr></thead><tbody>'+body
+      +'<tr class="xs-tot"><td>รวม</td><td class="r">'+tT+'</td><td></td><td class="r">'+xsN(tK)+'</td><td class="r">'+xsN(tK*price)+'</td><td class="r">'+xsN(tT*frt,0)+'</td></tr></tbody></table></div>'
+      +(c.warn.length&&ok?'<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="xsJrXlAck" onchange="var b=document.getElementById(\'xsJrXlGo\'); if(b){ b.disabled=!this.checked; b.style.opacity=this.checked?1:.5; }"> ตรวจคำเตือน '+c.warn.length+' ข้อแล้ว ข้อมูลถูกต้อง</label>':'')
+      +'<div class="brow" style="margin-top:12px"><button id="xsJrXlGo" class="btn btn-green" '+(ok&&!c.warn.length?'':'disabled style="opacity:.5"')+' onclick="xsJrXlCommit()">💾 บันทึก '+tT+' เที่ยว ('+dNew.length+' วัน) เข้าโครงการที่เลือก</button><button class="btn btn-ghost" onclick="XS.jrX=null;xsJrXlPreview()">ยกเลิก</button></div>')
+      :(ok?'<div class="smsg warn" style="margin-top:10px">ทุกเที่ยวในไฟล์นี้นำเข้าไปแล้ว ไม่มีอะไรใหม่</div>':''));
+}
+function xsJrXlCommit(){
+  var p=XS.jrX; if(!p) return;
+  var ctx=xsJrXlCtx(), c=xsJrXlCheck(p, ctx);   /* ตรวจใหม่ด้วยค่าในช่องตอนกด */
+  var proj=document.getElementById('xsJrProj').value, frt=parseFloat(document.getElementById('xsJrFreight').value)||0, price=ctx.price||0;
+  if(!ctx.sup){ alert('กรอกชื่อท่าที่ซื้อ'); return; } if(!proj){ alert('เลือกโครงการ'); return; }
+  if(xsJrXlSupBad(ctx.sup) || xsLen(proj)>200){ alert('ชื่อท่ายาวเกิน 100 ตัว/มีอักขระพิเศษ หรือชื่อโครงการยาวเกิน 200'); return; }
+  if(c.block.length){ alert('ยังมีข้อที่ต้องแก้ '+c.block.length+' ข้อ'); xsJrXlPreview(); return; }
+  if(!c.fresh.length){ alert('ไม่มีเที่ยวใหม่'); xsJrXlPreview(); return; }
+  if(xsJrXlFp(c, ctx)!==XS.jrXfp){ alert('ข้อมูลหรือช่อง ท่า/โครงการ/ราคา/ค่าเที่ยว เปลี่ยนหลังพรีวิว — ตรวจคำเตือนชุดใหม่แล้วกดอีกครั้ง'); xsJrXlPreview(); return; }
+  var ack=document.getElementById('xsJrXlAck');
+  if(c.warn.length && !(ack && ack.checked)){ alert('ติ๊ก "ตรวจคำเตือนแล้ว" ก่อน'); return; }
+  if(!(price>0) && !confirm('ยังไม่ใส่ราคาซื้อ — บันทึกไปก่อนแล้วมาแก้ราคาทีหลัง?')) return;
+  var days=xsJrXlDays(c.fresh), tT=c.fresh.length;
+  if(!confirm('บันทึกซื้อทราย '+ctx.sup+' → '+proj+'\n'+days.length+' วัน · '+tT+' เที่ยว\nราคา '+xsN(price)+' บาท/คิว'+(frt?' · ค่าเที่ยว '+xsN(frt)+'/เที่ยว':'')+' ?')) return;
+  var meta={sup:ctx.sup, proj:proj, price:price, frt:frt, file:p.file, who:xsWho(), now:new Date().toISOString(), plates:c.plates};
+  var okD=[], badD=[], btn=document.getElementById('xsJrXlGo'), seq0=XS_XL_SEQ;   /* เลือกไฟล์ใหม่ระหว่างบันทึก = ไม่ล้างพรีวิวไฟล์ใหม่ (Codex B6c r6) */ if(btn){ btn.disabled=true; btn.textContent='⏳ กำลังบันทึก…'; }
+  days.reduce(function(pr, d){
+    return pr.then(function(){ return xsJrXlSaveDay(db, d, meta).then(function(next){ XS.ext=next; okD.push(d.date); }, function(e){ badD.push(xsTh(d.date)+': '+e.message); }); });
+  }, Promise.resolve()).then(function(){
+    if(okD.length) toast('✅ บันทึกทรายซื้อแล้ว '+okD.length+' วัน');
+    if(badD.length) alert('บันทึกไม่สำเร็จ '+badD.length+' วัน (วันอื่นบันทึกแล้ว · กดนำเข้าไฟล์เดิมซ้ำได้ วันที่สำเร็จจะถูกข้าม)\n'+badD.join('\n'));
+    if(seq0===XS_XL_SEQ){ if(!badD.length) XS.jrX=null; xsJrXlPreview(); }
+    xsDrawJr();
+  });
 }
 /* ── กรอกเอง (ไม่มีไฟล์ PDF) ── */
 function xsJmRow(d){
@@ -12039,6 +12381,10 @@ function xsJmSave(){
   var seen={}, dup=rows.filter(function(r){ if(seen[r.date]) return true; seen[r.date]=1; return false; }); if(dup.length){ alert('วันที่ซ้ำในตาราง: '+xsTh(dup[0].date)); return; }
   var have=xsExt('jr',proj).filter(function(x){ return (x.sup||'')===sup && seen[x.date]; });
   if(have.length){ alert('มีรายการซื้อจาก '+sup+' โครงการนี้ในวันที่ '+have.map(function(x){return xsTh(x.date);}).join(', ')+' อยู่แล้ว — ลบของเดิมก่อน หรือเอาวันนั้นออก'); return; }
+  var other=xsExt('jr').filter(function(x){ return (x.sup||'')===sup && x.project!==proj && seen[x.date]; });
+  if(other.length && !confirm('⚠️ วันที่ '+other.map(function(x){return xsTh(x.date)+' ('+x.project+(x.manual?' กรอกเอง':' จากไฟล์')+')';}).join(', ')+' มีรายการซื้อจาก '+sup+' เข้าโครงการอื่นอยู่แล้ว\nยืนยันว่าเป็นคนละเที่ยวกัน ไม่ใช่ยอดซ้ำ?')) return;
+  var okSig=function(x){ return JSON.stringify([x.project||'', x.date||'', +x.kiu||0, +x.trips||0, x.bills||[], !!x.manual]); };
+  var okOther={}; other.forEach(function(x){ okOther[x.id]=okSig(x); });
   if(!(price>0) && !confirm('ยังไม่ใส่ราคาซื้อ — บันทึกไปก่อนแล้วมาแก้ราคาทีหลัง?')) return;
   var tT=rows.reduce(function(a,r){return a+r.trips;},0), tK=xsR2(rows.reduce(function(a,r){return a+r.kiu;},0));
   if(!confirm('บันทึกซื้อทราย '+sup+' → '+proj+'\n'+rows.length+' วัน · '+tT+' เที่ยว · '+xsN(tK)+' คิว\nค่าทราย '+xsN(rows.reduce(function(a,r){return a+xsR2(r.kiu*price);},0))+' บาท ?')) return;
@@ -12046,6 +12392,8 @@ function xsJmSave(){
   xsExtWrite(function(all){
     var clash=all.filter(function(x){ return x.src==='jr' && (x.sup||'')===sup && x.project===proj && seen[x.date]; });
     if(clash.length) throw new Error('มีคนบันทึกวันที่ '+xsTh(clash[0].date)+' ไปแล้ว');
+    var newOther=all.filter(function(x){ return x.src==='jr' && (x.sup||'')===sup && x.project!==proj && seen[x.date] && okOther[x.id]!==okSig(x); });
+    if(newOther.length) throw new Error('เพิ่งมีรายการ '+sup+' วันที่ '+xsTh(newOther[0].date)+' โครงการ '+newOther[0].project+' จากเครื่องอื่น — กดบันทึกอีกครั้งเพื่อตรวจและยืนยัน');
     return all.concat(rows.map(function(r){ return {id:'j'+r.date.replace(/-/g,'')+Math.random().toString(36).slice(2,7), src:'jr', manual:true, sup:sup, date:r.date, project:proj,
       trips:r.trips, kiu:r.kiu, bills:[], buy:price, freight:frt, file:file, note:note, by:who, at:now}; }));
   }).then(function(){
@@ -12057,7 +12405,7 @@ function xsDrawJr(){
   document.getElementById('xsJrBody').innerHTML = rows.length ? rows.map(function(x){
     return '<tr><td>'+xsTh(x.date)+'</td><td>'+xsEsc(x.sup||'')+(x.manual?' <span class="badge-warn" title="'+xsEsc(x.note||'')+'">กรอกเอง</span>':'')+'</td><td>'+xsEsc(x.project||'')+'</td><td class="r">'+(x.trips||0)+'</td><td class="r">'+xsN(x.kiu)+'</td><td class="r">'+(x.buy?xsN(x.buy):'<span class="badge-warn">ยังไม่ใส่</span>')+'</td><td class="r">'+xsN((x.kiu||0)*(x.buy||0))+'</td><td class="r">'+xsN((x.trips||0)*(x.freight||0),0)+'</td>'
       +'<td>'+(x.invDoc?'<span class="badge-billed">'+xsEsc(x.invDoc)+'</span>':'<span class="badge-pending">ยังไม่วางบิล</span>')+'</td>'
-      +'<td style="text-align:right;white-space:nowrap"><button class="btn-edit-cust" onclick="xsJrPriceEdit(\''+x.id+'\')">แก้ราคา</button> '+(x.invDoc?'':'<button class="btn-red" onclick="xsRowDel(\''+x.id+'\')">ลบ</button>')+'</td></tr>'; }).join('')
+      +'<td style="text-align:right;white-space:nowrap"><button class="btn-edit-cust" onclick="xsJrPriceEdit(\''+String(x.id).replace(/[^A-Za-z0-9_-]/g,'')+'\')">แก้ราคา</button> '+(x.invDoc?'':'<button class="btn-red" onclick="xsRowDel(\''+String(x.id).replace(/[^A-Za-z0-9_-]/g,'')+'\')">ลบ</button>')+'</td></tr>'; }).join('')
     : '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:24px">ยังไม่มี — นำเข้าไฟล์ PDF ด้านบน</td></tr>';
 }
 
