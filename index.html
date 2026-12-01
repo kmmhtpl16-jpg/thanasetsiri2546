@@ -12672,14 +12672,17 @@ function xsInvState(){
   if(XS.chk.rc) rc.forEach(function(x){ addD(x.date, +x.kiu||0); });
   if(XS.chk.jr) jr.forEach(function(x){ addD(x.date, +x.kiu||0); });
   var days=Object.keys(dk).sort().map(function(d){ return {d:d, src:xsR2(dk[d])}; });
+  if(days.length && !noDate){ var rs=xsR2(srcK-days.reduce(function(t,x){ return t+x.src; },0)); if(rs && days[days.length-1].src+rs>=0) days[days.length-1].src=xsR2(days[days.length-1].src+rs); }   /* เศษปัดไปไว้วันสุดท้าย → รวมรายวัน = คิวท่าจ่ายพอดี */
   var adj=XS.adj||{on:false}, kiu=srcK, adjDays=null, adjBad=false, adjFrom=null;
+  /* ค่าที่แก้ผูกกับยอดท่าจ่ายตอนแก้ — ถ้ายอดต้นทางเปลี่ยน (ติ๊กแหล่ง/เปลี่ยนช่วง) กลับไปใช้ยอดใหม่ */
+  if(adj.on && adj.mode==='total' && adj.totalSrc!==srcK){ adj.total=String(srcK); adj.totalSrc=srcK; }
   /* ช่องว่าง = ผิด (ต้องพิมพ์ 0 เองถ้าไม่วางบิลวันนั้น) กันลบค่าแล้วยอดหายโดยไม่รู้ตัว */
   var pk=function(v){ v=String(v==null?'':v).trim(); if(v===''){ adjBad=true; return 0; } var n=Number(v); if(!isFinite(n) || n<0){ adjBad=true; return 0; } return xsR2(n); };
   if(adj.on){
     if(adj.mode==='total'){ kiu=pk(adj.total); }
     else {
       if(noDate) adjBad=true;   /* มีรายการไม่มีวันที่ → แก้รายวันไม่ครบ ให้ใช้โหมดยอดรวม */
-      adjDays=days.map(function(x){ var v=Object.prototype.hasOwnProperty.call(adj.days||{},x.d)?adj.days[x.d]:x.src; return {date:x.d, src:x.src, bill:pk(v)}; });
+      adjDays=days.map(function(x){ return {date:x.d, src:x.src, bill:pk(xsInvAdjVal(x))}; });
       kiu=xsR2(adjDays.reduce(function(t,x){ return t+x.bill; },0));
       var nz=adjDays.filter(function(x){ return x.bill>0; }); if(nz.length) adjFrom=nz[0].date;
     }
@@ -12695,18 +12698,18 @@ function xsInvState(){
           from:adjFrom||dates[0]||a, to:b};
 }
 /* ── ช่องปรับยอดคิววางบิล (1 ธ.ค. 69) ── */
+function xsInvAdjVal(x){ var o=(XS.adj&&XS.adj.days)?XS.adj.days[x.d]:null; return (o && Object.prototype.hasOwnProperty.call(XS.adj.days,x.d) && o.src===x.src) ? o.v : x.src; }
 function xsInvAdjOn(on){ XS.adj.on=!!on; xsInvCalc(); }
-function xsInvAdjMode(m){
-  XS.adj.mode=(m==='total'?'total':'day');
-  if(XS.adj.mode==='total' && (XS.adj.total==null || XS.adj.total==='')){ var s=xsInvState(); XS.adj.total=String(s.srcK); }
-  xsInvCalc();
+function xsInvAdjMode(m){ XS.adj.mode=(m==='total'?'total':'day'); xsInvCalc(); }
+function xsInvAdjDay(d,v){
+  var x=xsInvState().days.filter(function(r){ return r.d===d; })[0]; if(!x) return;
+  XS.adj.days[d]={v:v, src:x.src}; xsInvCalc();
 }
-function xsInvAdjDay(d,v){ XS.adj.days[d]=v; xsInvCalc(); }
 function xsInvAdjTotal(v){ XS.adj.total=v; xsInvCalc(); }
 function xsInvAdjDraw(s){
   var box=document.getElementById('xiAdj'); if(!box) return;
   var adj=XS.adj||{on:false};
-  var sig=JSON.stringify([adj.on, adj.mode, s.days]);
+  var sig=JSON.stringify([adj.on, adj.mode, s.days, adj.mode==='total'?s.srcK:null]);
   if(sig!==XS.adjSig){
     XS.adjSig=sig;
     var h='<div class="xs-adj"><label class="xs-ck"><input type="checkbox" '+(adj.on?'checked':'')+' onchange="xsInvAdjOn(this.checked)"> ✏️ ปรับยอดคิวที่วางบิล <span style="color:var(--muted)">(เช่น ลูกค้าจ่ายตามยอดหน้างานรับ)</span></label>';
@@ -12718,7 +12721,7 @@ function xsInvAdjDraw(s){
       } else {
         h+='<table><thead><tr><th>วันที่</th><th class="r">คิวที่ท่าจ่าย</th><th class="r">คิวที่วางบิล</th></tr></thead><tbody>'
           + s.days.map(function(x){
-              var v=Object.prototype.hasOwnProperty.call(adj.days,x.d)?adj.days[x.d]:x.src;
+              var v=xsInvAdjVal(x);
               return '<tr><td>'+xsTh(x.d)+'</td><td class="r">'+xsN(x.src)+'</td><td class="r"><input type="number" step="0.01" min="0" value="'+xsEsc(v)+'" oninput="xsInvAdjDay(\''+x.d+'\',this.value)"></td></tr>';
             }).join('')
           +'</tbody></table><div style="color:var(--muted);font-size:12px">วันที่ไม่มีในใบรับหน้างาน ใส่ 0 · ใส่ 0 ตั้งแต่วันแรก ใบจะเริ่มนับช่วงจากวันแรกที่มียอด</div>';
