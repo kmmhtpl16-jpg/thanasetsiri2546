@@ -12672,10 +12672,18 @@ function xsInvState(){
   if(XS.chk.rc) rc.forEach(function(x){ addD(x.date, +x.kiu||0); });
   if(XS.chk.jr) jr.forEach(function(x){ addD(x.date, +x.kiu||0); });
   var days=Object.keys(dk).sort().map(function(d){ return {d:d, src:xsR2(dk[d])}; });
-  if(days.length && !noDate){ var rs=xsR2(srcK-days.reduce(function(t,x){ return t+x.src; },0)); if(rs && days[days.length-1].src+rs>=0) days[days.length-1].src=xsR2(days[days.length-1].src+rs); }   /* เศษปัดไปไว้วันสุดท้าย → รวมรายวัน = คิวท่าจ่ายพอดี */
+  /* เศษปัด (หน่วยสตางค์ของคิว) ไล่จากวันสุดท้ายย้อนขึ้น ไม่ให้วันไหนติดลบ → รวมรายวัน = คิวท่าจ่ายพอดี */
+  if(days.length && !noDate){
+    var rs=Math.round((srcK-days.reduce(function(t,x){ return t+x.src; },0))*100);
+    for(var di=days.length-1; rs!==0 && di>=0; di--){
+      if(rs>0){ days[di].src=xsR2(days[di].src+rs/100); rs=0; }
+      else { var tk=Math.min(-rs, Math.round(days[di].src*100)); days[di].src=xsR2(days[di].src-tk/100); rs+=tk; }
+    }
+  }
   var adj=XS.adj||{on:false}, kiu=srcK, adjDays=null, adjBad=false, adjFrom=null;
   /* ค่าที่แก้ผูกกับยอดท่าจ่ายตอนแก้ — ถ้ายอดต้นทางเปลี่ยน (ติ๊กแหล่ง/เปลี่ยนช่วง) กลับไปใช้ยอดใหม่ */
-  if(adj.on && adj.mode==='total' && adj.totalSrc!==srcK){ adj.total=String(srcK); adj.totalSrc=srcK; }
+  if(adj.totalSrc!==srcK){ adj.total=String(srcK); adj.totalSrc=srcK; }
+  if(adj.days) days.forEach(function(x){ var o=adj.days[x.d]; if(o && o.src!==x.src) delete adj.days[x.d]; });   /* ยอดต้นทางวันนั้นเปลี่ยน → ทิ้งค่าที่แก้ (ไม่กลับมาอีกแม้ยอดเปลี่ยนกลับ) */
   /* ช่องว่าง = ผิด (ต้องพิมพ์ 0 เองถ้าไม่วางบิลวันนั้น) กันลบค่าแล้วยอดหายโดยไม่รู้ตัว */
   var pk=function(v){ v=String(v==null?'':v).trim(); if(v===''){ adjBad=true; return 0; } var n=Number(v); if(!isFinite(n) || n<0){ adjBad=true; return 0; } return xsR2(n); };
   if(adj.on){
