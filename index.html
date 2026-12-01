@@ -12667,16 +12667,18 @@ function xsInvState(){
   var srcK=xsR2((XS.chk.port?portK:0)+(XS.chk.rc?rcK:0)+(XS.chk.jr?jrK:0));   /* คิวที่ท่าจ่าย · ปัด 2 ตำแหน่งก่อนคูณราคา → ยอดในใบบันทึก = ยอดที่พิมพ์ */
   /* ปรับยอดคิววางบิล (1 ธ.ค. 69): ลูกค้าบางโครงการจ่ายตามยอดหน้างานรับ ซึ่งไม่เท่ายอดที่ท่าจ่าย
      → คิวในใบ (kiu) = ยอดที่วางบิล · ยอดท่าจ่าย (srcK) เก็บแยก · ข้อมูลซื้อทราย/ใบชั่งไม่ถูกแก้ */
-  var dk={}, addD=function(d,k){ if(d) dk[d]=(dk[d]||0)+k; };
+  var dk={}, noDate=0, addD=function(d,k){ if(/^\d{4}-\d{2}-\d{2}$/.test(String(d||''))) dk[d]=(dk[d]||0)+k; else noDate++; };
   if(XS.chk.port) port.forEach(function(r){ addD(r.date, xsNet(r)); });
   if(XS.chk.rc) rc.forEach(function(x){ addD(x.date, +x.kiu||0); });
   if(XS.chk.jr) jr.forEach(function(x){ addD(x.date, +x.kiu||0); });
   var days=Object.keys(dk).sort().map(function(d){ return {d:d, src:xsR2(dk[d])}; });
   var adj=XS.adj||{on:false}, kiu=srcK, adjDays=null, adjBad=false, adjFrom=null;
-  var pk=function(v){ v=String(v==null?'':v).trim(); if(v==='') return 0; var n=Number(v); if(!isFinite(n) || n<0){ adjBad=true; return 0; } return xsR2(n); };
+  /* ช่องว่าง = ผิด (ต้องพิมพ์ 0 เองถ้าไม่วางบิลวันนั้น) กันลบค่าแล้วยอดหายโดยไม่รู้ตัว */
+  var pk=function(v){ v=String(v==null?'':v).trim(); if(v===''){ adjBad=true; return 0; } var n=Number(v); if(!isFinite(n) || n<0){ adjBad=true; return 0; } return xsR2(n); };
   if(adj.on){
     if(adj.mode==='total'){ kiu=pk(adj.total); }
     else {
+      if(noDate) adjBad=true;   /* มีรายการไม่มีวันที่ → แก้รายวันไม่ครบ ให้ใช้โหมดยอดรวม */
       adjDays=days.map(function(x){ var v=Object.prototype.hasOwnProperty.call(adj.days||{},x.d)?adj.days[x.d]:x.src; return {date:x.d, src:x.src, bill:pk(v)}; });
       kiu=xsR2(adjDays.reduce(function(t,x){ return t+x.bill; },0));
       var nz=adjDays.filter(function(x){ return x.bill>0; }); if(nz.length) adjFrom=nz[0].date;
@@ -12689,7 +12691,7 @@ function xsInvState(){
   var dates=[]; if(XS.chk.port) port.forEach(function(r){ dates.push(r.date); }); if(XS.chk.rc) rc.forEach(function(x){ dates.push(x.date); }); if(XS.chk.jr) jr.forEach(function(x){ dates.push(x.date); });
   dates.sort();
   return {proj:proj,a:a,b:b,port:port,portK:portK,rc:rc,rcK:rcK,jr:jr,jrK:jrK,jrT:jrT,kiu:kiu,srcK:srcK,price:price,vat:vat,grand:Math.round(grand*100)/100,vatAmt:vatAmt,ex:ex,
-          days:days, adjOn:!!adj.on, adjDays:adjDays, adjBad:adjBad,
+          days:days, noDate:noDate, adjOn:!!adj.on, adjDays:adjDays, adjBad:adjBad,
           from:adjFrom||dates[0]||a, to:b};
 }
 /* ── ช่องปรับยอดคิววางบิล (1 ธ.ค. 69) ── */
@@ -12715,7 +12717,7 @@ function xsInvAdjDraw(s){
         h+='<label class="xs-f">คิวที่วางบิล (รวม)<input type="number" id="xiAdjTotal" step="0.01" min="0" value="'+xsEsc(adj.total==null?'':adj.total)+'" oninput="xsInvAdjTotal(this.value)"></label>';
       } else {
         h+='<table><thead><tr><th>วันที่</th><th class="r">คิวที่ท่าจ่าย</th><th class="r">คิวที่วางบิล</th></tr></thead><tbody>'
-          + s.days.filter(function(x){ return /^\d{4}-\d{2}-\d{2}$/.test(x.d); }).map(function(x){
+          + s.days.map(function(x){
               var v=Object.prototype.hasOwnProperty.call(adj.days,x.d)?adj.days[x.d]:x.src;
               return '<tr><td>'+xsTh(x.d)+'</td><td class="r">'+xsN(x.src)+'</td><td class="r"><input type="number" step="0.01" min="0" value="'+xsEsc(v)+'" oninput="xsInvAdjDay(\''+x.d+'\',this.value)"></td></tr>';
             }).join('')
@@ -12729,7 +12731,7 @@ function xsInvAdjDraw(s){
   var sum=document.getElementById('xiAdjSum'); if(!sum) return;
   if(!adj.on){ sum.innerHTML=''; return; }
   var d=xsR2(s.kiu-s.srcK);
-  sum.innerHTML = s.adjBad ? '<span style="color:#c0392b">⚠️ มีช่องที่ไม่ใช่ตัวเลขหรือติดลบ</span>'
+  sum.innerHTML = s.adjBad ? '<span style="color:#c0392b">⚠️ '+((s.noDate && adj.mode!=='total')?'มี '+s.noDate+' รายการที่ไม่มีวันที่ แก้รายวันไม่ได้ — เลือก "แก้ยอดรวมอย่างเดียว"':'มีช่องที่ว่าง ไม่ใช่ตัวเลข หรือติดลบ (วันที่ไม่วางบิลให้ใส่ 0)')+'</span>'
     : ('ท่าจ่าย <b>'+xsN(s.srcK)+'</b> คิว → วางบิล <b>'+xsN(s.kiu)+'</b> คิว · ต่าง <b style="color:'+(d<0?'#c0392b':'var(--text)')+'">'+(d>0?'+':'')+xsN(d)+'</b> คิว'
        +(s.price>0?' = '+(d>0?'+':'')+xsN(xsR2(d*s.price))+' บาท':''));
 }
@@ -12744,7 +12746,7 @@ function xsInvCalc(){
     +'<div class="xs-ck" style="border-top:1px solid var(--border);margin-top:4px;padding-top:6px"><b>'+(s.adjOn?'รวมคิวที่ท่าจ่าย':'รวมในใบนี้')+'</b><span style="color:var(--text);font-weight:800">'+xsN(s.srcK)+' คิว</span></div>';
   xsInvAdjDraw(s);
   /* เตือนใบชั่งท่าเราที่อาจวางบิลซ้ำ (ใบเดิมช่วงวันที่ทับกัน) */
-  var ov=XS.invs.filter(function(v){ return v.customer===s.proj && v.status!=='cancelled' && (v.scope||'sand')!=='other' && !(v.dateTo<s.a || v.dateFrom>s.b); });
+  var ov=XS.invs.filter(function(v){ return v.customer===s.proj && v.status!=='cancelled' && (v.scope||'sand')!=='other' && !(v.dateTo<s.a || ((v.portRange&&v.portRange[0])||v.dateFrom)>s.b); });   /* ใบที่ปรับยอดคิวอาจเลื่อน dateFrom → ใช้ portRange (ช่วงใบชั่งท่าเราจริง) */
   document.getElementById('xiWarn').innerHTML = (ov.length && XS.chk.port) ? '<div class="smsg warn" style="display:block;margin-top:8px">⚠️ ช่วงวันที่ทับกับใบเดิม: '+ov.map(function(v){ return xsEsc(v.docNo)+' ('+xsTh(v.dateFrom)+'–'+xsTh(v.dateTo)+')'; }).join(', ')+' — ใบชั่งท่าเราช่วงที่ทับอาจถูกวางบิลซ้ำ</div>' : '';
   var bid=document.getElementById('xiBill').value, b=bid?XS.book[bid]:null;
   document.getElementById('xiBillInfo').innerHTML = b ? ('<b>'+xsEsc(b.name)+'</b>'+(b.branch?' · '+xsEsc(b.branch):'')+'<br>'+(b.addr?xsEsc(b.addr):'<span style="color:var(--warn)">ยังไม่มีที่อยู่</span>')+(b.tax?' · เลขผู้เสียภาษี '+xsEsc(b.tax):'')+' · <a href="#" onclick="xsBookEdit(\''+bid+'\');return false">แก้</a>')
@@ -12758,7 +12760,7 @@ function xsInvSave(){
   if(!(s.srcK>0)){ alert('ไม่มีทรายที่จะวางบิล'); return; }
   var adjWhy='';
   if(s.adjOn){
-    if(s.adjBad){ alert('ยอดคิวที่วางบิลมีช่องที่ไม่ใช่ตัวเลขหรือติดลบ — แก้ก่อน'); return; }
+    if(s.adjBad){ alert((s.noDate && XS.adj.mode!=='total')?'มีรายการที่ไม่มีวันที่ — เลือก "แก้ยอดรวมอย่างเดียว" แทน':'ยอดคิวที่วางบิลมีช่องที่ว่าง ไม่ใช่ตัวเลข หรือติดลบ — แก้ก่อน (วันที่ไม่วางบิลให้ใส่ 0)'); return; }
     adjWhy=String(XS.adj.why||'').trim().slice(0,200);
     if(!adjWhy){ alert('กรอกเหตุผล / อ้างอิงการปรับยอดคิวก่อน (เช่น ตามใบสรุปรับทรายหน้างาน)'); var w=document.getElementById('xiAdjWhy'); if(w) w.focus(); return; }
     if(!(s.kiu>0)){ alert('คิวที่วางบิลต้องมากกว่า 0'); return; }
@@ -12794,7 +12796,7 @@ function xsInvSave(){
     });
   }).then(function(rows){
     XS.ext=rows; XS.invs.unshift(rec);
-    if(typeof tgNotify==='function') tgNotify('🧾 <b>ใบแจ้งหนี้ใหม่ (ตามโครงการ)</b>\nเลขที่ '+docNo+'\nโครงการ: '+s.proj+'\nลูกค้า: '+rec.billName+'\n'+xsN(s.kiu)+' คิว · ยอด '+xsN(s.grand)+' ฿'
+    if(typeof tgNotify==='function') tgNotify('🧾 <b>ใบแจ้งหนี้ใหม่ (ตามโครงการ)</b>\nเลขที่ '+docNo+'\nโครงการ: '+xsEsc(s.proj)+'\nลูกค้า: '+xsEsc(rec.billName)+'\n'+xsN(s.kiu)+' คิว · ยอด '+xsN(s.grand)+' ฿'
       +(rec.kiuAdj?'\n✏️ ปรับยอดคิว: ท่าจ่าย '+xsN(s.srcK)+' → วางบิล '+xsN(s.kiu)+' ('+xsEsc(adjWhy)+')':''));
     xsCloseInv();
     _invRows=[];
