@@ -1988,12 +1988,36 @@ select{color-scheme:light;}
         </div>
         <!-- ── รายงานโครงการแก่หุ้นส่วน (4 ธ.ค. 69) ── -->
         <div id="xsPtRepForm" style="display:none;border:1px solid var(--border);border-radius:10px;padding:12px;margin-top:12px;background:var(--bg3)">
+          <style>.xs-sec{background:#fff;border:1px solid var(--border);color:var(--text)}.xs-sec.on{background:#e3f3e8;border-color:#2e7d32;color:#116136;font-weight:700}.xs-sec:disabled{opacity:1;cursor:default}</style>
           <div style="font-weight:700;margin-bottom:8px">📄 รายงานโครงการแก่หุ้นส่วน <span id="xsPtRepName"></span></div>
           <div class="frow">
             <label>งวด <select id="xsPtRepSel" class="xs-sel" onchange="xsPtRepLoad()"></select></label>
+            <label>ฉบับ <select id="xsPtRepDraft" class="xs-sel"><option value="1">ฉบับร่าง</option><option value="0">ฉบับจริง</option></select></label>
+          </div>
+          <div style="font-weight:700;margin:8px 0 4px">ส่วนที่ใส่ในรายงาน <span style="font-weight:400;font-size:12px;color:var(--muted)">(กดเพื่อเลือก/ไม่เลือก)</span></div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <button type="button" class="btn btn-sm xs-sec on" disabled title="ส่วนหลัก ใส่ทุกครั้ง">✅ 1–5 งบกำไร · ทราย · ค่าขนส่ง · สะสม · บัญชีหุ้นส่วน</button>
+            <button type="button" class="btn btn-sm xs-sec" id="xsPtSecAtt" onclick="xsPtRepSec('att')">แนบตารางค่าขนส่งแยกตามทะเบียน</button>
+            <button type="button" class="btn btn-sm xs-sec" id="xsPtSecNote" onclick="xsPtRepSec('note')">หมายเหตุท้ายรายงาน</button>
+          </div>
+          <input type="checkbox" id="xsPtRepAtt" checked style="display:none">
+          <div id="xsPtRepAttBox" style="margin-top:8px">
+            <div style="font-weight:700;margin:6px 0 4px">ตารางค่าขนส่งแยกตามทะเบียน</div>
+            <div style="font-size:12px;color:var(--muted);margin-bottom:4px">ตอนนี้ยังต้องวางจาก Excel (<b>ทะเบียน · เที่ยว · คิว</b> ทีละแถว) — เมื่อระบบบิลหน้างานรถร่วมเสร็จ ระบบจะเติมตารางนี้ให้เอง · รถบริษัทใส่ช่องข้างล่าง</div>
+            <textarea id="xsPtRepPlates" rows="5" style="width:100%;font-family:monospace;font-size:13px" oninput="xsPtRepCalcShow()" placeholder="70-2783&#9;13&#9;250.15"></textarea>
+            <div class="frow">
+              <label>รถบริษัท (คัน) <input type="number" id="xsPtRepCoN" min="0" step="1" style="width:70px;min-width:70px" oninput="xsPtRepCalcShow()"></label>
+              <label>(เที่ยว) <input type="number" id="xsPtRepCoTr" min="0" step="1" style="width:80px;min-width:80px" oninput="xsPtRepCalcShow()"></label>
+              <label>(คิว) <input type="number" id="xsPtRepCoKi" min="0" step="0.01" style="width:100px;min-width:100px" oninput="xsPtRepCalcShow()"></label>
+            </div>
+          </div>
+          <label id="xsPtRepNoteBox" class="xs-wide" style="display:block;margin-top:8px">หมายเหตุท้ายรายงาน (บรรทัดละข้อ) <textarea id="xsPtRepNote" rows="2" maxlength="800" style="width:100%"></textarea></label>
+          <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">⚙️ ข้อมูลงวดที่ระบบเติมให้แล้ว (เปิดดู/แก้เฉพาะเมื่อไม่ถูก)</summary>
+          <div class="frow">
             <label>งวดที่ <input type="number" id="xsPtRepNo" min="1" step="1" style="width:70px;min-width:70px"></label>
             <label>หน้างานรับ ตั้งแต่ <input type="date" id="xsPtRepRFrom" oninput="xsPtRepCalcShow()"></label>
             <label>ถึง <input type="date" id="xsPtRepRTo" oninput="xsPtRepCalcShow()"></label>
+            <label>สถานะงวด <select id="xsPtRepSt" class="xs-sel"><option value="wait">รอรับเงินลูกค้า</option><option value="recv">รับเงินลูกค้าแล้ว</option></select></label>
           </div>
           <div class="frow">
             <label>ทรายชั่งที่ท่า ตั้งแต่ <input type="date" id="xsPtRepWFrom" oninput="xsPtRepCalcShow()"></label>
@@ -2004,26 +2028,16 @@ select{color-scheme:light;}
           </div>
           <div style="font-weight:700;margin:10px 0 4px">ใบแจ้งหนี้ของงวดนี้ (รายได้คิดจากใบที่ติ๊ก)</div>
           <div id="xsPtRepInv" style="font-size:14px"></div>
-          <div style="font-weight:700;margin:10px 0 4px">ค่าขนส่งแยกตามทะเบียน (สำหรับเอกสารแนบท้าย)</div>
-          <div style="font-size:12px;color:var(--muted);margin-bottom:4px">วางจาก Excel ทีละแถว: <b>ทะเบียน · เที่ยว · คิว</b> (ช่องที่ 4 ใส่ "รอเอกสาร" ได้ถ้าต้องการ) · ไม่ต้องใส่รถบริษัท ใส่ช่องข้างล่างแทน · สถานะ "จ่ายแล้ว" ดูจากค่าใช้จ่ายโครงการที่มีเลขทะเบียนนี้</div>
-          <textarea id="xsPtRepPlates" rows="6" style="width:100%;font-family:monospace;font-size:13px" oninput="xsPtRepCalcShow()" placeholder="70-2783&#9;13&#9;250.15"></textarea>
-          <div class="frow">
-            <label>รถบริษัท (คัน) <input type="number" id="xsPtRepCoN" min="0" step="1" style="width:70px;min-width:70px" oninput="xsPtRepCalcShow()"></label>
-            <label>(เที่ยว) <input type="number" id="xsPtRepCoTr" min="0" step="1" style="width:80px;min-width:80px" oninput="xsPtRepCalcShow()"></label>
-            <label>(คิว) <input type="number" id="xsPtRepCoKi" min="0" step="0.01" style="width:100px;min-width:100px" oninput="xsPtRepCalcShow()"></label>
-            <label>สถานะงวด <select id="xsPtRepSt" class="xs-sel"><option value="wait">รอรับเงินลูกค้า</option><option value="recv">รับเงินลูกค้าแล้ว</option></select></label>
-          </div>
-          <div style="font-weight:700;margin:10px 0 4px">ชื่อในรายงาน (ใช้ทุกงวด)</div>
+          <div style="font-weight:700;margin:10px 0 4px">ชื่อในรายงาน (ตั้งครั้งเดียว ใช้ทุกงวด)</div>
           <div class="frow">
             <label>ชื่อโครงการสั้น <input type="text" id="xsPtRepShort" maxlength="60" placeholder="เช่น น้ำก่ำ" oninput="xsPtRepCalcShow()"></label>
             <label class="xs-wide">บรรทัดรอง <input type="text" id="xsPtRepSub" maxlength="120" placeholder="เช่น โครงการส่งทรายน้ำก่ำก่อสร้าง (ท่ามะเฟือง)"></label>
           </div>
           <div class="table-wrap"><table><thead><tr><th>หุ้นส่วน</th><th>ชื่อในรายงาน</th><th>หมายเหตุใต้ชื่อ</th><th>รับเศษสตางค์</th></tr></thead><tbody id="xsPtRepPBody"></tbody></table></div>
-          <label class="xs-wide" style="display:block;margin-top:8px">หมายเหตุเพิ่มท้ายรายงาน (บรรทัดละข้อ) <textarea id="xsPtRepNote" rows="2" maxlength="800" style="width:100%"></textarea></label>
-          <div id="xsPtRepCalcOut" style="margin-top:8px;font-size:13px;line-height:1.7"></div>
+          </details>
+          
+<div id="xsPtRepCalcOut" style="margin-top:8px;font-size:13px;line-height:1.7"></div>
           <div class="brow" style="margin-top:10px;flex-wrap:wrap;gap:8px;align-items:center">
-            <label class="xs-ck" style="margin:0"><input type="checkbox" id="xsPtRepAtt" checked> แนบเอกสารแนบท้ายค่าขนส่ง</label>
-            <label style="margin:0">ฉบับ <select id="xsPtRepDraft" class="xs-sel"><option value="1">ฉบับร่าง</option><option value="0">ฉบับจริง</option></select></label>
             <span style="flex:1"></span>
             <button class="btn btn-ghost" onclick="xsPtRepClose()">ปิด</button>
             <button class="btn btn-ghost" id="xsPtRepVoidBtn" onclick="xsPtRepVoid()">ยกเลิกงวดนี้</button>
@@ -13213,7 +13227,7 @@ function xsPtRepHtml(D, opt){
   if(R.ciK) nt.push('รวมทราย '+N(R.ciK)+' คิวที่ยกมาจากงวดก่อน (หน้างานรับในงวดนี้)');
   nt.push('ปริมาณทรายและค่าขนส่งยึดตามบิลท่าที่จ่ายทราย');
   if(P.st!=='recv') nt.push('ตัวเลขกำไรเป็นยอดก่อนรับเงินจากลูกค้า จะยืนยันอีกครั้งเมื่อปิดรอบ');
-  String(P.note||'').split(/\r?\n/).forEach(function(s){ s=s.trim(); if(s) nt.push(s); });
+  if(!(opt && opt.noNote)) String(P.note||'').split(/\r?\n/).forEach(function(s){ s=s.trim(); if(s) nt.push(s); });   /* ปุ่มหมายเหตุปิด = ไม่ใส่หมายเหตุที่พิมพ์เอง */
   h+='<div class="notes">หมายเหตุ<br>'+nt.map(function(s){ return '• '+E(s); }).join('<br>')+'</div>';
   /* เอกสารแนบท้าย ก */
   if(att){
@@ -13259,7 +13273,19 @@ function xsPtRepOpen(){
       +'<td><input type="text" class="xpr-t" maxlength="120" style="width:100%" value="'+xsEsc((rep.notes&&rep.notes[p.id])||'')+'"></td>'
       +'<td><input type="radio" name="xsPtRepRp" value="'+xsEsc(id)+'"'+(p.id===rp?' checked':'')+'></td></tr>'; }).join('');
   xsPtRepLoad();
+  xsPtRepSec('att', true); xsPtRepSec('note', true);
   var f=document.getElementById('xsPtRepForm'); f.style.display='block'; f.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+/* ปุ่มเลือกส่วนในรายงาน (4 ธ.ค. 69): แนบตาราง = ช่องติ๊ก xsPtRepAtt เดิม · หมายเหตุ = แสดง/ซ่อนช่อง · ซ่อนแล้วหมายเหตุที่พิมพ์เองไม่ใส่ในรายงาน แต่ข้อความยังเก็บไว้ (Codex PTSIMPLE r1) */
+function xsPtRepSec(k, set){
+  var ck=document.getElementById('xsPtRepAtt'), nt=document.getElementById('xsPtRepNote');
+  if(k==='att'){ ck.checked=(set===undefined)?!ck.checked:!!set; }
+  if(k==='note'){ var on=(set===undefined)?(document.getElementById('xsPtRepNoteBox').style.display==='none'):!!set; document.getElementById('xsPtRepNoteBox').style.display=on?'block':'none'; }
+  document.getElementById('xsPtRepAttBox').style.display=ck.checked?'block':'none';
+  var ba=document.getElementById('xsPtSecAtt'), bn=document.getElementById('xsPtSecNote'), non=document.getElementById('xsPtRepNoteBox').style.display!=='none';
+  ba.classList.toggle('on', ck.checked); ba.textContent=(ck.checked?'✅ ':'⬜ ')+'แนบตารางค่าขนส่งแยกตามทะเบียน';
+  bn.classList.toggle('on', non); bn.textContent=(non?'✅ ':'⬜ ')+'หมายเหตุท้ายรายงาน';
+  if(typeof xsPtRepCalcShow==='function') xsPtRepCalcShow();
 }
 function xsPtRepClose(){ XS.ptRep=null; document.getElementById('xsPtRepForm').style.display='none'; }
 function xsPtRepInvList(proj){ return xsPtInvs(proj).filter(function(v){ return v.customer===proj && v.scope==='project' && v.status!=='cancelled'; }).sort(function(a,b){ return a.dateFrom<b.dateFrom?-1:1; }); }
@@ -13495,7 +13521,7 @@ async function xsPtRepPrintGo(F, w){
     if(!draft){ uiAlert('ออกฉบับจริงไม่ได้:\n• '+prob.join('\n• ')+'\n\nแก้ให้ครบก่อน หรือเลือก "ฉบับร่าง"'); return false; }
     if(!(await xsPtRepAsk(w, '⚠️ '+prob.join('\n⚠️ ')+'\n\nออกเป็นฉบับร่างต่อ?'))) return false;
   }
-  var html=xsPtRepHtml(D, {att:att, draft:draft});
+  var html=xsPtRepHtml(D, {att:att, draft:draft, noNote:document.getElementById('xsPtRepNoteBox').style.display==='none'});
   if(/รุ่งชัย/.test(html.replace(/<[^>]*>/g,'')) && !(await xsPtRepAsk(w, '⚠️ รายงานมีคำว่า "รุ่งชัย" (จากชื่อ/หมายเหตุที่พิมพ์) — รายงานแก่หุ้นส่วนควรใช้ "รถบริษัท"\nออกรายงานต่อ?'))) return false;
   if(w.closed){ uiAlert('หน้าต่างรายงานถูกปิดไปแล้ว — กดออกรายงานอีกครั้ง'); return false; }
   w.document.open(); w.document.write(html); w.document.close();
