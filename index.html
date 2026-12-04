@@ -32,7 +32,7 @@
   function next(){
     if(open || !Q.length) return;
     if(!document.body){ document.addEventListener('DOMContentLoaded', next, {once:true}); return; }
-    open=true; var it=Q.shift(), prevFocus=document.activeElement, alive=true;   /* alive = ของกล่องใบนี้เท่านั้น (Codex UIDLG r1) */
+    open=true; var it=Q.shift(), prevFocus=document.activeElement, alive=true, t0=Date.now();   /* alive = ของกล่องใบนี้เท่านั้น (Codex UIDLG r1) */
     var back=el('div','ui-dlg-back'), box=el('div','ui-dlg-box');
     box.setAttribute('role', it.kind==='alert'?'alertdialog':'dialog'); box.setAttribute('aria-modal','true'); box.setAttribute('aria-labelledby','ui-dlg-msg');
     if(it.kind==='confirm') box.className='ui-dlg-confirm';
@@ -58,10 +58,10 @@
     ok.onclick=function(){ done(vOk()); };
     if(cancel) cancel.onclick=function(){ done(vNo); };
     /* คลิกนอกกล่อง: แจ้ง = ปิด · ถาม/ยืนยัน = ยกเลิก */
-    back.addEventListener('mousedown', function(e){ if(e.target===back) done(it.kind==='alert'?undefined:vNo); });
+    back.addEventListener('mousedown', function(e){ if(e.target===back && Date.now()-t0>450) done(it.kind==='alert'?undefined:vNo); });
     function onKey(e){
       if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); done(it.kind==='alert'?undefined:vNo); }
-      else if(e.key==='Enter'){ if(e.isComposing || e.keyCode===229) return;   /* กำลังประกอบคำด้วย IME = ปล่อยให้ IME ใช้ Enter (Codex UIDLG r6) */ var a=document.activeElement; if(a===cancel) return; e.preventDefault(); e.stopPropagation(); done(vOk()); }
+      else if(e.key==='Enter'){ if(e.isComposing || e.keyCode===229) return; if(e.repeat){ e.preventDefault(); e.stopPropagation(); return; }   /* Enter ค้างจากปุ่มที่เปิดกล่อง = ไม่ตอบแทนผู้ใช้ (Codex UIDLG2 r1) */   /* กำลังประกอบคำด้วย IME = ปล่อยให้ IME ใช้ Enter (Codex UIDLG r6) */ var a=document.activeElement; if(a===cancel) return; e.preventDefault(); e.stopPropagation(); done(vOk()); }
       else if(e.key==='Tab'){ var f=[inp,cancel,ok].filter(Boolean), i=f.indexOf(document.activeElement); e.preventDefault(); f[i<0 ? (e.shiftKey?f.length-1:0) : (i+(e.shiftKey?f.length-1:1))%f.length].focus(); }
     }
     /* โฟกัสหลุดออกนอกกล่อง (สคริปต์สั่ง focus ของที่เพิ่งเพิ่ม ฯลฯ) → ดึงกลับเข้ากล่องทันที (Codex UIDLG r5) */
@@ -2354,7 +2354,7 @@ async function prWdDelete(id){
   const w = prWithdrawals.find(x => x.fsId === id); if (!w) return;
   const emp = (typeof prEmployees!=='undefined' ? prEmployees : []).find(e => e.id === w.empId) || {};
   const nm = emp.nickname || w.empName || w.empId || '';
-  if (!confirm('ลบรายการเบิก ' + nm + ' ' + fmtBaht(w.amount) + ' ฿ (' + (w.date||'') + ') ?\nลบแล้วกู้คืนไม่ได้')) return;
+  if (!(await uiConfirm('ลบรายการเบิก ' + nm + ' ' + fmtBaht(w.amount) + ' ฿ (' + (w.date||'') + ') ?\nลบแล้วกู้คืนไม่ได้'))) return;
   try {
     await prDb().collection('withdrawals').doc(id).delete();
     prWithdrawals = prWithdrawals.filter(x => x.fsId !== id);
@@ -2373,7 +2373,7 @@ async function prWdUpdateAmount(id, newAmt, skipConfirm){
   const emp = (typeof prEmployees!=='undefined' ? prEmployees : []).find(e => e.id === w.empId);
   const nm = (emp && emp.nickname) || w.empName || w.empId || '';
   const dTxt = w.date ? isoToBE(w.date) : '-';
-  if (!skipConfirm && !confirm('แก้ยอดเบิก ' + nm + ' (วันที่ ' + dTxt + ')\nจาก ' + fmtBaht(old) + ' ฿ เป็น ' + fmtBaht(newAmt) + ' ฿ ?')) return false;
+  if (!skipConfirm && !(await uiConfirm('แก้ยอดเบิก ' + nm + ' (วันที่ ' + dTxt + ')\nจาก ' + fmtBaht(old) + ' ฿ เป็น ' + fmtBaht(newAmt) + ' ฿ ?'))) return false;
   let over = !!w.isOverdrawn, R = null;
   try {
     if (emp) {
@@ -2543,12 +2543,12 @@ function thaPinOpen() {
   document.getElementById('thaPinCur').focus();
 }
 function thaPinClose() { var d = document.getElementById('thaPinDlg'); if (d) d.remove(); }
-function thaPinGo() {
+async function thaPinGo() {
   var inp = document.getElementById('thaPinCur'), msg = document.getElementById('thaPinMsg'), btn = document.getElementById('thaPinGo');
   var cur = (inp.value || '').trim(); inp.value = '';
   var role = document.getElementById('thaPinRole').value;
   if (!/^\d{6}$/.test(cur)) { msg.textContent = 'กรอก PIN เจ้าของ 6 หลัก'; return; }
-  if (!confirm('ยืนยันเปลี่ยน PIN ของ' + (role === 'admin' ? 'เจ้าของ (admin)' : 'พนักงาน (staff)') + '?\nเครื่องทุกเครื่องของบทบาทนี้ต้องกด PIN ใหม่')) return;
+  if (!(await uiConfirm('ยืนยันเปลี่ยน PIN ของ' + (role === 'admin' ? 'เจ้าของ (admin)' : 'พนักงาน (staff)') + '?\nเครื่องทุกเครื่องของบทบาทนี้ต้องกด PIN ใหม่'))) return;
   var cancel = document.getElementById('thaPinCancel');
   btn.disabled = true; cancel.disabled = true; msg.style.color = '#555'; msg.textContent = '⏳ กำลังเปลี่ยน… อย่าปิดหน้านี้';
   // ไม่รู้ผล (เน็ตหลุดหลังส่ง) — เซิร์ฟเวอร์อาจเปลี่ยนไปแล้ว: บอกทางกู้ให้ชัด
@@ -2654,9 +2654,9 @@ function thaSecOpen() {
   document.body.appendChild(d);
   thaRevokeWatch();
 }
-function thaSecDo(action) {
+async function thaSecDo(action) {
   var msg = document.getElementById('thaSecMsg');
-  if (action === 'clear-devices' && !confirm('ล้างเครื่องที่จำไว้ทั้งหมด?\nทุกเครื่องจะกลายเป็นเครื่องแปลก (กด PIN ผิดรวม 5 ครั้งจะล็อกเครื่องแปลกทั้งหมด) จนกว่าจะกด PIN เข้าใหม่')) return;
+  if (action === 'clear-devices' && !(await uiConfirm('ล้างเครื่องที่จำไว้ทั้งหมด?\nทุกเครื่องจะกลายเป็นเครื่องแปลก (กด PIN ผิดรวม 5 ครั้งจะล็อกเครื่องแปลกทั้งหมด) จนกว่าจะกด PIN เข้าใหม่'))) return;
   msg.style.color = '#555'; msg.textContent = '⏳ กำลังทำ…';
   thaAdminOp(action).then(function (x) {
     msg.style.color = x.j && x.j.ok ? '#15803d' : '#b91c1c';
@@ -3095,7 +3095,7 @@ async function prTripFetchRc(ym){
   const msg = 'ใส่ยอดรวมจ่ายจากรุ่งชัย เดือน ' + ym + ' (ถึงวันที่ ' + isoToBE(upTo) + ')' + (partial ? '\n⚠️ ยังไม่สิ้นเดือน — ยอดยังไม่ครบเดือน' : '') + '\n\n'
     + hit.map(x => '• ' + x.e.nickname + '  ' + fmtBaht(x.d.total) + ' ฿  (ค่าเที่ยว ' + fmtBaht(x.d.jobPay) + ' · เบี้ยเลี้ยง ' + fmtBaht(x.d.allowance) + (x.d.deduct ? ' · หักลา ' + fmtBaht(x.d.deduct) : '') + ')').join('\n')
     + (miss.length ? '\n\nไม่ได้ใส่: ' + miss.join(', ') : '') + '\n\nยอดเดิมที่ใส่ไว้จะถูกแทนที่ — แก้มือทีหลังได้';
-  if (!confirm(msg)) return;
+  if (!(await uiConfirm(msg))) return;
   try {
     for (const x of hit) await _prTripWrite(ym, x.e.id, x.d.total);
     await renderCycleSummary();
@@ -3777,7 +3777,7 @@ async function submitAttReport() {
   // เช็ค dup
   const sentKey = 'att_sent_' + date;
   if (localStorage.getItem(sentKey)) {
-    if (!confirm('⚠️ วันที่ ' + isoToBE(date) + ' เคยส่งรายงานแล้ว\nต้องการส่งซ้ำหรือไม่?')) return;
+    if (!(await uiConfirm('⚠️ วันที่ ' + isoToBE(date) + ' เคยส่งรายงานแล้ว\nต้องการส่งซ้ำหรือไม่?'))) return;
   }
   localStorage.setItem(sentKey, '1');
   toast('📤 ส่งรายงานแล้ว — ' + isoToBE(date) + ' (' + count + ' คน)');
@@ -3918,7 +3918,7 @@ function checkWdOverdraw(empId, earned) {
 async function submitAllWithdrawals() {
   if (typeof wdPeriodCheck === 'function' && !wdPeriodCheck()) {
     const x = wdTodayPeriod();
-    if (!confirm('รอบที่เลือกไม่ตรงกับวันนี้ (วันนี้อยู่ ' + (x.period === '1-15' ? 'รอบที่ 1' : 'รอบที่ 2') + ' เดือน ' + x.ym + ')\nยอดเบิกจะไปหักงวดที่เลือกไว้ — ยืนยันบันทึกไหม?')) return;
+    if (!(await uiConfirm('รอบที่เลือกไม่ตรงกับวันนี้ (วันนี้อยู่ ' + (x.period === '1-15' ? 'รอบที่ 1' : 'รอบที่ 2') + ' เดือน ' + x.ym + ')\nยอดเบิกจะไปหักงวดที่เลือกไว้ — ยืนยันบันทึกไหม?'))) return;
   }
   const period = document.getElementById('wdPeriodSel').value;
   const ym     = document.getElementById('wdMonth').value || currentYM();
@@ -3931,9 +3931,11 @@ async function submitAllWithdrawals() {
   // ── ยืนยันก่อนบันทึก: แสดงรายชื่อ+ยอด และเตือนถ้าเบิกเต็มยอดคงเหลือ (= เหมือนจ่ายเงินเดือนทั้งงวด) · 15 ต.ค. 69
   if (checked.some(e => prIsTrip(e))) await rcEnsureEarnings(ym);   // รายได้คนขับจากรุ่งชัย (ใช้ cache ถ้ายังไม่เกิน 5 นาที)
   const preview = [], fullPay = [], overMsg = [];
+  const amtOf = {}, socOf = {};   /* ยอดที่แสดงในกล่องยืนยัน = ยอดที่บันทึก (Codex UIDLG2 r1) */
   let preTotal = 0;
   for (const emp of checked) {
     const amt = parseFloat(document.getElementById('wdamt_' + emp.id)?.value) || 0;
+    amtOf[emp.id] = amt; const _se = document.getElementById('wdsoc_' + emp.id); socOf[emp.id] = !!(_se && _se.checked);
     if (amt <= 0) continue;
     const R = prWdRef(emp, ym, period);
     const left = Math.round((R.ref - R.taken) * 100) / 100;
@@ -3953,7 +3955,7 @@ async function submitAllWithdrawals() {
          + '\nถ้านี่คือ “จ่ายเงินเดือนตามงวด” ไม่ต้องบันทึกที่หน้านี้ — ให้เจ้าของกด “ยืนยันจ่าย & ปิดงวด” ในหน้าสรุปตามงวด';
   }
   if (overMsg.length) msg += '\n\n' + overMsg.join('\n') + '\n(บันทึกได้ แต่จะติดธงเบิกเกินและแจ้ง Telegram ให้เจ้าของ)';
-  if (!confirm(msg)) return;
+  if (!(await uiConfirm(msg))) return;
 
   toast('⏳ กำลังบันทึก...');
   let count = 0;
@@ -3961,14 +3963,13 @@ async function submitAllWithdrawals() {
   const tgLines = [], overLines = [];
   try {
     for (const emp of checked) {
-      const amt = parseFloat(document.getElementById('wdamt_' + emp.id)?.value) || 0;
+      const amt = amtOf[emp.id] || 0;
       if (amt <= 0) continue;
       totalAmt += amt;
       const R = prWdRef(emp, ym, period);
       const earned = R.ref;
       const isSocial = emp.socialSecurity && period === '16-end' && !R.trip;
-      const socEl = document.getElementById('wdsoc_' + emp.id);
-      const socialDeducted = isSocial && socEl && socEl.checked;
+      const socialDeducted = isSocial && socOf[emp.id];
       // เกินเกณฑ์: คนขับวิ่งเที่ยว = เบิกรวมทั้งเดือน > 2×รายได้ (หรือวงเงินเดิม) · คนอื่น = เบิกแล้ว+ครั้งนี้ > ค่าแรงงวด
       const over = prWdOver(R, amt);
       await prSaveWithdrawal({
@@ -4355,7 +4356,7 @@ async function settleCycle(){
   if(!rows.length){ toast('⚠️ ไม่มียอดรอรับให้จ่าย'); return; }
   const total = rows.reduce((s,r)=> s + r.pending, 0);
   const _ns=(prSlips[prCycSlipKey(ym,period)]||[]).length;
-  if(!confirm('ยืนยันจ่ายยอดรอรับ '+periodLabel+'\nรวม '+fmtBaht(total)+' ฿ ('+rows.length+' คน)\n'+(_ns?'สลิปที่แนบไว้ '+_ns+' ใบ':'⚠️ ยังไม่ได้แนบสลิปงวดนี้')+'\n\nระบบจะบันทึกการจ่ายและปิดงวด — ยอดรอรับจะเป็น 0 และกันการจ่ายซ้ำ')) return;
+  if(!(await uiConfirm('ยืนยันจ่ายยอดรอรับ '+periodLabel+'\nรวม '+fmtBaht(total)+' ฿ ('+rows.length+' คน)\n'+(_ns?'สลิปที่แนบไว้ '+_ns+' ใบ':'⚠️ ยังไม่ได้แนบสลิปงวดนี้')+'\n\nระบบจะบันทึกการจ่ายและปิดงวด — ยอดรอรับจะเป็น 0 และกันการจ่ายซ้ำ'))) return;
   toast('⏳ กำลังบันทึกการจ่าย...');
   try{
     // เขียนแบบ batch = สำเร็จทั้งหมดหรือไม่ทำเลย (กันค้างครึ่งทางแล้วกดซ้ำกลายเป็นจ่ายซ้อน)
@@ -4403,7 +4404,7 @@ async function unsettleCycle(){
   const msg = hasDoc
     ? 'ยกเลิกการปิดงวดนี้?\nระบบจะลบรายการ "จ่ายปิดงวด" '+settleWds.length+' รายการ รวม '+fmtBaht(sumWd)+' ฿ (ยอดรอรับจะกลับมาแสดง)'
     : 'ล้างรายการ "จ่ายปิดงวด" ที่ค้างอยู่ '+settleWds.length+' รายการ รวม '+fmtBaht(sumWd)+' ฿?\n\nงวดนี้ไม่มีบันทึกปิดงวด แต่มีรายการจ่ายค้างจากการกดปุ่มที่บันทึกไม่ครบ\nลบแล้วยอดรอรับจะกลับมาตามจริง แล้วค่อยกด "✅ ยืนยันจ่าย & ปิดงวด" ใหม่ 1 ครั้ง';
-  if(!confirm(msg)) return;
+  if(!(await uiConfirm(msg))) return;
   toast('⏳ กำลังยกเลิก...');
   try{
     const batch = prDb().batch();
@@ -5338,8 +5339,9 @@ function ecFillPriceForCust(){
   if(u==='เหมา'){ var ae=document.getElementById('ecAmount'); if(ae && prev[0].sale_amount){ ae.value=prev[0].sale_amount; } }
   else { var pe=document.getElementById('ecPrice'); if(pe && prev[0].price>0){ pe.value=prev[0].price; ecPriceCalc(); } }
 }
-function confirmEditCust(){
-  var r=wData.find(function(w){return w._id===_editId;});
+async function confirmEditCust(){
+  var _id=_editId;   /* จับเลขใบไว้ — กล่องยืนยันไม่หยุดหน้าเว็บ (Codex UIDLG2 r1) */
+  var r=wData.find(function(w){return w._id===_id;});
   if(!r) return;
   var newCust=document.getElementById('ecNew').value.trim();
   var reason =document.getElementById('ecReason').value.trim();
@@ -5378,7 +5380,7 @@ function confirmEditCust(){
         +'   (ตั้งเป็นราคาของลูกค้าด้วย ใบที่ชั่งหลังจากนี้จะได้ราคานี้อัตโนมัติ)\n\n'
         +'• กด "ยกเลิก" = เฉพาะใบนี้\n'
         +'   (ราคาของลูกค้ายังเป็น '+(_cur>0?_cur.toLocaleString('th-TH')+' ฿/คิว':'ยังไม่ได้ตั้ง')+' เหมือนเดิม)';
-      _applyAlso = confirm(_msg);
+      _applyAlso = (await uiConfirm(_msg));
     }
   }
   /* ── ลูกค้าขายตามคัน: ยอดต่างจากราคาชนิดรถ → ถามว่าใช้กับใบไหน (เฟส 1.1) ── */
@@ -5394,12 +5396,13 @@ function confirmEditCust(){
           +'   (ตั้งเป็นราคารถ'+_ty+'ของลูกค้าด้วย ใบที่ชั่งหลังจากนี้จะได้ยอดนี้อัตโนมัติ)\n\n'
           +'• กด "ยกเลิก" = เฉพาะใบนี้\n'
           +'   (ราคารถ'+_ty+'ยังเป็น '+(_tc>0?_tc.toLocaleString('th-TH')+' ฿/คัน':'ยังไม่ได้ตั้ง')+' เหมือนเดิม)';
-        if(confirm(_m2)) _applyTruck=_ty;
+        if((await uiConfirm(_m2))) _applyTruck=_ty;
       }
     }
   }
-  db.collection('weighings').doc(_editId).update(upd).then(function(){
-    closeEditModal();
+  if(!_id || _editId!==_id) return;   /* ฟอร์มปิด/เปลี่ยนใบระหว่างรอตอบ = ไม่บันทึก */
+  db.collection('weighings').doc(_id).update(upd).then(function(){
+    if(_editId===_id) closeEditModal();
     setMsg('s1','✅ บันทึกแล้ว: '+newCust+(amount>0?(' · '+amount.toLocaleString('th-TH',{minimumFractionDigits:2})+' ฿'):''),'ok');
     if(_applyAlso){
       var _ps=crPricesOf(newCust).map(function(x){return {label:x.label,on:x.on,v:x.v,vat:x.vat,wht:x.wht,custom:x.custom};});
@@ -6494,7 +6497,7 @@ function c9NpCalc(){
     : 'ยังไม่ได้เลือกใบไหนเลย';
   if(b){ b.disabled=mismatch||!sel.length||!(p>0); b.textContent='💾 ใส่ราคาให้ '+sel.length+' ใบ'; }
 }
-function c9NpSave(){
+async function c9NpSave(){
   if(c9mode!==crMode(c9cur)){ setMsg('c9msg','❌ เปลี่ยนแบบขายแล้วแต่ยังไม่ได้บันทึก — กด 💾 บันทึกราคา ก่อน','err'); return; }
   var truckMode=(crMode(c9cur)==='truck');
   var batch=db.batch(), dates={}, sel, ask;
@@ -6509,7 +6512,7 @@ function c9NpSave(){
     if(!sel.length||!(p>0)){ setMsg('c9msg','❌ เลือกใบชั่งและใส่ราคาก่อน','err'); return; }
     ask='ใส่ราคา '+p.toLocaleString('th-TH')+' ฿/คิว ให้ใบชั่ง '+sel.length+' ใบ ของ '+c9cur+' ?';
   }
-  if(!confirm(ask)) return;
+  if(!(await uiConfirm(ask))) return;
   setMsg('c9msg','⏳ กำลังบันทึก '+sel.length+' ใบ…','');
   sel.forEach(function(r){
     var upd = truckMode
@@ -6873,12 +6876,12 @@ function frRateChange(){
   _frrWrite(next,'✅ "'+label+'" เปลี่ยนเป็น '+rate.toLocaleString('th-TH')+' บาท/'+(unit==='kiu'?'คิว':'เที่ยว')+' ตั้งแต่ '+_frrD(from)+' · เที่ยวก่อนวันนั้นยังใช้ราคาเดิม');
 }
 /* แก้ตัวเลขราคาปัจจุบัน (กรอกผิด) */
-function frRateFix(){
+async function frRateFix(){
   var label=frrOpen; if(!label) return;
   var rate=parseFloat(document.getElementById('frr-e-rate').value), unit=vrSegVal('frr-e-unit')==='kiu'?'kiu':'trip';
   if(document.getElementById('frr-e-rate').value===''||!(rate>=0)){ setMsg('frr-msg','❌ ใส่ราคาที่ถูกต้องในช่อง "ราคาใหม่" ก่อน','err'); document.getElementById('frr-e-rate').focus(); return; }
   var next=JSON.parse(JSON.stringify(frRates||{})), st=frRateSteps(next[label]), last=st[st.length-1];
-  if(!confirm('แก้ราคาปัจจุบันของ "'+label+'" จาก '+last.rate+' เป็น '+rate+' บาท/'+(unit==='kiu'?'คิว':'เที่ยว')+'?\n(ใช้กับเที่ยวทุกเที่ยวในช่วงราคานี้ ย้อนหลังด้วย)')) return;
+  if(!(await uiConfirm('แก้ราคาปัจจุบันของ "'+label+'" จาก '+last.rate+' เป็น '+rate+' บาท/'+(unit==='kiu'?'คิว':'เที่ยว')+'?\n(ใช้กับเที่ยวทุกเที่ยวในช่วงราคานี้ ย้อนหลังด้วย)'))) return;
   last.rate=rate; last.unit=unit;
   _frrSet(next,label,st,null);
   frrOpen=null;
@@ -6892,13 +6895,13 @@ function frRateAlias(){
   _frrSet(next,label,frRateSteps(next[label]),alias);
   _frrWrite(next,'✅ บันทึกชื่อลูกค้าของ "'+label+'" แล้ว');
 }
-function frRateStepDel(label,from){
-  if(!label||!confirm('ลบราคาช่วง "ตั้งแต่ '+_frrD(from)+'" ของ '+label+' ?')) return;
+async function frRateStepDel(label,from){
+  if(!label||!(await uiConfirm('ลบราคาช่วง "ตั้งแต่ '+_frrD(from)+'" ของ '+label+' ?'))) return;
   var next=JSON.parse(JSON.stringify(frRates||{})); if(!next[label]) return;
   _frrSet(next,label,frRateSteps(next[label]).filter(function(x){ return x.from!==from; }),null);
   _frrWrite(next,'✅ ลบราคาช่วงนั้นแล้ว');
 }
-function frRateSeed(){
+async function frRateSeed(){
   var seed={
     'รุ่งชัย':          {perTrip:300, aliases:[]},
     'งานนอก':          {perTrip:50,  aliases:['ลูกค้า (ทั่วไป)','ทั่วไป (ลูกค้าปลีก)']},
@@ -6912,14 +6915,14 @@ function frRateSeed(){
     next[k]=seed[k]; added.push(k+' '+seed[k].perTrip+'฿');
   });
   if(!added.length){ setMsg('frr-msg','\u2139\uFE0F มีเรตชุดแรกครบแล้ว (ไม่ทับของเดิม)','warn'); return; }
-  if(!confirm('เพิ่มเรตพร้อมกัน '+added.length+' รายการ:\n'+added.join('\n')+(skipped.length?('\n\n(ข้ามที่มีอยู่แล้ว: '+skipped.join(', ')+')'):'')+'\n\nยืนยัน?')) return;
+  if(!(await uiConfirm('เพิ่มเรตพร้อมกัน '+added.length+' รายการ:\n'+added.join('\n')+(skipped.length?('\n\n(ข้ามที่มีอยู่แล้ว: '+skipped.join(', ')+')'):'')+'\n\nยืนยัน?'))) return;
   db.collection('os_config').doc('freight_rates').set({map:next},{merge:false}).then(function(){
     frRates=next; frBuildRateIdx(); frDrawRates();
     setMsg('frr-msg','\u2705 เพิ่มเรตแล้ว '+added.length+' รายการ','ok');
   }).catch(function(e){ setMsg('frr-msg','\u274C '+e.message+' (ถ้าเป็น permission ต้องเพิ่ม rule ให้ os_config/freight_rates)','err'); });
 }
-function frRateDel(label){
-  if(!confirm('ลบเรต "'+label+'" ?')) return;
+async function frRateDel(label){
+  if(!(await uiConfirm('ลบเรต "'+label+'" ?'))) return;
   var next=JSON.parse(JSON.stringify(frRates||{}));
   delete next[label];
   db.collection('os_config').doc('freight_rates').set({map:next},{merge:false}).then(function(){
@@ -7591,9 +7594,9 @@ function vehChangeOwner(plate,newOwner,date,cb){
     .then(function(){ Object.assign(vehData[plate],upd); cb(null,'✅ '+plate+' เปลี่ยนเป็นของ '+newOwner+' ตั้งแต่ '+vrBE(date)); drawVeh(); })
     .catch(function(e){ cb('❌ '+e.message); });
 }
-function vehUndoOwner(plate){
+async function vehUndoOwner(plate){
   var v=vehData[plate]; if(!v||!(v.ownerHist||[]).length) return;
-  if(!confirm('ยกเลิกการเปลี่ยนเจ้าของครั้งล่าสุดของ '+plate+'?\nจะกลับเป็นของ '+v.ownerHist[v.ownerHist.length-1].canonical)) return;
+  if(!(await uiConfirm('ยกเลิกการเปลี่ยนเจ้าของครั้งล่าสุดของ '+plate+'?\nจะกลับเป็นของ '+v.ownerHist[v.ownerHist.length-1].canonical))) return;
   var h=v.ownerHist.slice(), last=h.pop();
   var upd={canonical:last.canonical,ownerName:last.ownerName||last.canonical,ownerFrom:last.from||'',ownerHist:h};
   db.collection('vehicles').doc(plate).update(upd)
@@ -7741,8 +7744,8 @@ function vehSaveCanonical(plate,nc){
     .then(function(){ toast('✅ '+plate+' → '+nc,1800); })
     .catch(function(e){ toast('❌ '+e.message,4000); });
 }
-function vehDelete(plate){
-  if(!confirm('ลบทะเบียน '+plate+'?')) return;
+async function vehDelete(plate){
+  if(!(await uiConfirm('ลบทะเบียน '+plate+'?'))) return;
   db.collection('vehicles').doc(plate).delete()
     .then(function(){ toast('🗑️ ลบ '+plate+' แล้ว',2000); })
     .catch(function(e){ toast('❌ '+e.message,4000); });
@@ -7810,9 +7813,9 @@ function faDraw(){
       +'<td class="r">'+(canDel?'<button type="button" class="vr-rb vr-del" data-id="'+a._id+'" onclick="faDel(this.dataset.id)" title="ลบรายการนี้ (บันทึกผิด)">🗑️</button>':'')+'</td></tr>';
   }).join(''):'<tr class="vr-empty"><td colspan="7">'+(faFlt==='open'?'ไม่มีรายการรอหัก':'ยังไม่มีการเบิก')+'</td></tr>';
 }
-function faDel(id){
+async function faDel(id){
   var a=frAdv.filter(function(x){ return x._id===id; })[0]; if(!a) return;
-  if(!confirm('ลบรายการเบิก '+a.owner+' '+(+a.amount).toLocaleString('th-TH')+' บาท (วันที่ '+vrBE(a.date)+') ?')) return;
+  if(!(await uiConfirm('ลบรายการเบิก '+a.owner+' '+(+a.amount).toLocaleString('th-TH')+' บาท (วันที่ '+vrBE(a.date)+') ?'))) return;
   db.collection('freight_advances').doc(id).delete().then(function(){ toast('🗑️ ลบรายการเบิกแล้ว',2000); }).catch(function(e){ toast('❌ '+e.message,4000); });
 }
 /* หักเบิกล่วงหน้าจากยอดที่เหลือ (เก่าก่อน) — ไม่พอหัก ยกไปรอบหน้า */
@@ -7824,8 +7827,8 @@ function faAlloc(owner,avail){
 }
 
 /* ลบใบจ่าย → คืนยอดเบิกล่วงหน้า + บิลลงบัญชีที่ใบนี้หักไว้ */
-function deletePayment(docNo){
-  if(!confirm('ยืนยันลบใบจ่าย '+docNo+'?\n(ยอดเบิกล่วงหน้า/ลงบัญชีที่ใบนี้หักไว้ จะกลับไปเป็นยอดค้างหัก)')) return;
+async function deletePayment(docNo){
+  if(!(await uiConfirm('ยืนยันลบใบจ่าย '+docNo+'?\n(ยอดเบิกล่วงหน้า/ลงบัญชีที่ใบนี้หักไว้ จะกลับไปเป็นยอดค้างหัก)'))) return;
   db.collection('freight_payments').doc(docNo).get().then(function(doc){
     var p=doc.exists?doc.data():{}, batch=db.batch();
     batch.delete(db.collection('freight_payments').doc(docNo));
@@ -7985,8 +7988,8 @@ function prSlipView(date,i){
   document.body.appendChild(ov);
   ov.querySelector('[data-x]').onclick=function(){ ov.remove(); };
   var del=ov.querySelector('[data-del]');
-  if(del) del.onclick=function(){
-    if(!confirm('ลบสลิปใบนี้?')) return;
+  if(del) del.onclick=async function(){
+    if(!(await uiConfirm('ลบสลิปใบนี้?'))) return;
     prDb().collection('wd_slips').doc(s.id).delete().then(function(){ ov.remove(); toast('🗑️ ลบสลิปแล้ว'); _slipRefresh(); }).catch(function(e){ toast('❌ '+e.message); });
   };
 }
@@ -8758,7 +8761,7 @@ function _frPayDoc(ctx,C,cr,docNo){
     trips:C.plates.map(function(P){ return {plate:P.plate,canonical:C.owner,cnt:P.cnt,netKiu:parseFloat(P.kiu.toFixed(3)),amount:parseFloat(P.amount.toFixed(2))}; }),
     createdAt:new Date().toISOString(),createdBy:curEmail};
 }
-function frSaveManual(owner){
+async function frSaveManual(owner){
   var ctx=window._frManCtx; if(!ctx) return;
   var C=_frCalcOwner(ctx,owner);
   if(C.missing.length){ setMsg('fr-pay-msg','❌ '+owner+': ยังไม่ตั้งเรต '+C.missing.join(', ')+' — ตั้งเรตก่อน หรือใส่ราคาเฉพาะรอบนี้','err'); return; }
@@ -8773,7 +8776,7 @@ function frSaveManual(owner){
     +'\nจ่ายสุทธิ: '+_fpM(cr.net)+' บาท'
     +(cr.outstanding>cr.amount+0.001?'\n(ยอดลงบัญชีคงเหลือ '+_fpM(cr.outstanding-cr.amount)+' บาท ยังไม่ถูกตัด เพราะค่าเที่ยวไม่พอหัก)':'')
     +'\n\nยืนยันบันทึก?';
-  if(!confirm(cm)) return;
+  if(!(await uiConfirm(cm))) return;
   nextDocNo().then(function(docNo){
     var data=_frPayDoc(ctx,C,cr,docNo);
     var batch=db.batch();
@@ -9169,8 +9172,8 @@ function setInvStatus(docNo, status){
     .catch(function(e){ uiAlert('เปลี่ยนสถานะไม่สำเร็จ: '+e.message); });
 }
 
-function cancelInvoice(docNo){
-  if(!confirm('ยืนยันยกเลิกใบแจ้งหนี้ '+docNo+'?\n\nใบที่ยกเลิกจะยังแสดงในประวัติ (ขีดฆ่า)\nและจะออกใบใหม่สำหรับยอดเดิมได้อีกครั้ง')) return;
+async function cancelInvoice(docNo){
+  if(!(await uiConfirm('ยืนยันยกเลิกใบแจ้งหนี้ '+docNo+'?\n\nใบที่ยกเลิกจะยังแสดงในประวัติ (ขีดฆ่า)\nและจะออกใบใหม่สำหรับยอดเดิมได้อีกครั้ง'))) return;
   prDb().collection('invoices').doc(docNo).update({status:'cancelled'})
     .then(function(){ if(typeof xsReleaseInv==='function') xsReleaseInv(docNo); if(typeof XS!=='undefined'){ (XS.invs||[]).concat(XS.ptInvs?[].concat.apply([],Object.keys(XS.ptInvs).map(function(k){ return XS.ptInvs[k]; })):[]).forEach(function(v){ if(v.docNo===docNo) v.status='cancelled'; }); if(typeof xsPtFreshBg==='function') xsPtFreshBg(); } openInvHistory(); })
     .catch(function(e){ uiAlert('ยกเลิกไม่สำเร็จ: '+e.message); });
@@ -9674,7 +9677,7 @@ async function saveFuelOut() {
   if(liters<=0){ toast('⚠️ กรอกจำนวนลิตร'); return; }
   var stock = calcFuelStock();
   if(liters > stock.remaining) {
-    if(!confirm('⚠️ ลิตรที่เบิก ('+liters+') มากกว่าสต็อก ('+stock.remaining.toFixed(0)+') ยืนยันต้องการบันทึกต่อไหม?')) return;
+    if(!(await uiConfirm('⚠️ ลิตรที่เบิก ('+liters+') มากกว่าสต็อก ('+stock.remaining.toFixed(0)+') ยืนยันต้องการบันทึกต่อไหม?'))) return;
   }
   var data = { date:date, type:type, machine_id:machine, liters:liters, note:note,
                by:curEmail||'', created_at:firebase.firestore.FieldValue.serverTimestamp() };
@@ -9777,7 +9780,7 @@ function drawFuelExpList() {
 }
 
 async function delFuelDoc(col, id) {
-  if(!confirm('ลบรายการนี้?')) return;
+  if(!(await uiConfirm('ลบรายการนี้?'))) return;
   try { await prDb().collection(col).doc(id).delete(); toast('🗑️ ลบแล้ว'); }
   catch(e) { toast('❌ '+e.message); }
 }
@@ -10607,8 +10610,8 @@ function drawDailyList(){
   var totB=rows.reduce(function(s,r){ return s+(r.amount||0); },0);
   if(tt) tt.innerHTML='<b>รวม '+rows.length+' รายการ</b> · ทราย '+fmt3(totQ)+' คิว · <b style="color:var(--gold)">ยอดเงิน '+fmtBaht(totB)+' ฿</b>';
 }
-function deleteDailySale(id){
-  if(!confirm('ลบรายการนี้?')) return;
+async function deleteDailySale(id){
+  if(!(await uiConfirm('ลบรายการนี้?'))) return;
   prDb().collection('daily_sales').doc(id).delete().then(function(){ toast('🗑️ ลบแล้ว'); }).catch(function(e){ toast('❌ '+e.message); });
 }
 
@@ -11979,10 +11982,10 @@ function xsRcSave(){
     toast('✅ บันทึกแล้ว '+xsN(kiu)+' คิว'); xsDrawRc();
   }).catch(function(e){ uiAlert('บันทึกไม่สำเร็จ: '+e.message); });
 }
-function xsRowDel(id){
+async function xsRowDel(id){
   var r=XS.ext.filter(function(x){return x.id===id;})[0]; if(!r) return;
   if(r.invDoc){ uiAlert('แถวนี้อยู่ในใบแจ้งหนี้ '+r.invDoc+' แล้ว — ยกเลิกใบนั้นก่อนถึงจะลบได้'); return; }
-  if(!confirm('ลบรายการ '+xsTh(r.date)+' · '+xsN(r.kiu)+' คิว ?')) return;
+  if(!(await uiConfirm('ลบรายการ '+xsTh(r.date)+' · '+xsN(r.kiu)+' คิว ?'))) return;
   xsExtWrite(function(rows){
     var t=rows.filter(function(x){return x.id===id;})[0];
     if(t && t.invDoc) throw new Error('แถวนี้เพิ่งถูกวางบิล ('+t.invDoc+')');
@@ -11992,8 +11995,8 @@ function xsRowDel(id){
 function xsStockSave(list){
   return xsRef('ext_cfg').set({stock:list, updatedAt:new Date().toISOString(), updatedBy:xsWho()},{merge:true}).then(function(){ XS.cfg.stock=list; xsDrawRc(); });
 }
-function xsStockAddName(){ var v=document.getElementById('xsStockAdd').value; if(!v) return; if(!confirm('นับใบชั่งชื่อ "'+v+'" เป็นทรายเข้ากองรุ่งชัย?')) return; xsStockSave((XS.cfg.stock||[]).concat([v])).catch(function(e){ uiAlert(e.message); }); }
-function xsStockDel(v){ if(!confirm('เลิกนับ "'+v+'" เป็นทรายเข้ากอง?')) return; xsStockSave((XS.cfg.stock||[]).filter(function(s){return s!==v;})).catch(function(e){ uiAlert(e.message); }); }
+async function xsStockAddName(){ var v=document.getElementById('xsStockAdd').value; if(!v) return; if(!(await uiConfirm('นับใบชั่งชื่อ "'+v+'" เป็นทรายเข้ากองรุ่งชัย?'))) return; xsStockSave((XS.cfg.stock||[]).concat([v])).catch(function(e){ uiAlert(e.message); }); }
+async function xsStockDel(v){ if(!(await uiConfirm('เลิกนับ "'+v+'" เป็นทรายเข้ากอง?'))) return; xsStockSave((XS.cfg.stock||[]).filter(function(s){return s!==v;})).catch(function(e){ uiAlert(e.message); }); }
 
 /* ══════════ ซื้อทรายท่าอื่น (PDF) ══════════ */
 /* ── ตัวอ่านไฟล์สรุปเที่ยวจิราวัฒน์ (ใช้ทั้งในเบราว์เซอร์และทดสอบใน node) ── */
@@ -12109,12 +12112,12 @@ function xsJrPreview(){
       :'<div class="smsg warn" style="margin-top:10px">ทุกเที่ยวในไฟล์นี้นำเข้าไปแล้ว ไม่มีอะไรใหม่</div>');
   XS.jrFresh=fresh;
 }
-function xsJrCommit(){
+async function xsJrCommit(){
   var fresh=XS.jrFresh||[]; if(!fresh.length) return;
   var sup=(document.getElementById('xsJrSup').value||'').trim(), proj=document.getElementById('xsJrProj').value;
   var price=parseFloat(document.getElementById('xsJrPrice').value)||0, frt=parseFloat(document.getElementById('xsJrFreight').value)||0;
   if(!sup){ uiAlert('กรอกชื่อท่าที่ซื้อ'); return; } if(!proj){ uiAlert('เลือกโครงการ'); return; }
-  if(!(price>0) && !confirm('ยังไม่ใส่ราคาซื้อ — บันทึกไปก่อนแล้วมาแก้ราคาทีหลัง?')) return;
+  if(!(price>0) && !(await uiConfirm('ยังไม่ใส่ราคาซื้อ — บันทึกไปก่อนแล้วมาแก้ราคาทีหลัง?'))) return;
   var days=xsDaily(fresh), now=new Date().toISOString(), who=xsWho(), file=(XS.jr&&XS.jr.file)||'';
   xsExtWrite(function(rows){
     var known={}; rows.forEach(function(x){ if(x.src==='jr'&&(x.sup||'')===sup) (x.bills||[]).forEach(function(b){ known[b]=1; }); });
@@ -12434,7 +12437,7 @@ function xsJrXlPreview(){
       +'<div class="brow" style="margin-top:12px"><button id="xsJrXlGo" class="btn btn-green" '+(ok&&!c.warn.length?'':'disabled style="opacity:.5"')+' onclick="xsJrXlCommit()">💾 บันทึก '+tT+' เที่ยว ('+dNew.length+' วัน) เข้าโครงการที่เลือก</button><button class="btn btn-ghost" onclick="XS.jrX=null;xsJrXlPreview()">ยกเลิก</button></div>')
       :(ok?'<div class="smsg warn" style="margin-top:10px">ทุกเที่ยวในไฟล์นี้นำเข้าไปแล้ว ไม่มีอะไรใหม่</div>':''));
 }
-function xsJrXlCommit(){
+async function xsJrXlCommit(){
   var p=XS.jrX; if(!p) return;
   var ctx=xsJrXlCtx(), c=xsJrXlCheck(p, ctx);   /* ตรวจใหม่ด้วยค่าในช่องตอนกด */
   var proj=document.getElementById('xsJrProj').value, frt=parseFloat(document.getElementById('xsJrFreight').value)||0, price=ctx.price||0;
@@ -12445,9 +12448,9 @@ function xsJrXlCommit(){
   if(xsJrXlFp(c, ctx)!==XS.jrXfp){ uiAlert('ข้อมูลหรือช่อง ท่า/โครงการ/ราคา/ค่าเที่ยว เปลี่ยนหลังพรีวิว — ตรวจคำเตือนชุดใหม่แล้วกดอีกครั้ง'); xsJrXlPreview(); return; }
   var ack=document.getElementById('xsJrXlAck');
   if(c.warn.length && !(ack && ack.checked)){ uiAlert('ติ๊ก "ตรวจคำเตือนแล้ว" ก่อน'); return; }
-  if(!(price>0) && !confirm('ยังไม่ใส่ราคาซื้อ — บันทึกไปก่อนแล้วมาแก้ราคาทีหลัง?')) return;
+  if(!(price>0) && !(await uiConfirm('ยังไม่ใส่ราคาซื้อ — บันทึกไปก่อนแล้วมาแก้ราคาทีหลัง?'))) return;
   var days=xsJrXlDays(c.fresh), tT=c.fresh.length;
-  if(!confirm('บันทึกซื้อทราย '+ctx.sup+' → '+proj+'\n'+days.length+' วัน · '+tT+' เที่ยว\nราคา '+xsN(price)+' บาท/คิว'+(frt?' · ค่าเที่ยว '+xsN(frt)+'/เที่ยว':'')+' ?')) return;
+  if(!(await uiConfirm('บันทึกซื้อทราย '+ctx.sup+' → '+proj+'\n'+days.length+' วัน · '+tT+' เที่ยว\nราคา '+xsN(price)+' บาท/คิว'+(frt?' · ค่าเที่ยว '+xsN(frt)+'/เที่ยว':'')+' ?'))) return;
   var meta={sup:ctx.sup, proj:proj, price:price, frt:frt, file:p.file, who:xsWho(), now:new Date().toISOString(), plates:c.plates};
   var okD=[], badD=[], btn=document.getElementById('xsJrXlGo'), seq0=XS_XL_SEQ;   /* เลือกไฟล์ใหม่ระหว่างบันทึก = ไม่ล้างพรีวิวไฟล์ใหม่ (Codex B6c r6) */ if(btn){ btn.disabled=true; btn.textContent='⏳ กำลังบันทึก…'; }
   days.reduce(function(pr, d){
@@ -12488,7 +12491,7 @@ function xsJmCalc(){
   var el=document.getElementById('xsJmSum'); if(!el) return;
   el.innerHTML=rows.length?('<div class="smsg info" style="display:block;line-height:1.8">รวม <b>'+tT+'</b> เที่ยว · <b>'+xsN(tK)+'</b> คิว × '+xsN(price)+' = ค่าทราย <b>'+xsN(tM)+'</b> บาท'+(frt?' · ค่าเที่ยว '+xsN(tT*frt,0)+' บาท':'')+'</div>'):'';
 }
-function xsJmSave(){
+async function xsJmSave(){
   var sup=(document.getElementById('xsJrSup').value||'').trim(), proj=document.getElementById('xsJrProj').value;
   var price=parseFloat(document.getElementById('xsJrPrice').value)||0, frt=parseFloat(document.getElementById('xsJrFreight').value)||0;
   var note=(document.getElementById('xsJmNote').value||'').trim();
@@ -12500,12 +12503,12 @@ function xsJmSave(){
   var have=xsExt('jr',proj).filter(function(x){ return (x.sup||'')===sup && seen[x.date]; });
   if(have.length){ uiAlert('มีรายการซื้อจาก '+sup+' โครงการนี้ในวันที่ '+have.map(function(x){return xsTh(x.date);}).join(', ')+' อยู่แล้ว — ลบของเดิมก่อน หรือเอาวันนั้นออก'); return; }
   var other=xsExt('jr').filter(function(x){ return (x.sup||'')===sup && x.project!==proj && seen[x.date]; });
-  if(other.length && !confirm('⚠️ วันที่ '+other.map(function(x){return xsTh(x.date)+' ('+x.project+(x.manual?' กรอกเอง':' จากไฟล์')+')';}).join(', ')+' มีรายการซื้อจาก '+sup+' เข้าโครงการอื่นอยู่แล้ว\nยืนยันว่าเป็นคนละเที่ยวกัน ไม่ใช่ยอดซ้ำ?')) return;
+  if(other.length && !(await uiConfirm('⚠️ วันที่ '+other.map(function(x){return xsTh(x.date)+' ('+x.project+(x.manual?' กรอกเอง':' จากไฟล์')+')';}).join(', ')+' มีรายการซื้อจาก '+sup+' เข้าโครงการอื่นอยู่แล้ว\nยืนยันว่าเป็นคนละเที่ยวกัน ไม่ใช่ยอดซ้ำ?'))) return;
   var okSig=function(x){ return JSON.stringify([x.project||'', x.date||'', +x.kiu||0, +x.trips||0, x.bills||[], !!x.manual]); };
   var okOther={}; other.forEach(function(x){ okOther[x.id]=okSig(x); });
-  if(!(price>0) && !confirm('ยังไม่ใส่ราคาซื้อ — บันทึกไปก่อนแล้วมาแก้ราคาทีหลัง?')) return;
+  if(!(price>0) && !(await uiConfirm('ยังไม่ใส่ราคาซื้อ — บันทึกไปก่อนแล้วมาแก้ราคาทีหลัง?'))) return;
   var tT=rows.reduce(function(a,r){return a+r.trips;},0), tK=xsR2(rows.reduce(function(a,r){return a+r.kiu;},0));
-  if(!confirm('บันทึกซื้อทราย '+sup+' → '+proj+'\n'+rows.length+' วัน · '+tT+' เที่ยว · '+xsN(tK)+' คิว\nค่าทราย '+xsN(rows.reduce(function(a,r){return a+xsR2(r.kiu*price);},0))+' บาท ?')) return;
+  if(!(await uiConfirm('บันทึกซื้อทราย '+sup+' → '+proj+'\n'+rows.length+' วัน · '+tT+' เที่ยว · '+xsN(tK)+' คิว\nค่าทราย '+xsN(rows.reduce(function(a,r){return a+xsR2(r.kiu*price);},0))+' บาท ?'))) return;
   var now=new Date().toISOString(), who=xsWho(), file='กรอกเอง '+now.slice(0,16).replace('T',' ');
   xsExtWrite(function(all){
     var clash=all.filter(function(x){ return x.src==='jr' && (x.sup||'')===sup && x.project===proj && seen[x.date]; });
@@ -12614,7 +12617,7 @@ function xsDepProjRefresh(){
   ['xsJrProj','xsSumProj','xsRcProj'].forEach(function(sid){ var el=document.getElementById(sid); if(el) xsProjOptions(sid, el.value, {noStock:true}); });
 }
 function xsDepCancel(){ XS.depId=''; document.getElementById('xsDepForm').style.display='none'; }
-function xsDepSave(){
+async function xsDepSave(){
   if(XS.depBusy) return;
   if(XS.depErr){ uiAlert('โหลดข้อมูลมัดจำไม่สำเร็จ — กรุณารีเฟรชหน้าก่อนบันทึก'); return; }
   var id=XS.depId;
@@ -12643,7 +12646,8 @@ function xsDepSave(){
     var dup=(XS.dep||[]).filter(function(x){ return !x.void && x.date===date && String(x.sup||'').trim()===sup && xsR2(x.amount)===amt; });
     if(dup.length) warn+='\n• ⚠️ มีมัดจำ '+sup+' วันที่ '+xsTh(date)+' ยอด '+xsN(amt)+' อยู่แล้ว — ระวังบันทึกซ้ำ';
   }
-  if(!confirm((id?'แก้ไข':'บันทึก')+'เงินมัดจำ\n'+sup+' → '+proj+'\n'+xsN(amt)+' บาท'+(kiu>0?' · '+xsN(kiu)+' คิว ('+xsN(amt/kiu)+' บาท/คิว)':'')+'\nวันที่โอน '+xsTh(date)+'\nเงินของ: '+(fund||'ร้าน')+warn+'\n\nยืนยัน?')) return;
+  if(!(await uiConfirm((id?'แก้ไข':'บันทึก')+'เงินมัดจำ\n'+sup+' → '+proj+'\n'+xsN(amt)+' บาท'+(kiu>0?' · '+xsN(kiu)+' คิว ('+xsN(amt/kiu)+' บาท/คิว)':'')+'\nวันที่โอน '+xsTh(date)+'\nเงินของ: '+(fund||'ร้าน')+warn+'\n\nยืนยัน?'))) return;
+  if(XS.depBusy || XS.depId!==id) return; /* กล่องยืนยันไม่หยุดหน้าเว็บ — เช็กซ้ำหลังตอบ */
   var now=new Date().toISOString(), who=xsWho();
   XS.depBusy=true;
   xsDepWrite(function(rows){
@@ -12863,7 +12867,7 @@ function xsPtCfgCalc(){
   document.getElementById('xsPtCfgCalcOut').innerHTML = (r.sell>0 && isFinite(per)) ? ('กำไรขั้นต้น '+xsN(r.sell-r.sand-r.freight)+' − VAT '+xsN(vk)+' = <b>กำไร '+xsN(per)+' บาท/คิว</b>'
     +(tot>0?' · '+r.ps.filter(function(x){return x.share>0;}).map(function(x){ return xsEsc(x.name||'?')+' '+xsN(per*x.share/tot); }).join(' · '):'')) : '';
 }
-function xsPtCfgSave(){
+async function xsPtCfgSave(){
   if(XS.ptErr){ uiAlert('โหลดข้อมูลหุ้นส่วนไม่สำเร็จ — กรุณารีเฟรชหน้าก่อน'); return; }
   if(XS.ptBusy) return;
   if(XS.depErr){ uiAlert('โหลดข้อมูลมัดจำไม่สำเร็จ — กรุณารีเฟรชหน้าก่อนแก้หุ้นส่วน'); return; }
@@ -12877,7 +12881,8 @@ function xsPtCfgSave(){
   r.ps.forEach(function(x){ if(!x.name) bad='มีแถวที่ยังไม่ใส่ชื่อหุ้นส่วน'; else if(names[x.name]) bad='ชื่อหุ้นส่วนซ้ำ: '+x.name; else if(!(isFinite(x.share) && x.share>0)) bad='จำนวนส่วนของ '+x.name+' ต้องมากกว่า 0'; names[x.name]=1; });
   if(bad){ uiAlert(bad); return; }
   var tot=r.ps.reduce(function(a,x){ return a+x.share; },0), per=r.sell-r.sand-r.freight-xsPtVatK(r.sell,r.sand,r.vat);
-  if(!confirm('บันทึกการตั้งค่าโครงการ "'+proj+'"\nขาย '+xsN(r.sell)+' · ทราย '+xsN(r.sand)+' · ขนส่ง '+xsN(r.freight)+' · '+(r.vat==='claim'?'หัก VAT ซื้อคืน':'หัก VAT เต็ม')+'\n= กำไร '+xsN(per)+' บาท/คิว\n\nหุ้นส่วน:\n'+r.ps.map(function(x){ return '• '+x.name+' '+xsN(x.share,0)+' ส่วน ('+xsN(x.share/tot*100)+'%)'; }).join('\n')+'\n\nยืนยัน?')) return;
+  if(!(await uiConfirm('บันทึกการตั้งค่าโครงการ "'+proj+'"\nขาย '+xsN(r.sell)+' · ทราย '+xsN(r.sand)+' · ขนส่ง '+xsN(r.freight)+' · '+(r.vat==='claim'?'หัก VAT ซื้อคืน':'หัก VAT เต็ม')+'\n= กำไร '+xsN(per)+' บาท/คิว\n\nหุ้นส่วน:\n'+r.ps.map(function(x){ return '• '+x.name+' '+xsN(x.share,0)+' ส่วน ('+xsN(x.share/tot*100)+'%)'; }).join('\n')+'\n\nยืนยัน?'))) return;
+  if(XS.ptErr || XS.ptBusy || XS.ptCfgFor!==F || document.getElementById('xsPtProj').value!==proj) return; /* กล่องยืนยันไม่หยุดหน้าเว็บ — เช็กซ้ำหลังตอบ */
   var now=new Date().toISOString(), who=xsWho();
   XS.ptBusy=true;
   xsPtWrite(proj, function(cur){
@@ -12910,7 +12915,7 @@ function xsPtFundOpen(){
   var f=document.getElementById('xsPtFundForm'); f.style.display='block'; f.scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 function xsPtFundClose(){ document.getElementById('xsPtFundForm').style.display='none'; }
-function xsPtFundSave(){
+async function xsPtFundSave(){
   if(XS.ptErr || XS.ptBusy) return;
   var proj=document.getElementById('xsPtProj').value, pid=document.getElementById('xsPtFWho').value, pp=xsPtPartner(proj,pid);
   if(!proj || XS.ptFormProj!==proj){ uiAlert('โครงการที่เลือกเปลี่ยนไปแล้ว — เปิดฟอร์มใหม่'); xsPtCloseForms(); return; }
@@ -12920,7 +12925,8 @@ function xsPtFundSave(){
   if(!(isFinite(amt) && amt>0)){ uiAlert('ใส่จำนวนเงิน'); return; }
   var o=xsPtCalc(proj), row=o.rows.filter(function(x){ return x.id===pid; })[0]||{inAmt:0,retAmt:0};
   var warn = (type==='ret' && row.retAmt+amt>row.inAmt+0.001) ? '\n⚠️ คืนทุนรวมจะเกินเงินที่ลง ('+xsN(row.inAmt)+')' : '';
-  if(!confirm((type==='ret'?'คืนทุน':type==='pay'?'จ่ายกำไร':'ลงเงิน')+' — '+pp.name+'\nโครงการ "'+proj+'"\n'+xsN(amt)+' บาท · '+xsTh(date)+warn+'\n\nยืนยัน?')) return;
+  if(!(await uiConfirm((type==='ret'?'คืนทุน':type==='pay'?'จ่ายกำไร':'ลงเงิน')+' — '+pp.name+'\nโครงการ "'+proj+'"\n'+xsN(amt)+' บาท · '+xsTh(date)+warn+'\n\nยืนยัน?'))) return;
+  if(XS.ptErr || XS.ptBusy || XS.ptFormProj!==proj || document.getElementById('xsPtProj').value!==proj) return; /* กล่องยืนยันไม่หยุดหน้าเว็บ — เช็กซ้ำหลังตอบ */
   var now=new Date().toISOString(), who=xsWho();
   XS.ptBusy=true;
   xsPtWrite(proj, function(cur){
@@ -12941,7 +12947,7 @@ function xsPtCostOpen(){
   var f=document.getElementById('xsPtCostForm'); f.style.display='block'; f.scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 function xsPtCostClose(){ document.getElementById('xsPtCostForm').style.display='none'; }
-function xsPtCostSave(){
+async function xsPtCostSave(){
   if(XS.ptErr || XS.ptBusy) return;
   var proj=document.getElementById('xsPtProj').value;
   if(!proj || XS.ptFormProj!==proj){ uiAlert('โครงการที่เลือกเปลี่ยนไปแล้ว — เปิดฟอร์มใหม่'); xsPtCloseForms(); return; }
@@ -12949,7 +12955,8 @@ function xsPtCostSave(){
   var amt=xsR2(parseFloat(document.getElementById('xsPtCAmt').value)), note=(document.getElementById('xsPtCNote').value||'').trim();
   if(!date){ uiAlert('ใส่วันที่'); return; } if(!label){ uiAlert('ใส่รายการ'); return; }
   if(!(isFinite(amt) && amt>0)){ uiAlert('ใส่จำนวนเงิน'); return; }
-  if(!confirm('บันทึกค่าใช้จ่ายโครงการ "'+proj+'"\n'+label+' '+xsN(amt)+' บาท · '+xsTh(date)+'\n(ไม่เข้าแท็บ 8 รายจ่าย)\n\nยืนยัน?')) return;
+  if(!(await uiConfirm('บันทึกค่าใช้จ่ายโครงการ "'+proj+'"\n'+label+' '+xsN(amt)+' บาท · '+xsTh(date)+'\n(ไม่เข้าแท็บ 8 รายจ่าย)\n\nยืนยัน?'))) return;
+  if(XS.ptErr || XS.ptBusy || XS.ptFormProj!==proj || document.getElementById('xsPtProj').value!==proj) return; /* กล่องยืนยันไม่หยุดหน้าเว็บ — เช็กซ้ำหลังตอบ */
   var now=new Date().toISOString(), who=xsWho();
   XS.ptBusy=true;
   xsPtWrite(proj, function(cur){
@@ -13340,7 +13347,7 @@ function xsPtRepSave(){
   if(XS.ptErr || XS.ptBusy || !XS.ptRep) return;
   /* โหลดใบแจ้งหนี้/ทราย/หุ้นส่วนล่าสุดจากฐานก่อนคำนวณ snapshot (Codex PTREP r3) */
   XS.ptBusy=true;
-  xsPtLoadFresh(XS.ptRep.proj).then(function(){ XS.ptBusy=false; xsPtRepSaveGo(); })
+  xsPtLoadFresh(XS.ptRep.proj).then(function(){ XS.ptBusy=false; return xsPtRepSaveGo(); })
     .catch(function(e){ XS.ptBusy=false; uiAlert('โหลดข้อมูลล่าสุดไม่ได้ — ยังไม่ได้บันทึก: '+(e&&e.message||e)); });
 }
 /* โหลดข้อมูลสดเฉพาะที่รายงานใช้: แถวทราย + ใบแจ้งหนี้ของโครงการนี้ทุกใบ (ไม่ติดเพดาน 500 ใบของ xsLoad) + หุ้นส่วน — Codex PTREP r4 */
@@ -13372,7 +13379,7 @@ function xsPtLoadFresh(proj, bg){
 /* ใบของโครงการสำหรับหน้าหุ้นส่วน: ชุดที่โหลดครบแล้ว (ถ้ามี) ไม่งั้นใช้ XS.invs */
 function xsPtInvs(proj){ return (XS.ptInvs && XS.ptInvs[proj]) ? XS.ptInvs[proj] : XS.invs.filter(function(v){ return v.customer===proj; }); }
 function xsPtRateKey(c){ return JSON.stringify([+c.sell||0, +c.sand||0, +c.freight||0, c.vat==='claim'?'claim':'full', (c.partners||[]).map(function(p){ return [p.id,+p.share||0]; })]); }
-function xsPtRepSaveGo(){
+async function xsPtRepSaveGo(){
   if(XS.ptErr || XS.ptBusy) return;
   var F=XS.ptRep; if(!F){ return; }
   var proj=document.getElementById('xsPtProj').value;
@@ -13385,7 +13392,8 @@ function xsPtRepSaveGo(){
   var snap={rev:R.rev, billK:R.billK, kiu:R.kiu, trips:R.trips, profit:R.profit, sig:R.sig, at:new Date().toISOString()};
   /* มีงวดหลังแล้ว = ล็อกเลขงวด ช่วงวันที่ ยกไป และใบแจ้งหนี้ของงวดนี้ */
   var repChanged=xsPtRepRepCore(r.rep)!==F.repCore, keyOf=function(x){ return JSON.stringify([+x.no||0, x.wFrom, x.wTo, xsR2(+x.coK||0), +x.coT||0, x.rFrom, x.rTo, (x.inv||[]).slice().sort()]); };
-  if(!confirm('บันทึกงวด '+r.P.no+' โครงการ "'+proj+'"\nหน้างานรับ '+xsTh(r.P.rFrom)+'–'+xsTh(r.P.rTo)+' · ชั่งที่ท่า '+xsTh(r.P.wFrom)+'–'+xsTh(r.P.wTo)+'\nคิวงวด '+xsN(R.kiu)+' · รายได้ '+xsN(R.rev)+' · กำไรในงวดนี้ '+xsN(R.profit)+'\n\nยืนยัน?')) return;
+  if(!(await uiConfirm('บันทึกงวด '+r.P.no+' โครงการ "'+proj+'"\nหน้างานรับ '+xsTh(r.P.rFrom)+'–'+xsTh(r.P.rTo)+' · ชั่งที่ท่า '+xsTh(r.P.wFrom)+'–'+xsTh(r.P.wTo)+'\nคิวงวด '+xsN(R.kiu)+' · รายได้ '+xsN(R.rev)+' · กำไรในงวดนี้ '+xsN(R.profit)+'\n\nยืนยัน?'))) return;
+  if(XS.ptErr || XS.ptBusy || XS.ptRep!==F || document.getElementById('xsPtProj').value!==proj) return; /* กล่องยืนยันไม่หยุดหน้าเว็บ — เช็กซ้ำหลังตอบ */
   var now=new Date().toISOString(), who=xsWho(), id=F.id||xsNewId('g'), rv0=F.rv, rateKey=xsPtRateKey(c);
   XS.ptBusy=true;
   xsPtWrite(proj, function(cur){
@@ -13436,10 +13444,15 @@ function xsPtRepPrint(){
   var w=window.open('','_blank'); if(!w){ uiAlert('เบราว์เซอร์บล็อกหน้าต่างใหม่ — อนุญาต pop-up แล้วกดอีกครั้ง'); return; }
   try{ w.document.write('<p style="font-family:sans-serif">กำลังโหลดข้อมูลล่าสุด…</p>'); }catch(e){}
   XS.ptBusy=true;
-  xsPtLoadFresh(F.proj).then(function(){ XS.ptBusy=false; if(!xsPtRepPrintGo(F, w)) w.close(); })
+  xsPtLoadFresh(F.proj).then(async function(){ XS.ptBusy=false; if(!(await xsPtRepPrintGo(F, w))) w.close(); })
     .catch(function(e){ XS.ptBusy=false; try{ w.close(); }catch(x){} uiAlert('โหลดข้อมูลล่าสุดไม่ได้ — ออกรายงานไม่ได้: '+(e&&e.message||e)); });
 }
-function xsPtRepPrintGo(F, w){
+function xsPtRepAsk(w, msg){   /* หน้าต่างรายงานอาจบังกล่องถามในหน้าแอป (รอบ 2 confirm) */
+  try{ w.document.body.innerHTML='<p style="font-family:sans-serif;font-size:18px;padding:24px">มีคำถามรอตอบที่หน้าแอป — กลับไปที่แท็บแอปท่าทรายเพื่อตอบ แล้วรายงานจะขึ้นที่หน้านี้</p>'; }catch(e){}
+  try{ window.focus(); }catch(e){}
+  return uiConfirm(msg);
+}
+async function xsPtRepPrintGo(F, w){
   var c=xsPtCfg(F.proj); if(!c){ uiAlert('ไม่พบโครงการ'); return false; }
   var P=xsPtPeriods(c).filter(function(x){ return x.id===F.id; })[0], r=xsPtRepRead();
   if(!P || (+P.rv||0)!==F.rv || xsPtRepCore(P)!==xsPtRepCore(r.P) || xsPtRepRepCore(c.rep)!==xsPtRepRepCore(r.rep)){ uiAlert('งวดนี้ถูกแก้/ยกเลิกจากเครื่องอื่น — ปิดฟอร์มแล้วเปิดใหม่'); xsDrawPt(); return false; }
@@ -13470,13 +13483,13 @@ function xsPtRepPrintGo(F, w){
   if(att && !hasAtt) prob.push('ยังไม่ได้ใส่ตารางรายทะเบียนสำหรับเอกสารแนบท้าย');
   /* สถานะ "จ่ายแล้ว" ที่ระบบเดาจากค่าใช้จ่าย (ข้อมูลสด) — ให้ยืนยันก่อนออก (Codex PTREP r5) */
   var guess=att ? A.rows.filter(function(x){ var y=(P.plates||[]).filter(function(z){ return z.p===x.p; })[0]; return y && !y.st && x.st==='จ่ายแล้ว'; }) : [];
-  if(guess.length && !confirm('สถานะ "จ่ายแล้ว" ที่ระบบเดาจากค่าใช้จ่ายโครงการ ('+guess.length+' คัน):\n'+guess.map(function(x){ return x.p; }).join(', ')+'\n\nถูกต้องไหม? (ไม่ถูก = กดยกเลิก แล้วใส่สถานะเองในช่องที่ 4)')) return false;
+  if(guess.length && !(await xsPtRepAsk(w, 'สถานะ "จ่ายแล้ว" ที่ระบบเดาจากค่าใช้จ่ายโครงการ ('+guess.length+' คัน):\n'+guess.map(function(x){ return x.p; }).join(', ')+'\n\nถูกต้องไหม? (ไม่ถูก = กดยกเลิก แล้วใส่สถานะเองในช่องที่ 4)'))) return false;
   if(prob.length){
     if(!draft){ uiAlert('ออกฉบับจริงไม่ได้:\n• '+prob.join('\n• ')+'\n\nแก้ให้ครบก่อน หรือเลือก "ฉบับร่าง"'); return false; }
-    if(!confirm('⚠️ '+prob.join('\n⚠️ ')+'\n\nออกเป็นฉบับร่างต่อ?')) return false;
+    if(!(await xsPtRepAsk(w, '⚠️ '+prob.join('\n⚠️ ')+'\n\nออกเป็นฉบับร่างต่อ?'))) return false;
   }
   var html=xsPtRepHtml(D, {att:att, draft:draft});
-  if(/รุ่งชัย/.test(html.replace(/<[^>]*>/g,'')) && !confirm('⚠️ รายงานมีคำว่า "รุ่งชัย" (จากชื่อ/หมายเหตุที่พิมพ์) — รายงานแก่หุ้นส่วนควรใช้ "รถบริษัท"\nออกรายงานต่อ?')) return false;
+  if(/รุ่งชัย/.test(html.replace(/<[^>]*>/g,'')) && !(await xsPtRepAsk(w, '⚠️ รายงานมีคำว่า "รุ่งชัย" (จากชื่อ/หมายเหตุที่พิมพ์) — รายงานแก่หุ้นส่วนควรใช้ "รถบริษัท"\nออกรายงานต่อ?'))) return false;
   if(w.closed){ uiAlert('หน้าต่างรายงานถูกปิดไปแล้ว — กดออกรายงานอีกครั้ง'); return false; }
   w.document.open(); w.document.write(html); w.document.close();
   return true;
@@ -13513,10 +13526,10 @@ function xsDrawBook(){
     return '<div class="xs-un"><div><b>'+xsEsc(p.name)+'</b><div style="font-size:12px;color:var(--muted)">'+p.n+' ใบชั่ง</div></div><select class="xs-sel" id="xsUn'+i+'" data-p="'+xsEsc(p.name)+'" onchange="xsLinkProj(this)">'+opts+'</select></div>'; }).join('')
     : '<div style="color:var(--muted);font-size:14px">ผูกครบทุกโครงการแล้ว</div>';
 }
-function xsLinkProj(sel){
+async function xsLinkProj(sel){
   var p=sel.getAttribute('data-p'), id=sel.value; if(!id) return;
   if(id==='__new'){ xsBookEdit('', p, [p]); sel.value=''; return; }
-  var b=XS.book[id]; if(!confirm('ผูกโครงการ "'+p+'" กับ "'+b.name+'"?')){ sel.value=''; return; }
+  var b=XS.book[id]; if(!(await uiConfirm('ผูกโครงการ "'+p+'" กับ "'+b.name+'"?'))){ sel.value=''; return; }
   xsBookWrite(id, function(e){ e.projects=(e.projects||[]).concat([p]); return e; }, true).then(function(){ toast('ผูกแล้ว'); xsDrawBook(); }).catch(function(er){ uiAlert(er.message); sel.value=''; });
 }
 /* แก้รายการเดียวในสมุด (transaction) — keepHist=false จะบันทึกของเดิมลงประวัติเมื่อชื่อ/ที่อยู่/เลขภาษี/สาขา/โทร/สถานะเปลี่ยน */
@@ -13742,8 +13755,11 @@ function xsInvCalc(){
     ? ('ช่วง '+xsTh(s.from)+' – '+xsTh(s.to)+' · '+xsN(s.kiu)+' คิว'+(s.adjOn?' <span style="color:var(--gold2)">(ปรับยอด)</span>':'')+' × '+xsN(s.price)+' = <b>'+xsN(s.grand)+' บาท</b>'+(s.vat!=='zero'?' <span style="color:var(--muted)">(VAT '+xsN(s.vatAmt)+')</span>':''))
     : '<span style="color:var(--warn)">กรอกราคาต่อคิว</span>';
 }
-function xsInvSave(){
-  var s=xsInvState();
+function xsInvFp(st){   /* ลายนิ้วมือชุดที่จะวางบิล: ตัวเลือกแหล่ง + ช่วงตาชั่ง + เลขรายการ + ยอด (Codex UIDLG2 r2) */
+  var c=XS.chk||{}; return JSON.stringify([st.proj,st.from,st.to,!!c.port,!!c.rc,!!c.jr,st.a,st.b,(st.rc||[]).map(function(x){return x.id;}),(st.jr||[]).map(function(x){return x.id;}),st.kiu,st.srcK,st.portK,st.rcK,st.jrK,st.price,st.vat,st.grand,!!st.adjOn,st.adjDays||null]);
+}
+async function xsInvSave(){
+  var s=xsInvState(), fp0=xsInvFp(s);
   if(!(s.srcK>0)){ uiAlert('ไม่มีทรายที่จะวางบิล'); return; }
   var adjWhy='';
   if(s.adjOn){
@@ -13751,9 +13767,11 @@ function xsInvSave(){
     adjWhy=String(XS.adj.why||'').trim().slice(0,200);
     if(!adjWhy){ uiAlert('กรอกเหตุผล / อ้างอิงการปรับยอดคิวก่อน (เช่น ตามใบสรุปรับทรายหน้างาน)').then(function(){ var w=document.getElementById('xiAdjWhy'); if(w) w.focus(); }); return; }
     if(!(s.kiu>0)){ uiAlert('คิวที่วางบิลต้องมากกว่า 0'); return; }
-    if(Math.abs(s.kiu-s.srcK)>s.srcK*0.1 && !confirm('คิวที่วางบิล ('+xsN(s.kiu)+') ต่างจากที่ท่าจ่าย ('+xsN(s.srcK)+') เกิน 10%\nแน่ใจไหม?')) return;
+    if(Math.abs(s.kiu-s.srcK)>s.srcK*0.1 && !(await uiConfirm('คิวที่วางบิล ('+xsN(s.kiu)+') ต่างจากที่ท่าจ่าย ('+xsN(s.srcK)+') เกิน 10%\nแน่ใจไหม?'))) return;
   }
   if(!(s.price>0)){ uiAlert('กรอกราคาต่อคิวก่อน'); return; }
+  var s2=xsInvState();   /* กล่องยืนยันไม่หยุดหน้าเว็บ — เช็กซ้ำหลังตอบ: ชุดรายการ+ตัวเลือก+ยอด ต้องเหมือนตอนถาม (Codex UIDLG2 r1–r2) */
+  if(xsInvFp(s2)!==fp0){ uiAlert('ข้อมูลเปลี่ยนระหว่างรอยืนยัน — ตรวจยอดแล้วกดบันทึกใหม่'); return; }
   var bid=document.getElementById('xiBill').value, b=bid?XS.book[bid]:null;
   var extIds=[].concat(XS.chk.rc?s.rc.map(function(x){return x.id;}):[], XS.chk.jr?s.jr.map(function(x){return x.id;}):[]);
   var dup=XS.invs.filter(function(v){ return v.scope==='project' && v.customer===s.proj && v.status!=='cancelled' && v.dateFrom===s.from && v.dateTo===s.to; })[0];
@@ -15600,9 +15618,9 @@ html.mb .fx-opt{padding:11px 8px}
   }
   window.fxSet=function(k,f,v){ var r=ROWS.find(function(x){ return x.k===k; }); if(!r) return; r[f]=v; var row=document.querySelector('.fx-row[data-k="'+k+'"]'); if(row) row.classList.toggle('warn', rowIssues(r).length>0 && !(ROWS.length===1&&isEmpty(r))); fxSummary(); };
   window.fxAddRow=function(open){ var r=newRow(); ROWS.push(r); fxRender(); if(open) setTimeout(function(){ fxOpenPick(r.k); },30); return r; };
-  window.fxDelRow=function(k){
+  window.fxDelRow=async function(k){
     var r=ROWS.find(function(x){ return x.k===k; });
-    if(r && (r.img||r.liters) && !confirm('ลบแถว '+(r.plate||'นี้')+' ?')) return;
+    if(r && (r.img||r.liters) && !(await uiConfirm('ลบแถว '+(r.plate||'นี้')+' ?'))) return;
     ROWS=ROWS.filter(function(x){ return x.k!==k; }); if(!ROWS.length) ROWS.push(newRow());
     recheckDups(); fxRender();
   };
@@ -15738,7 +15756,7 @@ html.mb .fx-opt{padding:11px 8px}
     if(bad.length){ fxRender(); toast('⚠️ ยังกรอกไม่ครบ — ดูกล่องสีส้ม'); var w=$('fxWarn'); if(w) w.scrollIntoView({behavior:'smooth',block:'center'}); return; }
     var total=rows.reduce(function(a,r){ return a+(parseFloat(r.liters)||0); },0);
     var stock=calcFuelStock();
-    if(total>(stock.remaining||0)){ if(!confirm('⚠️ รวมที่เบิก ('+n0(total)+' ลิตร) มากกว่าน้ำมันคงเหลือในถัง ('+n0(Math.round(stock.remaining||0))+' ลิตร) ยืนยันบันทึกต่อไหม?')) return; }
+    if(total>(stock.remaining||0)){ if(!(await uiConfirm('⚠️ รวมที่เบิก ('+n0(total)+' ลิตร) มากกว่าน้ำมันคงเหลือในถัง ('+n0(Math.round(stock.remaining||0))+' ลิตร) ยืนยันบันทึกต่อไหม?'))) return; }
     var btn=$('fxSaveBtn'); if(btn){ if(btn.dataset.busy) return; btn.dataset.busy='1'; }
     toast('⏳ กำลังบันทึก '+rows.length+' คัน…');
     try{
@@ -15790,7 +15808,7 @@ html.mb .fx-opt{padding:11px 8px}
     window.delFuelDoc=async function(col,id){
       var r=(col==='fuel_out'&&typeof fuelOutData!=='undefined')?fuelOutData.find(function(x){ return x._id===id; }):null;
       if(r && r.photoId){
-        if(!confirm('ลบรายการเบิกนี้ (พร้อมรูปหัวจ่าย)?')) return;
+        if(!(await uiConfirm('ลบรายการเบิกนี้ (พร้อมรูปหัวจ่าย)?'))) return;
         try{ var b=prDb().batch(); b.delete(prDb().collection('fuel_out').doc(id)); b.delete(prDb().collection('fuel_photos').doc(r.photoId)); await b.commit(); toast('🗑️ ลบแล้ว'); }
         catch(e){ toast('❌ '+e.message); }
         return;
@@ -16273,7 +16291,7 @@ html.mb #tp4.own-full #mbOwn{margin-bottom:14px;}
    - ไม่ทับรายการที่ลงด้วยรูปแล้ว · รายการติ๊กชื่อเดิม (ไม่มีรูป) แนบรูปเพิ่มได้
    ============================================================ */
 (function(){
-  var PHOTO_KEEP_DAYS=183, cleaned=false, pend=null, pickFor=null, saving=false;
+  var PHOTO_KEEP_DAYS=183, cleaned=false, pend=null, pickFor=null, saving=false, apRound=0;   /* apRound = รอบของหน้าต่างลงเวลา (Codex UIDLG2 r4) */
   var RULE_MSG='ยังไม่ได้เปิดสิทธิ์เก็บรูปลงเวลา (att_photos) ใน Firestore rules — ยังไม่มีอะไรถูกบันทึก แจ้งเจ้าของระบบ';
   function $(id){ return document.getElementById(id); }
   function esc(t){ return String(t==null?'':t).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -16320,7 +16338,7 @@ html.mb #tp4.own-full #mbOwn{margin-bottom:14px;}
     var a=$('attDate');
     if(a && !a.value){ a.value=todayYMD(); if(typeof attDateChanged==='function') attDateChanged(); }
     var old=$('apMask'); if(old) old.remove();
-    pend=null; pickFor=null;
+    pend=null; pickFor=null; apRound++;
     var m=document.createElement('div'); m.className='ap-mask'; m.id='apMask';
     m.innerHTML='<div class="ap-box">'
       + '<div class="ap-hd"><div><h3>📷 ลงเวลาด้วยรูป</h3><div class="ap-sub" id="apSub"></div></div><button class="ap-x" onclick="apClose()" title="ปิด">✕</button></div>'
@@ -16337,9 +16355,11 @@ html.mb #tp4.own-full #mbOwn{margin-bottom:14px;}
     pe.then(function(){ return prLoadAttendance(date.slice(0,7)); }).then(render, render);
     cleanup();
   };
-  window.apClose=function(){
-    if(pend && !confirm('ยังไม่ได้บันทึกรูปของ '+((empOf(pend.empId)||{}).nickname||'')+' — ปิดเลยไหม?')) return;
-    pend=null; var m=$('apMask'); if(m) m.remove(); refreshPage();
+  window.apClose=async function(){
+    var rnd=apRound;
+    if(pend && !(await uiConfirm('ยังไม่ได้บันทึกรูปของ '+((empOf(pend.empId)||{}).nickname||'')+' — ปิดเลยไหม?'))) return;
+    if(rnd!==apRound) return;   /* เปิดหน้าต่างรอบใหม่ระหว่างรอตอบ = ไม่ปิดของใหม่ (Codex UIDLG2 r5) */
+    pend=null; apRound++; var m=$('apMask'); if(m) m.remove(); refreshPage();
   };
   function refreshPage(){
     try{ if(typeof renderAttList==='function') renderAttList(); if(typeof renderEmpCheckList==='function') renderEmpCheckList(); }catch(e){}
@@ -16411,7 +16431,7 @@ html.mb #tp4.own-full #mbOwn{margin-bottom:14px;}
     inp.value=''; inp.click();
   };
   window.apFile=function(inp){
-    var f=inp.files&&inp.files[0], p=pickFor; pickFor=null;
+    var f=inp.files&&inp.files[0], p=pickFor, rnd=apRound; pickFor=null;
     if(!f||!p) return;
     var at=Date.now();
     if(!/^image\//.test(f.type||'image/')){ toast('เลือกไฟล์รูปเท่านั้น'); return; }
@@ -16423,6 +16443,7 @@ html.mb #tp4.own-full #mbOwn{margin-bottom:14px;}
         var dr=new FileReader();
         dr.onload=function(){
           shrink(dr.result,null,0.85).then(function(small){
+            if(rnd!==apRound || !$('apMask')) return;   /* หน้าต่างปิดหรือเปิดรอบใหม่ระหว่างย่อรูป = ทิ้งรูปนี้ */
             if(!small){ toast('เปิดรูปนี้ไม่ได้ ลองรูปอื่น'); return; }
             var date=curDate(), ft='';
             if(p.src==='camera'){
