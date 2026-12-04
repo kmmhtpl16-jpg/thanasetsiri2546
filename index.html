@@ -9105,6 +9105,10 @@ function toggleInvHistory(){
 }
 
 // ── เปิดหน้าประวัติใบแจ้งหนี้ ──
+function invIssueYmd(v){   /* วันที่ออกใบที่บันทึกไว้ — รับเฉพาะวันจริงรูปแบบ YYYY-MM-DD (Codex INVDATE r1) */
+  var x=String((v&&v.issueDate)||''); if(!/^\d{4}-\d{2}-\d{2}$/.test(x)) return '';
+  var d=new Date(x+'T00:00:00Z'); return (!isNaN(d) && d.toISOString().slice(0,10)===x) ? x : '';
+}
 function invDateFmt(isoDate){
   if(!isoDate||isoDate.length<10) return '-';
   var p=isoDate.slice(0,10).split('-');
@@ -9143,6 +9147,7 @@ function openInvHistory(){
           } else {
             actions+='<button class="btn btn-ghost btn-sm" onclick="setInvStatus(\''+v.docNo+'\',\'pending\')">↩️ คืนรอวางบิล</button>';
           }
+          if(v.scope==='project' && typeof curRole!=='undefined' && curRole==='admin') actions+='<button class="btn btn-ghost btn-sm" onclick="xsInvSetDate(\''+v.docNo+'\')">📅 วันที่ออกใบ</button>';
           actions+='<button class="btn btn-ghost btn-sm" style="color:#e74c3c" onclick="cancelInvoice(\''+v.docNo+'\')">🗑️ ยกเลิก</button>'
             +'</div>';
         }
@@ -9153,7 +9158,7 @@ function openInvHistory(){
                     :(v.scope==='both')?' <span style="font-size:10px;background:#e3ecf7;color:#2c5aa0;padding:1px 6px;border-radius:8px">🧾 รวม</span>':'';
         var netCell=(v.scope==='other')?'-':fmt3(v.totalNetKiu);
         return '<tr '+style+'><td style="padding:10px 12px"><b>'+v.docNo+'</b></td>'
-          +'<td style="padding:10px 12px">'+invDateFmt((v.createdAt||'').slice(0,10))+'</td>'
+          +'<td style="padding:10px 12px">'+invDateFmt(invIssueYmd(v)||(v.createdAt||'').slice(0,10))+(invIssueYmd(v)&&invIssueYmd(v)!==(v.createdAt||'').slice(0,10)?'<br><span style="font-size:11px;color:var(--muted)">บันทึก '+invDateFmt((v.createdAt||'').slice(0,10))+'</span>':'')+'</td>'
           +'<td style="padding:10px 12px">'+v.customer+scopeTag+'<br><span style="font-size:12px;color:var(--muted)">'+dr+'</span></td>'
           +'<td class="r" style="padding:10px 12px">'+netCell+'</td>'
           +'<td class="r gold" style="padding:10px 12px;font-size:15px;font-weight:700">'+(v.grandTotal||0).toLocaleString('th-TH',{minimumFractionDigits:2})+'</td>'
@@ -9253,6 +9258,7 @@ function printInvoice(sandType, price, vatType, balFwd, remark, fixedDocNo, preW
   var today=new Date(), yy=today.getFullYear(), mm=String(today.getMonth()+1).padStart(2,'0'), dd=String(today.getDate()).padStart(2,'0');
   var docNo=fixedDocNo||('BL'+yy+mm+dd+String(Math.floor(Math.random()*900+100)));
   var thDate=dd+'/'+mm+'/'+(yy+543);
+  if(projOpt && invIssueYmd(projOpt)) thDate=isoToBE(invIssueYmd(projOpt));   /* ใบตามโครงการ: วันที่ออกใบที่บันทึกไว้ (งาน 1345 ข้อ 4) */
 
   function bahtText(n){
     var d=['','หนึ่ง','สอง','สาม','สี่','ห้า','หก','เจ็ด','แปด','เก้า'];
@@ -11657,6 +11663,7 @@ html.mb .mb-shbtn.red{background:#fdf3f2;border-color:#f0c9c4;color:var(--m-red)
       <label class="xs-f">ประเภทสินค้า<select id="xiType" class="xs-sel"><option value="delivery">ทราย (รวมจัดส่ง)</option><option value="self">ทราย (รับเอง)</option></select></label>
       <label class="xs-f">ราคาต่อคิว (บาท)<input type="number" id="xiPrice" step="0.01" min="0" oninput="xsInvCalc()"></label>
       <label class="xs-f">VAT<select id="xiVat" class="xs-sel" onchange="xsInvCalc()"><option value="inclusive">รวม VAT 7% แล้ว</option><option value="exclusive">ยังไม่รวม VAT 7%</option><option value="zero">VAT 0%</option></select></label>
+      <label class="xs-f">วันที่ออกใบ<input type="date" id="xiDate"></label>
       <label class="xs-f">หมายเหตุ<input type="text" id="xiRemark" placeholder="เช่น ชำระภายใน 30 วัน"></label>
     </div>
     <div id="xiBillInfo" class="xs-billinfo"></div>
@@ -13621,6 +13628,7 @@ function xsOpenInv(proj){
   var go=function(){
     xsProjOptions('xiProj', proj||xsDefaultProj(), {noStock:true});
     xsInvProjChanged(true);
+    var xd=document.getElementById('xiDate'); if(xd) xd.value=todayYMD();
     document.getElementById('xs-inv-modal').style.display='flex';
   };
   if(XS.loaded) xsLoad().then(go).catch(function(e){ uiAlert(e.message); }); else xsLoad().then(go).catch(function(e){ uiAlert('โหลดข้อมูลไม่สำเร็จ: '+e.message); });
@@ -13755,10 +13763,18 @@ function xsInvCalc(){
     ? ('ช่วง '+xsTh(s.from)+' – '+xsTh(s.to)+' · '+xsN(s.kiu)+' คิว'+(s.adjOn?' <span style="color:var(--gold2)">(ปรับยอด)</span>':'')+' × '+xsN(s.price)+' = <b>'+xsN(s.grand)+' บาท</b>'+(s.vat!=='zero'?' <span style="color:var(--muted)">(VAT '+xsN(s.vatAmt)+')</span>':''))
     : '<span style="color:var(--warn)">กรอกราคาต่อคิว</span>';
 }
+/* วันที่ออกใบ: ต้องเป็นวันจริง ไม่ก่อนวันเริ่มช่วงของใบ และไม่เกินวันนี้ · คืน '' ถ้าผิด */
+function xsInvIssueOk(v, from){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v||'')) return '';
+  var d=new Date(v+'T00:00:00Z'); if(isNaN(d) || d.toISOString().slice(0,10)!==v) return '';
+  if(from && v<from) return ''; if(v>todayYMD()) return '';
+  return v;
+}
 function xsInvFp(st){   /* ลายนิ้วมือชุดที่จะวางบิล: ตัวเลือกแหล่ง + ช่วงตาชั่ง + เลขรายการ + ยอด (Codex UIDLG2 r2) */
   var c=XS.chk||{}; return JSON.stringify([st.proj,st.from,st.to,!!c.port,!!c.rc,!!c.jr,st.a,st.b,(st.rc||[]).map(function(x){return x.id;}),(st.jr||[]).map(function(x){return x.id;}),st.kiu,st.srcK,st.portK,st.rcK,st.jrK,st.price,st.vat,st.grand,!!st.adjOn,st.adjDays||null]);
 }
 async function xsInvSave(){
+  if(typeof curRole==='undefined' || curRole!=='admin') return;   /* Codex INVDATE r1 */
   var s=xsInvState(), fp0=xsInvFp(s);
   if(!(s.srcK>0)){ uiAlert('ไม่มีทรายที่จะวางบิล'); return; }
   var adjWhy='';
@@ -13770,6 +13786,8 @@ async function xsInvSave(){
     if(Math.abs(s.kiu-s.srcK)>s.srcK*0.1 && !(await uiConfirm('คิวที่วางบิล ('+xsN(s.kiu)+') ต่างจากที่ท่าจ่าย ('+xsN(s.srcK)+') เกิน 10%\nแน่ใจไหม?'))) return;
   }
   if(!(s.price>0)){ uiAlert('กรอกราคาต่อคิวก่อน'); return; }
+  var issue=xsInvIssueOk((document.getElementById('xiDate')||{}).value||todayYMD(), s.from);
+  if(!issue){ uiAlert('วันที่ออกใบไม่ถูกต้อง — ต้องไม่ก่อนวันเริ่มช่วง ('+xsTh(s.from)+') และไม่เกินวันนี้'); return; }
   var s2=xsInvState();   /* กล่องยืนยันไม่หยุดหน้าเว็บ — เช็กซ้ำหลังตอบ: ชุดรายการ+ตัวเลือก+ยอด ต้องเหมือนตอนถาม (Codex UIDLG2 r1–r2) */
   if(xsInvFp(s2)!==fp0){ uiAlert('ข้อมูลเปลี่ยนระหว่างรอยืนยัน — ตรวจยอดแล้วกดบันทึกใหม่'); return; }
   var bid=document.getElementById('xiBill').value, b=bid?XS.book[bid]:null;
@@ -13781,7 +13799,7 @@ async function xsInvSave(){
   var t=new Date(), docNo='BL'+t.getFullYear()+String(t.getMonth()+1).padStart(2,'0')+String(t.getDate()).padStart(2,'0')+String(Math.floor(Math.random()*900+100));
   var rec={ docNo:docNo, customer:s.proj, project:s.proj, scope:'project',
     billId:bid||'', billName:b?b.name:s.proj, billAddr:b?(b.addr||''):'', billTax:b?(b.tax||''):'', billBranch:b?(b.branch||''):'',
-    dateFrom:s.from, dateTo:s.to, sandType:document.getElementById('xiType').value, price:s.price, vatType:s.vat, balFwd:0,
+    dateFrom:s.from, dateTo:s.to, issueDate:issue, sandType:document.getElementById('xiType').value, price:s.price, vatType:s.vat, balFwd:0,
     remark:(document.getElementById('xiRemark').value||'').trim(),
     totalNetKiu:s.kiu, srcKiu:{port:XS.chk.port?xsR2(s.portK):0, rc:XS.chk.rc?xsR2(s.rcK):0, jr:XS.chk.jr?xsR2(s.jrK):0},
     portRange:XS.chk.port?[s.a,s.b]:null, extIds:extIds, otherTotal:0, otherLines:[],
@@ -13812,7 +13830,39 @@ async function xsInvSave(){
 }
 function xsProjOpt(v){
   return { project:v.project||v.customer, billName:v.billName||v.customer, addr:v.billAddr||'', tax:v.billTax||'', branch:v.billBranch||'',
-           kiu:+v.totalNetKiu||0, dateFrom:v.dateFrom, dateTo:v.dateTo };
+           kiu:+v.totalNetKiu||0, dateFrom:v.dateFrom, dateTo:v.dateTo, issueDate:v.issueDate||'' };
+}
+/* แก้วันที่ออกใบ (ใบตามโครงการ · เจ้าของ) — เก็บประวัติใน issueDateHist (งาน 1345 ข้อ 4) */
+async function xsInvSetDate(docNo){
+  if(typeof curRole==='undefined' || curRole!=='admin'){ uiAlert('เฉพาะเจ้าของ'); return; }
+  var ref=db.collection('invoices').doc(docNo), d;
+  try{ d=await ref.get(); }catch(e){ uiAlert('โหลดใบไม่สำเร็จ: '+e.message); return; }
+  if(!d.exists){ uiAlert('ไม่พบใบแจ้งหนี้'); return; }
+  var v=d.data(), cur=v.issueDate||String(v.createdAt||'').slice(0,10);
+  if(v.scope!=='project' || v.status==='cancelled'){ uiAlert('แก้วันที่ได้เฉพาะใบตามโครงการที่ยังไม่ยกเลิก'); return; }
+  var ans=await uiPrompt('วันที่ออกใบ '+docNo+'\nพิมพ์ วว/ดด/ปปปป (พ.ศ.) เช่น 01/12/2569\n(ช่วงของใบ '+xsTh(v.dateFrom)+' – '+xsTh(v.dateTo)+')', cur?isoToBE(cur):'');
+  if(ans==null) return;
+  var m=String(ans).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  var iso=m ? ((+m[3]-543)+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2)) : '';
+  iso=xsInvIssueOk(iso, v.dateFrom);
+  if(!iso){ uiAlert('วันที่ไม่ถูกต้อง — ใช้รูปแบบ วว/ดด/ปปปป (พ.ศ.) ไม่ก่อนวันเริ่มช่วง ('+xsTh(v.dateFrom)+') และไม่เกินวันนี้'); return; }
+  if(iso===cur){ uiAlert('วันที่เดิมอยู่แล้ว'); return; }
+  if(!(await uiConfirm('เปลี่ยนวันที่ออกใบ '+docNo+'\nจาก '+xsTh(cur)+' เป็น '+xsTh(iso)+'\n\nยืนยัน?'))) return;
+  var now=new Date().toISOString(), who=xsWho();
+  db.runTransaction(function(tx){
+    return tx.get(ref).then(function(x){
+      if(!x.exists) throw new Error('ไม่พบใบแจ้งหนี้');
+      var y=x.data(), was=y.issueDate||String(y.createdAt||'').slice(0,10);
+      if(y.status==='cancelled') throw new Error('ใบนี้เพิ่งถูกยกเลิก');
+      if(y.scope!=='project' || !xsInvIssueOk(iso, y.dateFrom)) throw new Error('ข้อมูลใบเปลี่ยนไป — วันที่นี้ใช้กับใบนี้ไม่ได้แล้ว');   /* Codex INVDATE r1 */
+      if(was!==cur) throw new Error('วันที่ของใบเพิ่งถูกแก้จากที่อื่น — เปิดประวัติใหม่แล้วลองอีกครั้ง');
+      tx.update(ref, {issueDate:iso, issueDateHist:(Array.isArray(y.issueDateHist)?y.issueDateHist:[]).concat([{from:was, to:iso, by:who, at:now}])});
+    });
+  }).then(function(){
+    if(typeof XS!=='undefined'){ (XS.invs||[]).concat(XS.ptInvs?[].concat.apply([],Object.keys(XS.ptInvs).map(function(k){ return XS.ptInvs[k]; })):[]).forEach(function(r){ if(r && r.docNo===docNo) r.issueDate=iso; }); }
+    if(typeof openInvHistory==='function') openInvHistory();
+    uiAlert('เปลี่ยนวันที่ออกใบ '+docNo+' เป็น '+xsTh(iso)+' แล้ว');
+  }).catch(function(e){ uiAlert('แก้วันที่ไม่สำเร็จ: '+e.message); });
 }
 /* ยกเลิกใบ → ปล่อยแถวแหล่งอื่นให้วางบิลใหม่ได้ */
 function xsReleaseInv(docNo){
