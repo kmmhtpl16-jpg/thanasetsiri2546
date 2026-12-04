@@ -13344,7 +13344,11 @@ function xsPtRepRead(){
   return {P:P, rep:rep, err:err};
 }
 function xsPtRepCore(P){ return JSON.stringify([+P.no||0,P.rFrom,P.rTo,P.wFrom,P.wTo,xsR2(+P.coK||0),+P.coT||0,P.coNote||'',(P.inv||[]).slice().sort(),(P.plates||[]).map(function(x){ return [x.p,+x.t||0,xsR2(+x.k||0),x.st||'']; }),[+(P.co||{}).n||0,+(P.co||{}).t||0,xsR2(+(P.co||{}).k||0)],P.st==='recv'?'recv':'wait',P.note||'']); }
-function xsPtRepRepCore(r){ r=r||{}; return JSON.stringify([r.short||'',r.sub||'',r.names||{},r.notes||{},r.roundPid||'']); }
+function xsPtRepRepCore(r){ r=r||{};
+  /* เรียงคีย์ก่อนเทียบ: ฐานข้อมูลคืนคีย์เรียงตามตัวอักษร ฟอร์มเรียงตามลำดับหุ้นส่วน — ลำดับต่างไม่ใช่การแก้ (4 ธ.ค. 69) */
+  var srt=function(o){ if(o==null) o={}; if(typeof o!=='object' || Array.isArray(o)) return ['!bad', o];   /* ไม่ใช่ map = เทียบตามจริง (Codex PTKEY r1) */
+    return Object.keys(o).sort().filter(function(k){ return o[k]!=='' && o[k]!=null; }).map(function(k){ return [k, o[k]]; }); };   /* ค่าว่าง = ไม่มี (ฟอร์มไม่เก็บค่าว่าง) · คงชนิดค่าไว้ */
+  return JSON.stringify([r.short||'',r.sub||'',srt(r.names),srt(r.notes),r.roundPid||'']); }
 function xsPtRepCheck(proj, c, P){
   var w=[], list=xsPtPeriods(c).filter(function(x){ return x.id!==P.id; });
   list.forEach(function(x){
