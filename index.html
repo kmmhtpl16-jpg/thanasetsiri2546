@@ -2003,7 +2003,8 @@ select{color-scheme:light;}
           <input type="checkbox" id="xsPtRepAtt" checked style="display:none">
           <div id="xsPtRepAttBox" style="margin-top:8px">
             <div style="font-weight:700;margin:6px 0 4px">ตารางค่าขนส่งแยกตามทะเบียน</div>
-            <div style="font-size:12px;color:var(--muted);margin-bottom:4px">ตอนนี้ยังต้องวางจาก Excel (<b>ทะเบียน · เที่ยว · คิว</b> ทีละแถว) — เมื่อระบบบิลหน้างานรถร่วมเสร็จ ระบบจะเติมตารางนี้ให้เอง · รถบริษัทใส่ช่องข้างล่าง</div>
+            <div style="font-size:12px;color:var(--muted);margin-bottom:4px">ระบบเติมให้เองจากบิลท่าที่นำเข้าเป็นไฟล์ Excel (งวดที่ยังไม่มีตาราง) · แก้/วางเองได้ (<b>ทะเบียน · เที่ยว · คิว</b> ทีละแถว) <button type="button" class="btn btn-sm" style="padding:2px 8px;margin-left:6px" onclick="xsPtRepAutoPlates(true)">🔄 ดึงจากบิลท่าใหม่</button></div>
+            <div id="xsPtRepAutoMsg" style="font-size:12px;margin-bottom:4px"></div>
             <textarea id="xsPtRepPlates" rows="5" style="width:100%;font-family:monospace;font-size:13px" oninput="xsPtRepCalcShow()" placeholder="70-2783&#9;13&#9;250.15"></textarea>
             <div class="frow">
               <label>รถบริษัท (คัน) <input type="number" id="xsPtRepCoN" min="0" step="1" style="width:70px;min-width:70px" oninput="xsPtRepCalcShow()"></label>
@@ -2020,10 +2021,10 @@ select{color-scheme:light;}
             <label>สถานะงวด <select id="xsPtRepSt" class="xs-sel"><option value="wait">รอรับเงินลูกค้า</option><option value="recv">รับเงินลูกค้าแล้ว</option></select></label>
           </div>
           <div class="frow">
-            <label>ทรายชั่งที่ท่า ตั้งแต่ <input type="date" id="xsPtRepWFrom" oninput="xsPtRepCalcShow()"></label>
-            <label>ถึง <input type="date" id="xsPtRepWTo" oninput="xsPtRepCalcShow()"></label>
-            <label>ยกไปงวดถัดไป (คิว) <input type="number" id="xsPtRepCoK" min="0" step="0.01" style="width:100px;min-width:100px" oninput="xsPtRepCalcShow()"></label>
-            <label>(เที่ยว) <input type="number" id="xsPtRepCoT" min="0" step="1" style="width:70px;min-width:70px" oninput="xsPtRepCalcShow()"></label>
+            <label>ทรายชั่งที่ท่า ตั้งแต่ <input type="date" id="xsPtRepWFrom" oninput="xsPtRepCalcShow();xsPtRepAutoDates()"></label>
+            <label>ถึง <input type="date" id="xsPtRepWTo" oninput="xsPtRepCalcShow();xsPtRepAutoDates()"></label>
+            <label>ยกไปงวดถัดไป (คิว) <input type="number" id="xsPtRepCoK" min="0" step="0.01" style="width:100px;min-width:100px" oninput="xsPtRepCalcShow();xsPtRepAutoCo()"></label>
+            <label>(เที่ยว) <input type="number" id="xsPtRepCoT" min="0" step="1" style="width:70px;min-width:70px" oninput="xsPtRepCalcShow();xsPtRepAutoCo()"></label>
             <label class="xs-wide">เหตุผลที่ยกไป <input type="text" id="xsPtRepCoNote" maxlength="200" placeholder="เช่น ชั่ง 30 พ.ย. หน้างานรับ 1 ธ.ค."></label>
           </div>
           <div style="font-weight:700;margin:10px 0 4px">ใบแจ้งหนี้ของงวดนี้ (รายได้คิดจากใบที่ติ๊ก)</div>
@@ -13287,6 +13288,98 @@ function xsPtRepSec(k, set){
   bn.classList.toggle('on', non); bn.textContent=(non?'✅ ':'⬜ ')+'หมายเหตุท้ายรายงาน';
   if(typeof xsPtRepCalcShow==='function') xsPtRepCalcShow();
 }
+/* ตารางรายทะเบียนจากบิลท่า (Excel → ext_sand_trips) · ใช้เฉพาะเที่ยวของแถวบิลที่ยังอยู่ (rowId ตรงแถว jr ของโครงการนี้) ในช่วงวันชั่งของงวด
+   วันไหนนำเข้าเป็น PDF/กรอกเอง (ไม่มีทะเบียนรายเที่ยว) หรือรายเที่ยวไม่ครบ = ไม่เติม แจ้งเหตุ · รถบริษัท = ป้ายรถ "รถรุ่งชัย" ตอนนำเข้า
+   เที่ยวที่ยกไปงวดถัดไป: ยกไป 1 เที่ยว และเจอเที่ยวคิวเท่ายอดยกไปพอดี 1 เที่ยว (วันชั่งล่าสุดก่อน) = เอาออกให้ · ไม่ชัด = ไม่เอาออก แจ้งให้เช็ก */
+function xsPtTripsTable(rows, trips, coK, coT, wTo){
+  /* ตรวจครบรายแถวบิล (ไม่ใช่แค่ยอดรวม · Codex AUTOPL r1 ข้อ 4): ต่อ rowId จำนวนเที่ยว = trips ของแถว · วัน/โครงการตรงแถว · เลขบิลไม่ซ้ำ */
+  var byId={}; rows.forEach(function(x){ byId[x.id]=x; });
+  var cnt={}, seen={}, tr=[];
+  for(var i=0;i<trips.length;i++){
+    var t=trips[i]; if(!t || !byId[t.rowId]) continue;
+    var row=byId[t.rowId], key=String(t.sup||'')+'|'+String(t.bill||'');
+    if(t.date!==row.date || t.project!==row.project) return {err:'บิล '+String(t.bill||'?')+' วันที่/โครงการไม่ตรงแถวบิลท่า — ไม่เติมให้ (เช็กการนำเข้าบิล)'};
+    if(seen[key]) return {err:'บิล '+String(t.bill||'?')+' ซ้ำในรายเที่ยว — ไม่เติมให้'}; seen[key]=1;
+    cnt[t.rowId]=(cnt[t.rowId]||0)+1; tr.push(t);
+  }
+  var miss=rows.filter(function(x){ return (cnt[x.id]||0)!==(+x.trips||0); });
+  if(miss.length) return {err:'รายเที่ยวของบิลท่าวันที่ '+xsTh(miss[0].date)+' มี '+(cnt[miss[0].id]||0)+' เที่ยว แต่ยอดรายวันมี '+(+miss[0].trips||0)+' เที่ยว — ไม่เติมให้ (เช็กการนำเข้าบิล)'};
+  /* ทะเบียนต้องเป็นรูปทะเบียนรถ (พยัญชนะ/ตัวเลข-ตัวเลข) เท่านั้น — กันชื่อคน/ชื่อบริษัทหลุดเข้ารายงาน (Codex AUTOPL r1 ข้อ 7) */
+  /* คิวรายเที่ยวปัด 2 ตำแหน่งแบบเดียวกับเอกสารแนบท้าย · ส่วนต่างกับยอดงวดแสดงเป็นแถว "ปรับยอดให้ตรงบิลท่า" ตามแบบที่อนุมัติ */
+  var badT=tr.filter(function(t){ var x=+t.tons; return !String(t.bill||'').trim() || typeof t.tons!=='number' || !isFinite(x) || x<=0 || x>100; });   /* ตันว่าง/ไม่ใช่ตัวเลข/ติดลบ/เกินคันรถ หรือไม่มีเลขบิล = ไม่เติม (Codex AUTOPL r2) */
+  if(badT.length) return {err:'บิล '+String(badT[0].bill||'(ไม่มีเลข)')+' น้ำหนักตัน/เลขบิลไม่ถูกต้อง — ไม่เติมให้ (เช็กการนำเข้าบิล)'};
+  tr=tr.map(function(t){ return {p:xsXlPlate(t.plate), d:t.date, k:xsR2((+t.tons||0)/1.5), co:/รุ่งชัย/.test(String(t.vehLabel||'')), b:String(t.bill||'')}; });
+  var bad=tr.filter(function(t){ return !/^[0-9ก-ฮ]{1,4}-?[0-9]{1,5}$/.test(t.p) || (t.p.match(/\d/g)||[]).length<2; });
+  if(bad.length) return {err:'บิล '+bad[0].b+' ทะเบียนไม่ใช่รูปทะเบียนรถ — ไม่เติมให้ (แก้ทะเบียนในบิลท่าก่อน)'};
+  var note='';
+  if(coT===1 && coK>0){
+    /* เที่ยวที่ยกไป = ชั่งวันสุดท้ายของงวด · เอาออกเฉพาะเมื่อวันนั้นมีเที่ยวคิวเท่ายอดยกไปพอดี 1 เที่ยว (Codex AUTOPL r1 ข้อ 6) */
+    var hit=tr.filter(function(t){ return t.d===wTo && Math.abs(t.k-coK)<=0.005; });
+    if(hit.length===1){ tr.splice(tr.indexOf(hit[0]),1); note='เอาเที่ยวที่ยกไปงวดถัดไปออกแล้ว: บิล '+hit[0].b+' ทะเบียน '+hit[0].p+' ('+xsTh(hit[0].d)+' · '+xsN(hit[0].k)+' คิว)'; }
+    else note='⚠️ หาเที่ยวที่ยกไปงวดถัดไป ('+xsN(coK)+' คิว ชั่ง '+xsTh(wTo)+') ไม่เจอแบบชัดเจน'+(hit.length?' (ตรง '+hit.length+' เที่ยว)':'')+' — เอาแถวนั้นออกจากตารางเอง';
+  } else if(coT<0) note='⚠️ จำนวนเที่ยวที่ยกไปต้องเป็นเลขเต็ม — ยังไม่เอาเที่ยวที่ยกไปออกจากตาราง';
+  else if(coT===0 && coK>0) note='⚠️ ใส่คิวที่ยกไปแล้ว แต่ยังไม่ใส่จำนวนเที่ยวที่ยกไป — ยังไม่เอาเที่ยวที่ยกไปออกจากตาราง';
+  else if(coT>0) note='⚠️ ยกไปงวดถัดไป '+coT+' เที่ยว — เอาเที่ยวเหล่านั้นออกจากตารางเอง';
+  var by={}, coP={}, co={n:0,t:0,k:0};
+  tr.forEach(function(t){ if(t.co){ coP[t.p]=1; co.t++; co.k+=t.k; return; } var x=by[t.p]||(by[t.p]={t:0,k:0}); x.t++; x.k+=t.k; });
+  co.n=Object.keys(coP).length; co.k=xsR2(co.k);
+  var keys=Object.keys(by).sort(function(a,b){ return a.localeCompare(b); });
+  if(keys.length>200) return {err:'รถร่วมเกิน 200 คัน — ไม่เติมให้'};
+  return {text:keys.map(function(p){ return p+'\t'+by[p].t+'\t'+xsR2(by[p].k); }).join('\n'), co:co, n:keys.length, note:note};
+}
+/* สถานะช่องตาราง/รถบริษัทตอนนี้ — ใช้เช็กว่าผู้ใช้แก้ระหว่างรอโหลดไหม */
+function xsPtRepPlState(){ return JSON.stringify(['xsPtRepPlates','xsPtRepCoN','xsPtRepCoTr','xsPtRepCoKi'].map(function(id){ return String(document.getElementById(id).value); })); }
+function xsPtRepAutoPlates(force){
+  var F=XS.ptRep; if(!F) return; var msg=document.getElementById('xsPtRepAutoMsg');
+  var g=function(id){ return document.getElementById(id).value; }, wF=g('xsPtRepWFrom'), wT=g('xsPtRepWTo');
+  var empty=JSON.stringify(['','','','']), st0=xsPtRepPlState(), hasAny=st0!==empty;
+  if(hasAny && !force) return;
+  if(force==='again' && F.autoState!=null && st0===F.autoState) hasAny=false;   /* ตาราง+รถบริษัทยังเป็นชุดที่ระบบเติม (ไม่ได้แก้มือ) = ดึงใหม่ได้ไม่ต้องถาม */
+  if(force==='again' && hasAny) return;   /* แก้มือแล้ว = ไม่ดึงทับเอง */
+  var seq=F.autoSeq=(F.autoSeq||0)+1, gen=F.loadGen;   /* คำขอล่าสุดเท่านั้นที่เขียนได้ · เปลี่ยนงวดแล้วกลับมา = รุ่นโหลดใหม่ (Codex AUTOPL r1 ข้อ 2–3) */
+  var live=function(){ return XS.ptRep===F && F.autoSeq===seq && F.loadGen===gen; };
+  var say=function(t,bad){ if(!live()) return; msg.style.color=bad?'#c0392b':'var(--muted)'; msg.textContent=t; };
+  var fail=function(t){   /* ดึงใหม่เอง (แก้ยอดยกไป/ช่วงวัน) ไม่สำเร็จ = ล้างตารางที่ระบบเติมไว้ ไม่ให้บันทึกตารางเก่าคู่ช่วงวันใหม่ (Codex AUTOPL r6) */
+    if(live() && force==='again' && F.autoState!=null && xsPtRepPlState()===F.autoState){ ['xsPtRepPlates','xsPtRepCoN','xsPtRepCoTr','xsPtRepCoKi'].forEach(function(id){ document.getElementById(id).value=''; }); F.autoState=null; t+=' · ล้างตารางที่ระบบเติมไว้แล้ว (ไม่ตรงข้อมูลใหม่)'; xsPtRepCalcShow(); }
+    say(t, true); };
+  if(!xsPtYmdOk(wF) || !xsPtYmdOk(wT) || wF>wT){ fail('ใส่ช่วงวันชั่งที่ท่าให้ถูกก่อน (ในข้อมูลงวด)'); return; }
+  var rows=xsExt('jr', F.proj).filter(function(x){ return x.date>=wF && x.date<=wT; });
+  if(!rows.length){ fail('ไม่มีบิลท่าของโครงการนี้ในช่วงวันชั่ง '+xsTh(wF)+'–'+xsTh(wT)); return; }
+  var noTrip=rows.filter(function(x){ return x.fmt!=='xlsx'; });
+  if(noTrip.length){ var ds={}; noTrip.forEach(function(x){ ds[xsTh(x.date)]=1; }); fail('บิลท่าวันที่ '+Object.keys(ds).slice(0,6).join(', ')+(Object.keys(ds).length>6?' …':'')+' นำเข้าเป็น PDF/กรอกเอง (ไม่มีทะเบียนรายเที่ยว) — ระบบเติมตารางให้ไม่ได้ · วางจาก Excel เอง หรือนำเข้าบิลเป็นไฟล์ Excel'); return; }
+  if(force===true && hasAny){ uiConfirm('ดึงตารางจากบิลท่าใหม่ — แทนที่ตารางรายทะเบียนและช่องรถบริษัทที่มีอยู่?').then(function(ok){ if(ok && live() && xsPtRepPlState()===st0) go(true); }); return; }
+  go(force!=='again');   /* อ่านใหม่ทุกครั้ง ยกเว้นดึงซ้ำเพราะแก้ยอดยกไป (ใช้ชุดที่เพิ่งอ่าน) */
+  function go(fresh){
+    say('กำลังดึงรายเที่ยวจากบิลท่า…');
+    /* แก้ยอดยกไป = ใช้รายเที่ยวที่เพิ่งอ่าน ไม่อ่านซ้ำทุกครั้งที่พิมพ์ (Codex AUTOPL r1 ข้อ 8) · เปิดงวด/ปุ่มดึงใหม่ = อ่านใหม่ */
+    var p=(!fresh && F.tripCache && F.tripCache.proj===F.proj) ? Promise.resolve(F.tripCache.list)
+      : db.collection('ext_sand_trips').where('project','==',F.proj).get().then(function(q){ var a=[]; q.forEach(function(d){ a.push(d.data()); }); if(live()) F.tripCache={proj:F.proj, list:a}; return a; });   /* คำขอเก่าห้ามทับ cache (Codex AUTOPL r2) */
+    p.then(function(trips){
+      if(!live()) return;
+      /* ช่วงวัน/ช่องตารางเปลี่ยนระหว่างโหลด = ทิ้ง ไม่ทับที่ผู้ใช้แก้ (Codex AUTOPL r1 ข้อ 1) */
+      if(g('xsPtRepWFrom')!==wF || g('xsPtRepWTo')!==wT || xsPtRepPlState()!==st0){ say('ข้อมูลในฟอร์มเปลี่ยนระหว่างดึง — ไม่เติมทับ · กด 🔄 ดึงจากบิลท่าใหม่ ถ้าต้องการ', true); return; }
+      var coK=xsR2(parseFloat(g('xsPtRepCoK'))||0), coT=+g('xsPtRepCoT')||0; if(coT!==Math.floor(coT)) coT=-1;   /* เที่ยวต้องเป็นเลขเต็ม · ทศนิยม = ไม่ตัดเอง แจ้งให้เช็ก (Codex AUTOPL r3) */
+      var T=xsPtTripsTable(rows, trips, coK, coT, wT); if(T.err){ fail(T.err); return; }
+      document.getElementById('xsPtRepPlates').value=T.text;
+      document.getElementById('xsPtRepCoN').value=T.co.n||''; document.getElementById('xsPtRepCoTr').value=T.co.t||''; document.getElementById('xsPtRepCoKi').value=T.co.k||'';
+      F.autoState=xsPtRepPlState();
+      say('เติมจากบิลท่า (Excel) แล้ว: รถร่วม '+T.n+' คัน'+(T.co.n?' · รถบริษัท '+T.co.n+' คัน '+T.co.t+' เที่ยว':'')+' — กด 💾 บันทึกงวด'+(T.note?' · '+T.note:''), /⚠️/.test(T.note));
+      xsPtRepCalcShow();
+    }).catch(function(e){ fail('ดึงรายเที่ยวไม่ได้: '+(e&&e.message||e)); });
+  }
+}
+function xsPtRepAutoCo(){   /* แก้ยอดยกไป หลังระบบเติมตาราง = ดึงใหม่เอง (เอาเที่ยวที่ยกไปออก) · ใช้ข้อมูลที่อ่านไว้แล้ว */
+  var F=XS.ptRep; if(!F || F.autoState==null || xsPtRepPlState()!==F.autoState) return;
+  var gen=F.loadGen; clearTimeout(F.autoT); F.autoT=setTimeout(function(){ if(XS.ptRep===F && F.loadGen===gen) xsPtRepAutoPlates('again'); }, 600);
+}
+function xsPtRepAutoDates(){   /* เปลี่ยนช่วงวันชั่ง: ตารางที่ระบบเติม = ดึงใหม่เอง · ตารางว่าง = เติมให้ · แก้มือแล้ว = เตือน ไม่ทับ (Codex AUTOPL r5) */
+  var F=XS.ptRep; if(!F) return; var st=xsPtRepPlState(), gen=F.loadGen;
+  if(F.autoState!=null && st===F.autoState){ xsPtRepAutoCo(); return; }
+  var empty=st===JSON.stringify(['','','','']);
+  clearTimeout(F.autoT); F.autoT=setTimeout(function(){ if(XS.ptRep!==F || F.loadGen!==gen) return;
+    if(empty){ if(xsPtRepPlState()===st) xsPtRepAutoPlates(false); return; }
+    var m=document.getElementById('xsPtRepAutoMsg'); m.style.color='#c0392b'; m.textContent='⚠️ เปลี่ยนช่วงวันชั่งแล้ว — ตารางรายทะเบียน/รถบริษัทที่มีอยู่อาจไม่ตรงช่วงใหม่ · กด 🔄 ดึงจากบิลท่าใหม่ หรือแก้เอง'; }, 600);
+}
 function xsPtRepClose(){ XS.ptRep=null; document.getElementById('xsPtRepForm').style.display='none'; }
 function xsPtRepInvList(proj){ return xsPtInvs(proj).filter(function(v){ return v.customer===proj && v.scope==='project' && v.status!=='cancelled'; }).sort(function(a,b){ return a.dateFrom<b.dateFrom?-1:1; }); }
 function xsPtRepLoad(){
@@ -13317,6 +13410,8 @@ function xsPtRepLoad(){
       +(v.missing?'<span style="color:#c0392b">'+d+' (ไม่พบ/ยกเลิกแล้ว)</span>':d+' · '+xsTh(v.dateFrom)+'–'+xsTh(v.dateTo)+' · '+xsN(v.totalNetKiu)+' คิว · '+xsN(v.grandTotal)+' บาท'+(used[v.docNo]?' <span class="badge-warn">อยู่ในงวด '+used[v.docNo]+' แล้ว</span>':''))+'</label>'; }).join('')
     : '<span style="color:var(--warn)">ยังไม่มีใบแจ้งหนี้โครงการนี้ — ออกใบแจ้งหนี้ก่อน</span>';
   document.getElementById('xsPtRepVoidBtn').style.display=P.id?'':'none';
+  var am=document.getElementById('xsPtRepAutoMsg'); if(am) am.textContent=''; F.autoState=null; clearTimeout(F.autoT); var lg=F.loadGen=(F.loadGen||0)+1;   /* เปลี่ยนงวด = ยกเลิก timer ของงวดเก่า (Codex AUTOPL r2) */
+  if(!(P.plates||[]).length && !(+(P.co||{}).n>0) && !(+(P.co||{}).t>0) && !(+(P.co||{}).k>0)) setTimeout(function(){ if(XS.ptRep===F && F.loadGen===lg) xsPtRepAutoPlates(false); }, 0);   /* งวดยังไม่มีตาราง = เติมจากบิลท่าให้ (4 ธ.ค. 69) */
   xsPtRepCalcShow();
 }
 function xsPtRepRead(){
