@@ -7926,6 +7926,73 @@ async function deletePayment(docNo){
   var app=(window.navigator.standalone===true)||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
   if(!(touch||app)) return;
   var _open=window.open.bind(window);
+  /* iPhone/iPad ที่เปิดจากไอคอนหน้าจอ สั่งพิมพ์ไม่ได้ (กดแล้วนิ่ง) → ทำ PDF แล้วเปิดหน้าแชร์ (บันทึกลงไฟล์ / LINE / พิมพ์) แทน (5 ธ.ค.69)
+     ใช้เฉพาะโหมดแอปหน้าจอ · เบราว์เซอร์ปกติ/คอม พิมพ์ทางเดิม */
+  var _pvLib=null;
+  function pvLibs(){
+    if(_pvLib) return _pvLib;
+    function ld(u,h){ return new Promise(function(res,rej){ var sc=document.createElement('script'); sc.src=u; sc.integrity=h; sc.crossOrigin='anonymous'; sc.referrerPolicy='no-referrer'; sc.onload=res; sc.onerror=function(){ rej(new Error('โหลดตัวทำ PDF ไม่ได้ — เช็กอินเทอร์เน็ตแล้วลองใหม่')); }; document.head.appendChild(sc); }); }
+    _pvLib=Promise.all([
+      ld('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js','sha512-BNaRQnYJYiPSqHHDb58B0yaPfCu+Wgds8Gp/gU33kqBtgNS4tSPHuGibyoeqMV/TJlSKda6FXzoEyYGjTe+vXA=='),
+      ld('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js','sha512-qZvrmS2ekKPF2mSznTQsxqPgnpkI4DNTlrdUmTzrDgektczlKNRRhy5X5AAOnx5S09ydFYWWNSfcEqDTTHgtNA==')
+    ]).catch(function(e){ _pvLib=null; throw e; });
+    return _pvLib;
+  }
+  function pvWait(p, ms, msg){ return Promise.race([p, new Promise(function(res,rej){ setTimeout(function(){ msg?rej(new Error(msg)):res(); }, ms); })]); }
+  /* จุดตัดหน้า: (1) จุดขึ้นหน้าใหม่ (.pb) ที่อยู่ในหน้านี้ ชนะเสมอ (เหมือนพิมพ์จากคอม)
+     (2) ไม่งั้นเลือกรอยต่อที่ลึกที่สุดที่ไม่ตัดผ่านแถว/กล่อง/บรรทัด (3) ไม่มีเลย = ตัดท้ายหน้า
+     ทุกหน้าสูงไม่เกิน pageH · จุดตัดเพิ่มขึ้นเสมอ ลูปจบแน่ */
+  function pvCuts(H, pageH, force, cand, ok){
+    var cuts=[0], y=0, i, f=force.slice().sort(function(a,b){ return a-b; }), c=cand.slice().sort(function(a,b){ return b-a; });
+    while(y<H){
+      var lim=Math.min(y+pageH, H), cut=0;
+      for(i=0;i<f.length;i++) if(f[i]>y && f[i]<=lim){ cut=f[i]; break; }
+      if(!cut && lim===H) cut=H;
+      if(!cut) for(i=0;i<c.length;i++) if(c[i]<=lim && c[i]>y && ok(c[i])){ cut=c[i]; break; }
+      if(!cut) cut=lim;
+      cuts.push(cut); y=cut;
+    }
+    return cuts;
+  }
+  /* วาดเอกสารที่ความกว้าง A4 (ไม่ใช่จอมือถือ) ทีละหน้า · ตัดหน้าตรงรอยต่อแถว/กล่อง ไม่ตัดผ่านแถว กล่อง หรือบรรทัด
+     เฟรมที่ใช้วาดปิดสคริปต์ (sandbox) เอกสารจึงไม่ทำงานซ้ำ */
+  async function pvPdf(html, title){
+    await pvLibs();
+    var W=794, hf=document.createElement('iframe');
+    hf.setAttribute('sandbox','allow-same-origin');
+    hf.style.cssText='position:fixed;left:-12000px;top:0;width:'+W+'px;height:1200px;border:0;opacity:0;pointer-events:none';
+    document.body.appendChild(hf);
+    try{
+      await pvWait(new Promise(function(res){ hf.onload=res; hf.srcdoc=html; }), 15000, 'เปิดเอกสารเพื่อทำ PDF ไม่สำเร็จ (ช้าเกินไป)');
+      var d=hf.contentDocument;
+      try{ await pvWait(d.fonts.ready, 5000); }catch(e){}
+      await pvWait(Promise.all(Array.prototype.map.call(d.images, function(im){ return im.complete?1:new Promise(function(r){ im.onload=im.onerror=r; }); })), 8000);
+      var st=d.createElement('style');
+      st.textContent='.bar,.no-print,.noprint{display:none!important}body{background:#fff!important}*{letter-spacing:.01px!important}';   /* letter-spacing: วาดทีละตัวอักษร ภาษาไทยไม่เบียด */
+      d.head.appendChild(st);
+      hf.style.height='10px';   /* วัดความสูงเนื้อหาจริง (ไม่ใช่ความสูงกรอบ) — เอกสารสั้นจะไม่มีหน้าว่างเกิน */
+      var H=Math.max(1, Math.ceil(d.documentElement.scrollHeight)); hf.style.height=H+'px'; H=Math.max(1, Math.ceil(d.documentElement.scrollHeight));
+      var M=10, cw=210-2*M, pageH=Math.floor(W*(297-2*M)/cw);   /* ความสูง 1 หน้า (จุดบนจอ) */
+      function rects(sel){ return Array.prototype.map.call(d.querySelectorAll(sel), function(e){ return e.getBoundingClientRect(); }).filter(function(r){ return r.height>0; }); }
+      var atoms=rects('tr,.box,.kpi,img,h1,h2,h3,li,p,.meta,.top,.sub,.small,.badge,.hd,.lnk,.v,.l,.s');
+      var cand=[]; rects('tr,.card,.kpis,.boxes,.box,.kpi,.notes,.meta,.top,h1,h2,h3,p,li,img,table,.sub,.small,.lnk').forEach(function(r){ cand.push(Math.round(r.bottom)); cand.push(Math.floor(r.top)); });
+      var force=Array.prototype.map.call(d.querySelectorAll('.pb'), function(e){ return Math.floor(e.getBoundingClientRect().top); }).filter(function(t){ return t>0 && t<H; });   /* นับ .pb ที่สูง 0 ด้วย */
+      function ok(c){ return !atoms.some(function(r){ return r.top<c-1 && r.bottom>c+1; }); }
+      var cuts=pvCuts(H, pageH, force, cand, ok);
+      var pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true}), n=0;
+      for(var k=0;k<cuts.length-1;k++){
+        var a=cuts[k], b=cuts[k+1]; if(b<=a) continue;   /* วาดทุกช่วง แม้สูงแค่ 1 จุด (ไม่ให้เนื้อหาหาย) */
+        /* วาดทีละหน้า: ภาพแต่ละหน้าไม่เกิน ~1,600×2,300 จุด (iPhone รับได้) */
+        var cv=await window.html2canvas(d.body,{x:0,y:a,width:W,height:b-a,windowWidth:W,windowHeight:H,scrollX:0,scrollY:0,scale:2,backgroundColor:'#ffffff',useCORS:true,logging:false});
+        if(n++) pdf.addPage();
+        pdf.addImage(cv.toDataURL('image/jpeg',0.92),'JPEG',M,M,cw,(b-a)*cw/W);
+        cv.width=cv.height=0;
+      }
+      var nm=String(title||'').normalize('NFC').replace(/[\u0000-\u001f\u007f\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim();
+      nm=Array.from(nm).slice(0,100).join('')||'เอกสาร';
+      return new File([pdf.output('blob')], nm+'.pdf', {type:'application/pdf'});
+    } finally { hf.remove(); }
+  }
   function css(){
     if(document.getElementById('pvCss')) return;
     var st=document.createElement('style'); st.id='pvCss';
@@ -7955,6 +8022,7 @@ async function deletePayment(docNo){
             fr.style.height=Math.max(ov.querySelector('#pvWrap').clientHeight, d.documentElement.scrollHeight)+'px';
             /* ปุ่มพิมพ์ในเอกสาร (window.print) ให้ทำงานใน iframe เดียวกัน */
             fr.contentWindow.close=function(){ fake.close(); };
+            if(app) fr.contentWindow.print=function(){ fake.print(); };
           }catch(e){}
         };
       },30);
@@ -7962,12 +8030,38 @@ async function deletePayment(docNo){
     fake={ closed:false,
       document:{ open:function(){ buf=''; }, write:function(s){ buf+=String(s); render(); }, writeln:function(s){ buf+=String(s)+'\n'; render(); }, close:function(){ render(); } },
       focus:function(){}, blur:function(){},
-      print:function(){ try{ fr.contentWindow.focus(); fr.contentWindow.print(); }catch(e){ try{ window.print(); }catch(_){} } },
+      print:function(){ if(app){ pdfGo(); return; } try{ fr.contentWindow.focus(); fr.contentWindow.print(); }catch(e){ try{ window.print(); }catch(_){} } },
       close:function(){ fake.closed=true; ov.remove(); },
       location:{ href:'about:blank' }
     };
     ov.querySelector('#pvClose').onclick=function(){ fake.close(); };
     ov.querySelector('#pvPrint').onclick=function(){ fake.print(); };
+    /* โหมดแอปหน้าจอ: กดครั้งแรก = ทำ PDF (ล็อกเนื้อหา ณ ตอนกด) · เสร็จแล้วปุ่มเป็น "แชร์ / บันทึก PDF" ให้กดอีกครั้ง (iPhone ต้องให้นิ้วกดเองถึงเปิดหน้าแชร์) */
+    var pdfFile=null, pdfFor=null, pdfBusy=false, pdfSharing=false, pb=ov.querySelector('#pvPrint');
+    if(app) pb.textContent='📄 ทำไฟล์ PDF';
+    async function pdfShare(f){
+      try{ if(navigator.canShare && navigator.canShare({files:[f]})){ await navigator.share({files:[f], title:f.name.replace(/\.pdf$/,'')}); return; } }
+      catch(e){ if(e && e.name==='AbortError') return; }
+      var u=URL.createObjectURL(f), a=document.createElement('a'); a.href=u; a.download=f.name; document.body.appendChild(a); a.click();
+      setTimeout(function(){ a.remove(); }, 1500); setTimeout(function(){ URL.revokeObjectURL(u); }, 60000);
+    }
+    async function pdfGo(){
+      if(pdfBusy || pdfSharing) return;
+      if(pdfFile && pdfFor===buf){ pdfSharing=true; try{ await pdfShare(pdfFile); }finally{ pdfSharing=false; } return; }
+      var snap=buf, t=ov.querySelector('#pvTitle').textContent;
+      pdfBusy=true; pdfFile=null; pb.disabled=true; pb.textContent='⏳ กำลังทำ PDF…';
+      try{
+        var f=await pvPdf(snap, t);
+        if(fake.closed) return;
+        pdfFile=f; pdfFor=snap;
+        pb.textContent=(buf===snap)?'📤 แชร์ / บันทึก PDF':'📄 ทำไฟล์ PDF';
+        if(buf===snap && typeof toast==='function') toast('✅ ทำ PDF แล้ว — กด "แชร์ / บันทึก PDF" แล้วเลือก บันทึกลงในไฟล์ / LINE / พิมพ์');
+      }catch(e){
+        if(fake.closed) return;
+        pb.textContent='📄 ทำไฟล์ PDF';
+        var m='ทำ PDF ไม่สำเร็จ: '+(e&&e.message||e); if(typeof uiAlert==='function') uiAlert(m); else alert(m);
+      }finally{ pdfBusy=false; pb.disabled=false; }
+    }
     return fake;
   }
   window.open=function(url){
