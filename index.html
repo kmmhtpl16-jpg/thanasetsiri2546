@@ -14958,6 +14958,20 @@ function tpBillEv(y){
   if(!tpRosYmd(y.rd) || y.rs!=='รับแล้ว') return 'หน้างานไม่มีรายการรับ';
   return '';
 }
+/* บรรทัดที่จับคู่ไม่ได้: บอกตามจริงว่าเจอฝั่งไหน (คุณหลิงสั่ง 5 ธ.ค. 69: "จับคู่ต้นทางและปลายทางไม่ได้" · ถ้าจับปลายทางได้ จับต้นทางไม่ได้ ให้ระบุตามจริง)
+   ดูเฉพาะเที่ยวทะเบียนเดียวกันที่ยังไม่ถูกจับกับบรรทัดอื่น · ต้นทาง = บิลชั่งท่า (เลขบิล + วันชั่ง ±1 วัน + คิวบิลท่าต่าง ≤0.30) · ปลายทาง = หน้างาน "รับแล้ว" วันรับ ±1 วัน (+ คิวต่าง ≤0.30 ถ้ามีคิวบิลท่า) */
+function tpBillSide(x, free){
+  var tol=function(y){ return !(+y.fk>0) || Math.abs(x.kr-(+y.fk))<=TPB_TOL+1e-9; };
+  var o=null, d=null;
+  free.forEach(function(y){ if(y._bad) return;
+    if(!o && tpRosYmd(y.wd) && tpRosStr(y.bill).trim() && +y.fk>0 && Math.abs(tpBillDays(x.d,y.wd))<=TPB_DAY && tol(y)) o=y;
+    if(!d && tpRosYmd(y.rd) && y.rs==='รับแล้ว' && Math.abs(tpBillDays(x.d,y.rd))<=TPB_DAY && tol(y)) d=y; });
+  var ot=o ? 'ต้นทาง: บิล '+tpRosStr(o.bill)+' ชั่ง '+xsTh(o.wd)+' '+xsN(+o.fk)+' คิว' : '', dt=d ? 'ปลายทาง: หน้างานรับ '+xsTh(d.rd)+(d.bill?' (บิล '+tpRosStr(d.bill)+')':'') : '';
+  if(o && d) return {res:'จับคู่ต้นทางและปลายทางได้คนละเที่ยว', why:[ot, dt]};
+  if(o) return {res:'จับคู่ต้นทางได้ · จับคู่ปลายทางไม่ได้', why:[ot]};
+  if(d) return {res:'จับคู่ปลายทางได้ · จับคู่ต้นทางไม่ได้', why:[dt]};
+  return {res:'จับคู่ต้นทางและปลายทางไม่ได้', why:[]};
+}
 function tpBillMatch(lines, trips){
   var byP=Object.create(null), L2T=new Array(lines.length).fill(-1), T2L=new Array(trips.length).fill(-1);
   trips.forEach(function(y,j){ var p=tpRosStr(y.plate).replace(/\s+/g,''); (byP[p]=byP[p]||[]).push(j); });
@@ -14981,10 +14995,11 @@ function tpBillMatch(lines, trips){
       if(!same) why0='ไม่มีเที่ยวของทะเบียน '+x.p+' ในตารางรายเที่ยวของผู้รับเงินนี้';
       else if(!dayN[i]) why0='ไม่มีบิลชั่งท่าต้นทาง/รายการรับหน้างานของ '+x.p+' วันที่ '+xsTh(x.d)+' (±'+TPB_DAY+' วัน)';
       else if(evN[i]===dayN[i]) why0='เที่ยวของ '+x.p+' ช่วงวันนั้นหลักฐานไม่ครบ ('+evW[i].join(' · ')+')';
-      else if(!cand[i].length) why0='มีเที่ยวของ '+x.p+' ช่วงวันนั้น '+dayN[i]+' เที่ยว แต่คิวต่างจากบิลท่าเกิน '+TPB_TOL.toFixed(2)+' คิวทุกเที่ยว';
+      else if(!cand[i].length) why0='มีเที่ยวของ '+x.p+' ช่วงวันนั้น '+dayN[i]+' เที่ยว: '+(evN[i]?'หลักฐานไม่ครบ '+evN[i]+' เที่ยว ('+evW[i].join(' · ')+') · ':'')+'คิวต่างจากบิลท่าเกิน '+TPB_TOL.toFixed(2)+' คิว '+(dayN[i]-evN[i])+' เที่ยว';
       else why0='เที่ยวของ '+x.p+' ช่วงวันนั้นที่หลักฐานครบและคิวใกล้กัน จับคู่กับบรรทัดอื่นในใบวางบิลครบแล้ว · ใกล้เคียง: '
         +cand[i].slice(0,2).map(function(e){ var o=lines[T2L[e.j]], t=trips[e.j]; return 'บิล '+(t.bill||'ไม่มี')+' '+xsN(+t.fk||0)+' คิว จับคู่กับลำดับ '+o.n+' ('+xsN(o.k)+' คิว) แล้ว'; }).join(' · ');
-      return {x:x, y:null, cls:'bad', res:'จับคู่ไม่ได้ — หักออก', why:why0}; }
+      var sd=tpBillSide(x, (byP[x.p]||[]).filter(function(j){ return T2L[j]<0; }).map(function(j){ return trips[j]; }));
+      return {x:x, y:null, cls:'bad', res:sd.res+' — หักออก', side:sd.res, why:sd.why.concat([why0]).join(' · ')}; }
     var df=xsR2(x.k-(+y.fk||0)), why=[], cls='ok', r='ตรง';
     if(Math.abs(df)>0.05){ cls='warn'; r='ตรง (คิวต่าง)'; why.push('ใบวางบิล '+xsN(x.k)+' คิว · บิลท่า '+xsN(+y.fk||0)+' คิว (ต่าง '+(df>0?'+':'')+xsN(df)+') — จ่ายตามบิลท่า'); }
     if(x.d!==y.wd){ if(cls==='ok'){ cls='date'; r='ตรง (วันที่ต่าง)'; } why.push(x.d===y.rd ? 'ใบวางบิลลงวันที่หน้างานรับ (ชั่ง '+xsTh(y.wd)+')' : 'ใบวางบิลลงวันที่ '+xsTh(x.d)+' · ชั่ง '+xsTh(y.wd)+(y.rd?' · หน้างานรับ '+xsTh(y.rd):'')); }
