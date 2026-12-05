@@ -13386,7 +13386,7 @@ function xsPtRepHtml(D, opt){
   /* 3 ค่าขนส่ง */
   var nCar=A.rows.length+A.coN;
   h+='<div class="card"><div class="hd"><h2>3. ค่าขนส่ง</h2><span>อัตรา '+xsN(R.fr,R.fr%1?2:0)+' บาท/คิว · คิวตามบิลท่าที่จ่ายทราย</span></div><div class="boxes">'
-    +(nCar>0?'<div class="box"><div class="l">จำนวนรถ</div><div class="v">'+nCar+' คัน</div><div class="small">รถร่วม '+A.rows.length+' · รถบริษัท '+A.coN+'</div></div>':'<div class="box"><div class="l">จำนวนรถ</div><div class="v">ไม่ได้ระบุ</div></div>')
+    +(nCar>0?'<div class="box"><div class="l">จำนวนรถ</div><div class="v">'+nCar+' คัน</div>'+(A.coN?'<div class="small">รถร่วม '+A.rows.length+' · รถบริษัท '+A.coN+'</div>':'')+'</div>':'<div class="box"><div class="l">จำนวนรถ</div><div class="v">ไม่ได้ระบุ</div></div>')
     +'<div class="box"><div class="l">จำนวนเที่ยว</div><div class="v">'+xsN(R.trips,0)+' เที่ยว</div></div>'
     +'<div class="box"><div class="l">ปริมาณขนส่ง</div><div class="v">'+N(R.kiu)+' คิว</div></div>'
     +'<div class="box"><div class="l">ค่าขนส่งรวม</div><div class="v">'+N(R.frAmt)+' บาท</div></div></div>'
@@ -13508,12 +13508,12 @@ function xsPtTripsTable(rows, trips, coK, coT, wTo){
   } else if(coT<0) note='⚠️ จำนวนเที่ยวที่ยกไปต้องเป็นเลขเต็ม — ยังไม่เอาเที่ยวที่ยกไปออกจากตาราง';
   else if(coT===0 && coK>0) note='⚠️ ใส่คิวที่ยกไปแล้ว แต่ยังไม่ใส่จำนวนเที่ยวที่ยกไป — ยังไม่เอาเที่ยวที่ยกไปออกจากตาราง';
   else if(coT>0) note='⚠️ ยกไปงวดถัดไป '+coT+' เที่ยว — เอาเที่ยวเหล่านั้นออกจากตารางเอง';
-  var by={}, coP={}, co={n:0,t:0,k:0};
-  tr.forEach(function(t){ if(t.co){ coP[t.p]=1; co.t++; co.k+=t.k; return; } var x=by[t.p]||(by[t.p]={t:0,k:0}); x.t++; x.k+=t.k; });
-  co.n=Object.keys(coP).length; co.k=xsR2(co.k);
+  /* รถบริษัทนับเป็นรถร่วม แยกทะเบียน สถานะ จ่ายแล้ว (คุณหลิง 5 ธ.ค.69 "รถร่วม 25 คัน ไม่ต้องใส่ข้อมูลรถบริษัท") · ทะเบียนเดียวมีทั้ง 2 แบบ = ไม่ใส่สถานะ (ให้ระบบดูเอง) */
+  var by={}, co={n:0,t:0,k:0};
+  tr.forEach(function(t){ var x=by[t.p]||(by[t.p]={t:0,k:0,c:0}); x.t++; x.k+=t.k; if(t.co) x.c++; });
   var keys=Object.keys(by).sort(function(a,b){ return a.localeCompare(b); });
   if(keys.length>200) return {err:'รถร่วมเกิน 200 คัน — ไม่เติมให้'};
-  return {text:keys.map(function(p){ return p+'\t'+by[p].t+'\t'+xsR2(by[p].k); }).join('\n'), co:co, n:keys.length, note:note};
+  return {text:keys.map(function(p){ return p+'\t'+by[p].t+'\t'+xsR2(by[p].k)+(by[p].c===by[p].t?'\tจ่ายแล้ว':''); }).join('\n'), co:co, n:keys.length, note:note};
 }
 /* สถานะช่องตาราง/รถบริษัทตอนนี้ — ใช้เช็กว่าผู้ใช้แก้ระหว่างรอโหลดไหม */
 function xsPtRepPlState(){ return JSON.stringify(['xsPtRepPlates','xsPtRepCoN','xsPtRepCoTr','xsPtRepCoKi'].map(function(id){ return String(document.getElementById(id).value); })); }
@@ -13656,6 +13656,7 @@ function xsPtRepCalcShow(){
   var w=xsPtRepCheck(F.proj, c, r.P).concat(R.warn, r.err.map(function(e){ return '⚠️ '+e; }));
   var hasAtt=r.P.plates.length || +r.P.co.n>0 || +r.P.co.t>0 || +r.P.co.k>0;
   if((+r.P.co.n>0) !== (+r.P.co.t>0) || (+r.P.co.t>0) !== (+r.P.co.k>0) || (+r.P.co.n||0)>(+r.P.co.t||0)) w.push('⚠️ ช่องรถบริษัทไม่ครบ/ไม่สอดคล้อง — ใส่ให้ครบทั้ง 3 ช่อง หรือเว้นว่างทั้งหมด');
+  if(+r.P.co.n>0 || +r.P.co.t>0 || +r.P.co.k>0) w.push('⚠️ งวดนี้ยังมีช่องรถบริษัท — รายงานจะมีแถว "รถบริษัท" · กด ดึงจากตารางรายเที่ยว (หรือดึงจากบิลท่า) ใหม่ แล้วบันทึกงวด รถทุกคันจะขึ้นเป็นทะเบียนรถร่วม');
   if(hasAtt && !A.tripOk) w.push('⚠️ เที่ยวในตารางรายทะเบียน+รถบริษัท = '+A.sT+' แต่เที่ยวของงวด = '+R.trips);
   if(hasAtt && Math.abs(A.adjK)>1) w.push('⚠️ คิวในตารางรายทะเบียนต่างจากคิวงวด '+xsN(A.adjK)+' คิว (เกิน 1 คิว) — เช็กตาราง');
   var nxm=tpNxMismatch(F.proj, r.P); if(nxm) w.push('⚠️ '+nxm);   /* หมายเหตุทรายงวดถัดไปในแถวซื้อทราย (5 ธ.ค. 69) */
@@ -14708,16 +14709,15 @@ function tpNxSave(){
 
 /* ── เติมตารางทะเบียนของรายงานหุ้นส่วนจากตารางรายเที่ยว (งวดเลขเดียวกัน) ── */
 function tpPlatesFor(rows){
-  var by=Object.create(null), co={n:0,t:0,k:0}, coP=Object.create(null), bad=[];
+  /* รถบริษัทนับเป็นรถร่วม แยกทะเบียน สถานะ จ่ายแล้ว (คุณหลิง 5 ธ.ค.69) · ทะเบียนต้องเป็นรูปทะเบียนรถเหมือนคันอื่น */
+  var by=Object.create(null), co={n:0,t:0,k:0}, bad=[];
   rows.forEach(function(x){
     var p=xsXlPlate(x.plate), k=+x.fk||0;
-    if(tpCo(x)){ coP[p]=1; co.t++; co.k+=k; return; }
     if(!/^[0-9ก-ฮ]{1,4}-?[0-9]{1,5}$/.test(p) || (p.match(/\d/g)||[]).length<2){ bad.push(p||'(ว่าง)'); return; }
-    var g=by[p]||(by[p]={t:0,k:0}); g.t++; g.k+=k; });
-  co.n=Object.keys(coP).length; co.k=xsR2(co.k);
+    var g=by[p]||(by[p]={t:0,k:0,c:0}); g.t++; g.k+=k; if(tpCo(x)) g.c++; });
   var keys=Object.keys(by).sort(function(a,b){ return a.localeCompare(b); });
   var zero=keys.filter(function(p){ return !(xsR2(by[p].k)>0); });
-  return {bad:bad, zero:zero, n:keys.length, co:co, text:keys.map(function(p){ return p+'\t'+by[p].t+'\t'+xsR2(by[p].k); }).join('\n')};
+  return {bad:bad, zero:zero, n:keys.length, co:co, text:keys.map(function(p){ return p+'\t'+by[p].t+'\t'+xsR2(by[p].k)+(by[p].c===by[p].t?'\tจ่ายแล้ว':''); }).join('\n')};
 }
 async function xsPtRepFromTrips(){
   var F=XS.ptRep; if(!F) return; var msg=document.getElementById('xsPtRepAutoMsg');
