@@ -2054,7 +2054,7 @@ select{color-scheme:light;}
             <label>ราคาขาย/คิว (รวม VAT) <input type="number" id="xsPtSell" step="0.01" min="0" oninput="xsPtCfgCalc()" style="width:120px;min-width:120px"></label>
             <label>ค่าทราย/คิว (รวม VAT) <input type="number" id="xsPtSand" step="0.01" min="0" oninput="xsPtCfgCalc()" style="width:120px;min-width:120px"></label>
             <label>ค่าขนส่ง/คิว (ประมาณ) <input type="number" id="xsPtFr" step="0.01" min="0" oninput="xsPtCfgCalc()" style="width:120px;min-width:120px"></label>
-            <label>คิด VAT <select id="xsPtVat" class="xs-sel" onchange="xsPtCfgCalc()"><option value="full">หัก VAT ขายเต็ม (ค่าเริ่มต้น)</option><option value="claim">หัก VAT ซื้อค่าทรายคืนด้วย</option></select></label>
+            <label>คิด VAT <select id="xsPtVat" class="xs-sel" onchange="xsPtCfgCalc()"><option value="full">หัก VAT ขาย (ค่าเริ่มต้น)</option><option value="claim">หัก VAT ซื้อค่าทรายคืนด้วย</option></select></label>
           </div>
           <div id="xsPtCfgCalcOut" style="margin-top:8px;font-size:13px;color:var(--muted)"></div>
           <div style="font-weight:700;margin:12px 0 6px">หุ้นส่วน (แบ่งกำไรตามจำนวน "ส่วน" เช่น 1 : 1 : 1 = คนละ 1/3)</div>
@@ -12973,7 +12973,7 @@ function xsDrawPt(){
   var o=xsPtCalc(proj);
   kpi.innerHTML=
      '<div class="kpi-card"><div class="kpi-label">ส่งแล้ว (ทรายซื้อท่าอื่น)</div><div class="kpi-val">'+xsN(o.kiu)+'</div><div class="kpi-unit">คิว · '+o.trips+' เที่ยว</div></div>'
-    +'<div class="kpi-card"><div class="kpi-label">กำไร/คิว ตามข้อตกลง</div><div class="kpi-val" style="color:var(--text)">'+xsN(o.perK)+'</div><div class="kpi-unit">บาท ('+(o.vatMode==='claim'?'หัก VAT ซื้อคืน':'หัก VAT เต็ม')+')</div></div>'
+    +'<div class="kpi-card"><div class="kpi-label">กำไร/คิว ตามข้อตกลง</div><div class="kpi-val" style="color:var(--text)">'+xsN(o.perK)+'</div><div class="kpi-unit">บาท ('+(o.vatMode==='claim'?'หัก VAT ซื้อคืน':'หัก VAT ขาย')+')</div></div>'
     +'<div class="kpi-card"><div class="kpi-label">กำไรรวม ตามข้อตกลง</div><div class="kpi-val">'+xsN(o.est)+'</div><div class="kpi-unit">บาท</div></div>'
     +'<div class="kpi-card"><div class="kpi-label">กำไรรวม ตามที่บันทึกจริง</div><div class="kpi-val" style="color:'+(o.act<0?'#c0392b':'var(--text)')+'">'+xsN(o.act)+'</div><div class="kpi-unit">บาท</div></div>';
   var T={inAmt:0,used:0,left:0,retAmt:0,owe:0,shEst:0,shAct:0};
@@ -13088,7 +13088,7 @@ async function xsPtCfgSave(){
   r.ps.forEach(function(x){ if(!x.name) bad='มีแถวที่ยังไม่ใส่ชื่อหุ้นส่วน'; else if(names[x.name]) bad='ชื่อหุ้นส่วนซ้ำ: '+x.name; else if(!(isFinite(x.share) && x.share>0)) bad='จำนวนส่วนของ '+x.name+' ต้องมากกว่า 0'; names[x.name]=1; });
   if(bad){ uiAlert(bad); return; }
   var tot=r.ps.reduce(function(a,x){ return a+x.share; },0), per=r.sell-r.sand-r.freight-xsPtVatK(r.sell,r.sand,r.vat);
-  if(!(await uiConfirm('บันทึกการตั้งค่าโครงการ "'+proj+'"\nขาย '+xsN(r.sell)+' · ทราย '+xsN(r.sand)+' · ขนส่ง '+xsN(r.freight)+' · '+(r.vat==='claim'?'หัก VAT ซื้อคืน':'หัก VAT เต็ม')+'\n= กำไร '+xsN(per)+' บาท/คิว\n\nหุ้นส่วน:\n'+r.ps.map(function(x){ return '• '+x.name+' '+xsN(x.share,0)+' ส่วน ('+xsN(x.share/tot*100)+'%)'; }).join('\n')+'\n\nยืนยัน?'))) return;
+  if(!(await uiConfirm('บันทึกการตั้งค่าโครงการ "'+proj+'"\nขาย '+xsN(r.sell)+' · ทราย '+xsN(r.sand)+' · ขนส่ง '+xsN(r.freight)+' · '+(r.vat==='claim'?'หัก VAT ซื้อคืน':'หัก VAT ขาย')+'\n= กำไร '+xsN(per)+' บาท/คิว\n\nหุ้นส่วน:\n'+r.ps.map(function(x){ return '• '+x.name+' '+xsN(x.share,0)+' ส่วน ('+xsN(x.share/tot*100)+'%)'; }).join('\n')+'\n\nยืนยัน?'))) return;
   if(XS.ptErr || XS.ptBusy || XS.ptCfgFor!==F || document.getElementById('xsPtProj').value!==proj) return; /* กล่องยืนยันไม่หยุดหน้าเว็บ — เช็กซ้ำหลังตอบ */
   var now=new Date().toISOString(), who=xsWho();
   XS.ptBusy=true;
