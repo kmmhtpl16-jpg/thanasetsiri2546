@@ -7987,6 +7987,12 @@ async function deletePayment(docNo){
       var M=10, cw=210-2*M, pageH=Math.floor(W*(297-2*M)/cw);   /* ความสูง 1 หน้า (จุดบนจอ) */
       function rects(sel){ return Array.prototype.map.call(d.querySelectorAll(sel), function(e){ return e.getBoundingClientRect(); }).filter(function(r){ return r.height>0; }); }
       var atoms=rects('tr,.box,.kpi,img,h1,h2,h3,li,p,.meta,.top,.sub,.small,.badge,.hd,.lnk,.v,.l,.s');
+      /* กล่องที่ตั้ง "ห้ามแบ่งข้ามหน้า" (break-inside:avoid เช่น .card) และไม่สูงเกิน 1 หน้า → ไม่ตัดกลางกล่อง เหมือนพิมพ์จากคอม (5 ธ.ค.69) */
+      Array.prototype.forEach.call(d.body.querySelectorAll('*'), function(e){
+        var cs=d.defaultView.getComputedStyle(e), bi=cs.breakInside||'', pbi=cs.pageBreakInside||'';
+        if(bi.indexOf('avoid')!==0 && pbi!=='avoid') return;
+        var r=e.getBoundingClientRect(); if(r.height>0 && r.height<=pageH) atoms.push(r);
+      });
       var cand=[]; rects('tr,.card,.kpis,.boxes,.box,.kpi,.notes,.meta,.top,h1,h2,h3,p,li,img,table,.sub,.small,.lnk').forEach(function(r){ cand.push(Math.round(r.bottom)); cand.push(Math.floor(r.top)); });
       var force=Array.prototype.map.call(d.querySelectorAll('.pb'), function(e){ return Math.floor(e.getBoundingClientRect().top); }).filter(function(t){ return t>0 && t<H; });   /* นับ .pb ที่สูง 0 ด้วย */
       function ok(c){ return !atoms.some(function(r){ return r.top<c-1 && r.bottom>c+1; }); }
