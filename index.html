@@ -1854,6 +1854,7 @@ select{color-scheme:light;}
         <button class="xs-subtab" data-xs="jr" onclick="xsSub('jr')">📄 ซื้อทรายท่าอื่น</button>
         <button class="xs-subtab" data-xs="dep" onclick="xsSub('dep')">💰 มัดจำท่าทราย</button>
         <button class="xs-subtab" data-xs="pt" onclick="xsSub('pt')">🤝 หุ้นส่วนโครงการ</button>
+        <button class="xs-subtab" data-xs="tp" onclick="xsSub('tp')">🚚 รายเที่ยวโครงการ</button>
         <button class="xs-subtab" data-xs="book" onclick="xsSub('book')">📒 สมุดรายชื่อลูกค้า</button>
       </div>
       <div id="xsMsg" class="smsg" style="display:none"></div>
@@ -2003,7 +2004,7 @@ select{color-scheme:light;}
           <input type="checkbox" id="xsPtRepAtt" checked style="display:none">
           <div id="xsPtRepAttBox" style="margin-top:8px">
             <div style="font-weight:700;margin:6px 0 4px">ตารางค่าขนส่งแยกตามทะเบียน</div>
-            <div style="font-size:12px;color:var(--muted);margin-bottom:4px">ระบบเติมให้เองจากบิลท่าที่นำเข้าเป็นไฟล์ Excel (งวดที่ยังไม่มีตาราง) · แก้/วางเองได้ (<b>ทะเบียน · เที่ยว · คิว</b> ทีละแถว) <button type="button" class="btn btn-sm" style="padding:2px 8px;margin-left:6px" onclick="xsPtRepAutoPlates(true)">🔄 ดึงจากบิลท่าใหม่</button></div>
+            <div style="font-size:12px;color:var(--muted);margin-bottom:4px">ระบบเติมให้เองจากบิลท่าที่นำเข้าเป็นไฟล์ Excel (งวดที่ยังไม่มีตาราง) · แก้/วางเองได้ (<b>ทะเบียน · เที่ยว · คิว</b> ทีละแถว) <button type="button" class="btn btn-sm" style="padding:2px 8px;margin-left:6px" onclick="xsPtRepAutoPlates(true)">🔄 ดึงจากบิลท่าใหม่</button><button type="button" class="btn btn-sm" style="padding:2px 8px;margin-left:6px" onclick="xsPtRepFromTrips()">🚚 ดึงจากตารางรายเที่ยว</button></div>
             <div id="xsPtRepAutoMsg" style="font-size:12px;margin-bottom:4px"></div>
             <textarea id="xsPtRepPlates" rows="5" style="width:100%;font-family:monospace;font-size:13px" oninput="xsPtRepCalcShow()" placeholder="70-2783&#9;13&#9;250.15"></textarea>
             <div class="frow">
@@ -2026,6 +2027,7 @@ select{color-scheme:light;}
             <label>ยกไปงวดถัดไป (คิว) <input type="number" id="xsPtRepCoK" min="0" step="0.01" style="width:100px;min-width:100px" oninput="xsPtRepCalcShow();xsPtRepAutoCo()"></label>
             <label>(เที่ยว) <input type="number" id="xsPtRepCoT" min="0" step="1" style="width:70px;min-width:70px" oninput="xsPtRepCalcShow();xsPtRepAutoCo()"></label>
             <label class="xs-wide">เหตุผลที่ยกไป <input type="text" id="xsPtRepCoNote" maxlength="200" placeholder="เช่น ชั่ง 30 พ.ย. หน้างานรับ 1 ธ.ค."></label>
+            <button type="button" class="btn btn-sm" style="padding:2px 8px;align-self:flex-end" onclick="tpNxToCo()" title="ใช้ยอดหมายเหตุทรายของงวดถัดไปในแถวซื้อทรายช่วงวันชั่งนี้">🔜 ใช้ยอดจากหมายเหตุ</button>
           </div>
           <div style="font-weight:700;margin:10px 0 4px">ใบแจ้งหนี้ของงวดนี้ (รายได้คิดจากใบที่ติ๊ก)</div>
           <div id="xsPtRepInv" style="font-size:14px"></div>
@@ -2097,6 +2099,36 @@ select{color-scheme:light;}
             <datalist id="xsPtCList"><option value="ค่าขนส่งรถร่วม"><option value="ค่าเครื่องจักร"><option value="ค่าน้ำมัน"><option value="ค่าแรง"></datalist>
           </div>
           <div class="table-wrap"><table><thead><tr><th>วันที่</th><th>รายการ</th><th class="r">จำนวนเงิน</th><th>หมายเหตุ</th><th>บันทึกโดย</th><th></th></tr></thead><tbody id="xsPtCostBody"></tbody></table></div>
+        </div>
+      </div>
+
+      <!-- ── ตารางรายเที่ยวโครงการ (5 ธ.ค. 69) ── -->
+      <div class="xs-pane" id="xs-tp" style="display:none">
+        <div class="smsg info" style="display:block">ตารางรายเที่ยว = <b>1 เที่ยว 1 แถว</b> (รับหน้างาน · บรรทุก · จ่ายทราย อยู่แถวเดียวกัน) · กฎงวด: <b>(1)</b> งวดยึดวันที่หน้างานรับ <b>(2)</b> ชั่งวันนี้แต่ส่งถึงหน้างานวันถัดไปข้ามงวด → ค่าขนส่งจ่ายงวดหน้า <b>(3)</b> ค่าทรายจ่ายท่าทันที แต่ระบุว่าเป็นทรายของงวดถัดไป · รายงานหุ้นส่วนยังคิดจากบิลค่าทรายตามเดิม</div>
+        <div class="card">
+          <div class="card-title">🚚 ตารางรายเที่ยวที่บันทึกแล้ว</div>
+          <div class="frow"><label>โครงการ <select id="tpProj" class="xs-sel" onchange="tpProjChanged()"></select></label></div>
+          <div id="tpStored" style="margin-top:8px"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">📥 นำเข้า Excel ตารางรายเที่ยว</div>
+          <div class="drop-zone">
+            <input type="file" id="tpFile" accept=".xlsx,.xls" onchange="tpFile(event)">
+            <div class="dico">📂</div>
+            <p><strong>แตะหรือลากไฟล์ Excel ตารางรายเที่ยว (ชีต "รายเที่ยว") มาวางที่นี่</strong></p>
+            <p>ตรวจหัวคอลัมน์ · ตรวจบิลท่าซ้ำ (ท่า + เลขบิล) · ตรวจกฎงวด · แสดงตัวอย่างก่อนบันทึก · นำเข้างวดเดิมซ้ำ = แทนที่ทั้งงวด (ไม่ซ้ำซ้อน)</p>
+          </div>
+          <div id="tpPreview" style="margin-top:12px"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">📊 รายงานรายเที่ยว</div>
+          <div class="frow">
+            <label>งวด <select id="tpPer" class="xs-sel" onchange="tpDrawRep()"></select></label>
+            <label>แยกตาม <select id="tpGrp" class="xs-sel" onchange="tpDrawRep()"><option value="sup">ท่าทรายที่จ่าย</option><option value="plate">ทะเบียนรถ</option><option value="rd">วันที่หน้างานรับ</option></select></label>
+            <label>ค่าขนส่ง (บาท/คิว) <input type="number" id="tpRate" step="0.01" min="0" oninput="tpDrawRep()" style="width:110px;min-width:110px"></label>
+          </div>
+          <div class="brow" style="margin:8px 0"><button class="btn btn-gold" style="color:#fff" onclick="tpPrint(false)">🖨️ พิมพ์ / PDF</button><button class="btn btn-ghost" onclick="tpPrint(true)">🖨️ พิมพ์ทั้ง 3 แบบ</button></div>
+          <div id="tpRep"></div>
         </div>
       </div>
 
@@ -11734,6 +11766,20 @@ html.mb .mb-shbtn.red{background:#fdf3f2;border-color:#f0c9c4;color:var(--m-red)
     <div class="modal-actions"><button class="btn btn-ghost" onclick="document.getElementById('xs-price-modal').style.display='none'">ปิด</button><button class="btn btn-gold" style="color:#fff" onclick="xsJrPriceSave()">💾 บันทึก</button></div>
   </div>
 </div>
+<div id="tp-nx-modal" class="xs-ov" style="display:none">
+  <div class="xs-box" style="width:min(480px,96vw)">
+    <div class="modal-title">🔜 ทรายของงวดถัดไป ในแถวซื้อทรายนี้</div>
+    <div id="tpNxInfo" class="xs-billinfo" style="margin-top:0"></div>
+    <div style="font-size:13px;color:var(--muted);margin:8px 0">ค่าทรายจ่ายท่าตามบิลนี้ทันที แต่เที่ยวที่หน้างานรับวันถัดไปข้ามงวด = ทรายของงวดถัดไป (กฎข้อ 3) · ยอดนี้ไปเติม "ยกไปงวดถัดไป" ของงวดใหม่ในรายงานหุ้นส่วนให้เอง — นับครั้งเดียว ไม่ซ้ำ 2 งวด</div>
+    <div class="xs-grid2">
+      <label class="xs-f">จำนวนเที่ยว<input type="number" id="tpNxT" step="1" min="0"></label>
+      <label class="xs-f">จำนวนคิว<input type="number" id="tpNxK" step="0.01" min="0"></label>
+    </div>
+    <label class="xs-f" style="margin-top:8px">หมายเหตุ<input type="text" id="tpNxNote" maxlength="200" placeholder="เช่น 70-7630 บิล 000715/000716 20.41 คิว ชั่ง 30 พ.ย. หน้างานรับ 1 ธ.ค."></label>
+    <div id="tpNxMsg" style="font-size:12px;color:var(--muted);margin-top:6px"></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="tpNxFromTrips()">🚚 ดึงจากตารางรายเที่ยว</button><button class="btn btn-ghost" onclick="tpNxClose()">ปิด</button><button class="btn btn-gold" style="color:#fff" onclick="tpNxSave()">💾 บันทึก</button></div>
+  </div>
+</div>
 <style id="xs-css">
 /* ── ทรายแหล่งอื่น (25 ก.ย. 69) — จอคอม ── */
 #tp10 .xs-pane{display:flex;flex-direction:column;gap:14px}
@@ -11889,7 +11935,7 @@ function xsSub(k){
   document.querySelectorAll('#tp10 .xs-subtab').forEach(function(b){ b.classList.toggle('active', b.dataset.xs===k); });
   document.querySelectorAll('#tp10 .xs-pane').forEach(function(p){ p.style.display = (p.id==='xs-'+k)?'':'none'; });
   if(!XS.loaded) return;
-  if(k==='sum') xsDrawSum(); if(k==='rc') xsDrawRc(); if(k==='jr'){ xsDrawJr(); var jb=document.getElementById('xsJmBody'); if(jb && !jb.children.length) xsJmAdd(); } if(k==='book') xsDrawBook(); if(k==='dep') xsDrawDep(); if(k==='pt'){ xsDrawPt(); xsPtFreshBg(); }
+  if(k==='sum') xsDrawSum(); if(k==='rc') xsDrawRc(); if(k==='jr'){ xsDrawJr(); var jb=document.getElementById('xsJmBody'); if(jb && !jb.children.length) xsJmAdd(); } if(k==='book') xsDrawBook(); if(k==='dep') xsDrawDep(); if(k==='pt'){ xsDrawPt(); xsPtFreshBg(); } if(k==='tp') tpDraw();
 }
 
 /* ══════════ สรุปรวมทุกแหล่ง ══════════ */
@@ -12546,9 +12592,9 @@ async function xsJmSave(){
 function xsDrawJr(){
   var rows=xsExt('jr').slice().sort(function(a,b){ return a.date<b.date?1:-1; });
   document.getElementById('xsJrBody').innerHTML = rows.length ? rows.map(function(x){
-    return '<tr><td>'+xsTh(x.date)+'</td><td>'+xsEsc(x.sup||'')+(x.manual?' <span class="badge-warn" title="'+xsEsc(x.note||'')+'">กรอกเอง</span>':'')+'</td><td>'+xsEsc(x.project||'')+'</td><td class="r">'+(x.trips||0)+'</td><td class="r">'+xsN(x.kiu)+'</td><td class="r">'+(x.buy?xsN(x.buy):'<span class="badge-warn">ยังไม่ใส่</span>')+'</td><td class="r">'+xsN((x.kiu||0)*(x.buy||0))+'</td><td class="r">'+xsN((x.trips||0)*(x.freight||0),0)+'</td>'
+    return '<tr><td>'+xsTh(x.date)+'</td><td>'+xsEsc(x.sup||'')+(x.manual?' <span class="badge-warn" title="'+xsEsc(x.note||'')+'">กรอกเอง</span>':'')+'</td><td>'+xsEsc(x.project||'')+'</td><td class="r">'+(x.trips||0)+'</td><td class="r">'+xsN(x.kiu)+tpNxBadge(x)+'</td><td class="r">'+(x.buy?xsN(x.buy):'<span class="badge-warn">ยังไม่ใส่</span>')+'</td><td class="r">'+xsN((x.kiu||0)*(x.buy||0))+'</td><td class="r">'+xsN((x.trips||0)*(x.freight||0),0)+'</td>'
       +'<td>'+(x.invDoc?'<span class="badge-billed">'+xsEsc(x.invDoc)+'</span>':'<span class="badge-pending">ยังไม่วางบิล</span>')+'</td>'
-      +'<td style="text-align:right;white-space:nowrap"><button class="btn-edit-cust" onclick="xsJrPriceEdit(\''+String(x.id).replace(/[^A-Za-z0-9_-]/g,'')+'\')">แก้ราคา</button> '+(x.invDoc?'':'<button class="btn-red" onclick="xsRowDel(\''+String(x.id).replace(/[^A-Za-z0-9_-]/g,'')+'\')">ลบ</button>')+'</td></tr>'; }).join('')
+      +'<td style="text-align:right;white-space:nowrap"><button class="btn-edit-cust" onclick="xsJrPriceEdit(\''+String(x.id).replace(/[^A-Za-z0-9_-]/g,'')+'\')">แก้ราคา</button> <button class="btn-edit-cust" title="ระบุว่าแถวนี้มีทรายของงวดถัดไปกี่เที่ยว/คิว" onclick="tpNxOpen(\''+String(x.id).replace(/[^A-Za-z0-9_-]/g,'')+'\')">🔜 ทรายงวดหน้า</button> '+(x.invDoc?'':'<button class="btn-red" onclick="xsRowDel(\''+String(x.id).replace(/[^A-Za-z0-9_-]/g,'')+'\')">ลบ</button>')+'</td></tr>'; }).join('')
     : '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:24px">ยังไม่มี — นำเข้าไฟล์ PDF ด้านบน</td></tr>';
 }
 
@@ -13395,6 +13441,8 @@ function xsPtRepLoad(){
     var mine=invs.filter(function(v){ return !used[v.docNo]; });
     P={id:'', no:last?(+last.no||0)+1:1, wFrom:wFrom, wTo:wTo, coK:0, coT:0, coNote:'', inv:mine.map(function(v){ return v.docNo; }),
        rFrom:mine.length?mine[0].dateFrom:wFrom, rTo:mine.length?mine[mine.length-1].dateTo:wTo, plates:[], co:{n:0,t:0,k:0}, st:'wait', note:''};
+    var nx=tpNxOf(rows.filter(function(x){ return x.date>=wFrom && x.date<=wTo; }));   /* ทรายของงวดถัดไป (หมายเหตุในแถวซื้อทราย) = ยกไปงวดถัดไป (5 ธ.ค. 69) */
+    if(nx.k>0){ P.coK=nx.k; P.coT=nx.t; P.coNote=xsCut(nx.notes.join(' · '),200); }
   }
   F.id=P.id||''; F.rv=P.id?(+P.rv||0):-1;
   var S=function(k,v){ document.getElementById(k).value=(v==null?'':v); };
@@ -13468,6 +13516,7 @@ function xsPtRepCalcShow(){
   if((+r.P.co.n>0) !== (+r.P.co.t>0) || (+r.P.co.t>0) !== (+r.P.co.k>0) || (+r.P.co.n||0)>(+r.P.co.t||0)) w.push('⚠️ ช่องรถบริษัทไม่ครบ/ไม่สอดคล้อง — ใส่ให้ครบทั้ง 3 ช่อง หรือเว้นว่างทั้งหมด');
   if(hasAtt && !A.tripOk) w.push('⚠️ เที่ยวในตารางรายทะเบียน+รถบริษัท = '+A.sT+' แต่เที่ยวของงวด = '+R.trips);
   if(hasAtt && Math.abs(A.adjK)>1) w.push('⚠️ คิวในตารางรายทะเบียนต่างจากคิวงวด '+xsN(A.adjK)+' คิว (เกิน 1 คิว) — เช็กตาราง');
+  var nxm=tpNxMismatch(F.proj, r.P); if(nxm) w.push('⚠️ '+nxm);   /* หมายเหตุทรายงวดถัดไปในแถวซื้อทราย (5 ธ.ค. 69) */
   out.innerHTML='คิวงวด <b>'+xsN(R.kiu)+'</b> (ท่าจ่าย '+xsN(R.portK)+(R.ciK?' + ยกมา '+xsN(R.ciK):'')+(R.coK?' − ยกไป '+xsN(R.coK):'')+') · '+xsN(R.trips,0)+' เที่ยว'
     +'<br>รายได้ '+xsN(R.rev)+' ('+R.invs.length+' ใบ · '+xsN(R.billK)+' คิว) − VAT '+xsN(R.vat)+' − ทราย '+xsN(R.sandAmt)+' − ขนส่ง '+xsN(R.frAmt)+' = <b>กำไรในงวดนี้ '+xsN(R.profit)+'</b>'
     +' · หายระหว่างทาง '+xsN(R.lost)+' คิว'
@@ -13595,9 +13644,11 @@ async function xsPtRepPrintGo(F, w){
   D.per.forEach(function(r){
     var sp=r.P.snap||{}, n=+r.P.no||0;
     r.warn.forEach(function(w){ prob.push(w); });
+    var nxm=tpNxMismatch(F.proj, r.P); if(nxm) prob.push(nxm);   /* ยกไปไม่ตรงหมายเหตุทรายงวดถัดไป = ออกได้แค่ฉบับร่าง (5 ธ.ค. 69) */
     if(!r.P.snap || sp.sig!==r.sig || ['rev','billK','kiu','profit'].some(function(k){ return Math.abs((+sp[k]||0)-(+r[k]||0))>0.004; }) || (+sp.trips||0)!==r.trips)
       prob.push('งวด '+n+': ข้อมูลตอนนี้ต่างจากตอนบันทึกงวด (กำไรตอนบันทึก '+xsN(sp.profit)+' → ตอนนี้ '+xsN(r.profit)+') — เปิดงวด '+n+' แล้วกด 💾 บันทึกงวด อีกครั้งเพื่อยืนยัน');
   });
+  (await tpCarryProbs(F.proj, D.per)).forEach(function(t){ prob.push(t); });   /* ยกไปไม่ตรงตารางรายเที่ยวงวดถัดไป = ฉบับร่างเท่านั้น (Codex TRIPS r2 ข้อ 3) */
   /* จ่ายกำไรต้องไม่เกินกำไรสุทธิสะสม (หักงวดขาดทุนแล้ว) ทั้งยอดรวมและรายคน · มีงวดขาดทุน = ต้องตกลงวิธีหักก่อน (Codex PTREP r3) */
   var netTot=D.per.reduce(function(a,r){ return a+r.profit; },0), paidTot=D.parts.reduce(function(a,x){ return a+x.paid; },0);
   if(paidTot>Math.max(0,netTot)+0.004) prob.push('จ่ายกำไรไปแล้ว '+xsN(paidTot)+' มากกว่ากำไรสุทธิสะสม '+xsN(netTot));
@@ -14025,6 +14076,579 @@ function xsJrPriceSave(){
     });
   }).then(function(){ document.getElementById('xs-price-modal').style.display='none'; toast(n?('✅ แก้ราคาแล้ว '+n+' วัน'):'ราคาเท่าเดิม ไม่มีอะไรเปลี่ยน'); xsDrawJr(); })
     .catch(function(e){ uiAlert('บันทึกไม่สำเร็จ: '+e.message); });
+}
+</script>
+<script id="tp-js">
+/* ══════════════════════════════════════════════════════════════════
+   ตารางรายเที่ยวโครงการ (5 ธ.ค. 69 · คุณหลิงสั่ง) — 1 เที่ยว = 1 แถว: รับหน้างาน · บรรทุก · จ่ายทราย อยู่แถวเดียวกัน
+   ที่เก็บ (ใต้ os_config เหมือนทรายแหล่งอื่น → ไม่ต้องเพิ่มกฎ Firestore) · 1 เอกสาร ต่อ โครงการ + งวด:
+     os_config/xstrip_<รหัสโครงการ>_<p1|p2|…|x> {kind:'xs_trips', project, per:'งวด 1'|'ตัดออก', rows:[…], n, k, fk, file, by, at}
+     "งวด" อยู่ในทุกแถว (per) · นำเข้าซ้ำงวดเดิม = เขียนทับเอกสารงวดนั้นทั้งก้อนใน transaction เดียว → ไม่มีแถวซ้ำซ้อน
+   กฎงวด (คุณหลิง 5 ธ.ค. 69 09:36):
+     (1) งวดยึดวันที่หน้างานรับ
+     (2) ชั่งวันนี้แต่ส่งถึงหน้างานวันถัดไปข้ามงวด → ค่าขนส่งจ่ายงวดหน้า (= งวดที่หน้างานรับ)
+     (3) ค่าทรายจ่ายท่าทันที แต่ระบุว่าเป็นทรายของงวดถัดไป · นับเป็นต้นทุนของงวดที่หน้างานรับ (ไม่ใช่งวดที่จ่ายเงิน)
+   รายงานหุ้นส่วนยังยึดบิลค่าทรายตามเดิม (ไม่เปลี่ยนสูตร) — ตารางนี้ใช้ดู/พิมพ์รายงานรายเที่ยว และเติมตารางทะเบียนให้รายงานหุ้นส่วน
+══════════════════════════════════════════════════════════════════ */
+var TP={proj:'', docs:[], seq:0, imp:null, loadErr:''};
+var TP_COLS=[['n','ลำดับ'],['per','งวด'],['wd','วันชั่ง (ท่า)'],['wt','เวลาชั่ง'],['sup','ท่าทราย'],['bill','บิลท่า'],['plate','ทะเบียน'],['vt','ประเภทรถ'],
+  ['kg','น้ำหนักสุทธิ (กก.)'],['k','คิวจ่าย'],['rd','หน้างานรับ (วันที่)'],['rs','สถานะรับ'],['sp','จ่ายค่าทรายในงวด'],['sn','หมายเหตุค่าทราย'],
+  ['fk','คิวค่าบรรทุก'],['fp','ผู้รับเงินค่าขนส่ง'],['fper','จ่ายค่าขนส่งในงวด'],['fs','สถานะจ่ายค่าขนส่ง'],['note','หมายเหตุ']];
+var TP_CUT='ตัดออก', TP_MAX_ROWS=3000, TP_MAX_BYTES=950000, TP_MAX_PER=200, TP_REV='xstrip_rev';
+var TP_GRP={sup:'ท่าทรายที่จ่าย', plate:'ทะเบียนรถ', rd:'วันที่หน้างานรับ'};
+function tpHdr(s){ return String(s==null?'':s).replace(/\s+/g,'').replace(/[()（）]/g,''); }
+/* งวด: "งวด 1" / "งวด1" → "งวด 1" · "ตัดออก" · อื่น ๆ = '' */
+function tpPerNorm(v){ var s=xsXlTxt(v); if(s===TP_CUT) return s; var m=/^งวด\s*(\d{1,3})$/.exec(s); return (m && +m[1]>=1 && +m[1]<=TP_MAX_PER) ? 'งวด '+(+m[1]) : ''; }
+function tpPerNo(p){ var m=/^งวด (\d{1,3})$/.exec(p||''); return m ? +m[1] : 0; }
+function tpPerKey(p){ return p===TP_CUT ? 'x' : (tpPerNo(p) ? 'p'+tpPerNo(p) : ''); }
+function tpPerSort(a,b){ var x=tpPerNo(a)||9999, y=tpPerNo(b)||9999; return x-y; }
+/* รหัสโครงการในชื่อเอกสาร: FNV-1a 2 ชุด (64 บิต) · ชื่อจริงเก็บในเอกสาร และตรวจตรงทุกครั้งที่อ่าน/เขียน */
+function tpProjKey(s){
+  s=String(s||''); var h1=0x811c9dc5, h2=0x01000193 ^ 0x5bd1e995;
+  for(var i=0;i<s.length;i++){ var c=s.charCodeAt(i); h1^=c; h1=Math.imul(h1,0x01000193)>>>0; h2^=(c+i); h2=Math.imul(h2,0x5bd1e995)>>>0; h2^=h2>>>13; }
+  return ('0000000'+(h1>>>0).toString(16)).slice(-8)+('0000000'+(h2>>>0).toString(16)).slice(-8);
+}
+function tpDocId(proj, per){ return 'xstrip_'+tpProjKey(proj)+'_'+tpPerKey(per); }
+function tpNum(v){
+  if(typeof v==='number') return isFinite(v) ? v : NaN;
+  var s=xsXlTxt(v); if(s==='') return null;
+  return /^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/.test(s) ? parseFloat(s.replace(/,/g,'')) : NaN;
+}
+function tpTime(v){
+  if(typeof v==='number' && isFinite(v) && v>=0){ var f=v-Math.floor(v), mi=Math.round(f*1440); if(mi>=1440) mi=0; return String(Math.floor(mi/60)).padStart(2,'0')+':'+String(mi%60).padStart(2,'0'); }
+  var s=xsXlTxt(v), m=/^(\d{1,2})[:.](\d{2})(?::\d{2})?$/.exec(s);
+  return (m && +m[1]<24 && +m[2]<60) ? String(+m[1]).padStart(2,'0')+':'+m[2] : (s ? null : '');
+}
+/* เลขบิลจริง (ตัวเลข / ขีด / ทับ / ?) = ต้องไม่ซ้ำ · บิลที่เป็นข้อความ เช่น "สมุดลำดับ 5" "ไม่มี" = ซ้ำได้ (สมุดจดรวมหลายเที่ยว) */
+function tpRealBill(b){ var t=String(b||'').replace(/\s+/g,''); return !!t && !/^(สมุด|ไม่มี$|-+$|ไม่ทราบ$)/.test(t); }   /* ทุกเลขบิลตรวจซ้ำ ยกเว้น สมุดจด… / ไม่มี / - (Codex TRIPS r4 ข้อ 3) */
+function tpBillKey(r){ return String(r.sup||'').replace(/\s+/g,'')+'|'+String(r.bill||'').replace(/\s+/g,''); }
+function tpNextSand(x){ var a=tpPerNo(x.sp), b=tpPerNo(x.per); return a>0 && b===a+1; }   /* จ่ายค่าทรายงวดก่อนหน้าติดกัน = ทรายของงวดถัดไป · ข้ามเกิน 1 งวด = บล็อกตอนนำเข้า (Codex TRIPS r1 ข้อ 3, r2 ข้อ 2) */
+function tpCo(r){ return /บริษัท|รุ่งชัย/.test(String(r.vt||'')); }
+
+/* ── อ่าน Excel (ชีต "รายเที่ยว" ตามไฟล์ต้นแบบ · หัวตารางหาเองใน 10 แถวแรก) ── */
+function tpParseAoa(aoa){
+  var out={rows:[], bad:[], hdrErr:'', hdrRow:-1};
+  var need=TP_COLS.map(function(c){ return tpHdr(c[1]); }), col=null;
+  for(var i=0;i<Math.min(aoa.length,10);i++){
+    var h=(aoa[i]||[]).map(tpHdr), idx={}, miss=[];
+    TP_COLS.forEach(function(c,j){ var p=h.indexOf(need[j]); if(p<0) miss.push(c[1]); else idx[c[0]]=p; });
+    if(!miss.length){ col=idx; out.hdrRow=i; break; }
+    if(h.indexOf(tpHdr('บิลท่า'))>=0 && h.indexOf(tpHdr('งวด'))>=0){ out.hdrErr='หัวตารางแถว '+(i+1)+' ไม่ครบ ขาดคอลัมน์: '+miss.join(', '); return out; }
+  }
+  if(!col){ out.hdrErr='ไม่พบหัวตาราง (ต้องมีคอลัมน์ '+TP_COLS.map(function(c){ return c[1]; }).join(' · ')+')'; return out; }
+  for(var r=out.hdrRow+1;r<aoa.length;r++){
+    var a=aoa[r]||[], line=r+1;
+    if(!a.some(function(v){ return xsXlTxt(v)!==''; })) continue;
+    var g=function(k){ return a[col[k]]; }, why=[];
+    var x={line:line, n:tpNum(g('n')), per:tpPerNorm(g('per')), wd:xsXlDate(g('wd')), wt:tpTime(g('wt')), sup:xsCut(xsXlTxt(g('sup')),100),
+           bill:xsCut(typeof g('bill')==='number'?xsXlBill(g('bill')):xsXlTxt(g('bill')),60), plate:xsCut(xsXlPlate(g('plate')),30), vt:xsCut(xsXlTxt(g('vt')),30),
+           kg:tpNum(g('kg')), k:tpNum(g('k')), rd:xsXlDate(g('rd')), rs:xsCut(xsXlTxt(g('rs')),40),
+           sp:tpPerNorm(g('sp'))||xsCut(xsXlTxt(g('sp')),20), sn:xsCut(xsXlTxt(g('sn')),200), fk:tpNum(g('fk')), fp:xsCut(xsXlTxt(g('fp')),100),
+           fper:tpPerNorm(g('fper'))||xsCut(xsXlTxt(g('fper')),20), fs:xsCut(xsXlTxt(g('fs')),40), note:xsCut(xsXlTxt(g('note')),300)};
+    var cut=x.per===TP_CUT;
+    if(!x.per) why.push('งวดอ่านไม่ได้ ("'+xsCut(xsXlTxt(g('per')),20)+'" ต้องเป็น งวด 1 / งวด 2 / … หรือ ตัดออก)');
+    if(x.wt===null) why.push('เวลาชั่งอ่านไม่ได้');
+    if(!cut){
+      if(!x.wd) why.push('วันชั่งอ่านไม่ได้');
+      if(!x.rd) why.push('ไม่มีวันที่หน้างานรับ');
+      if(!x.sup) why.push('ไม่มีชื่อท่าทราย');
+      if(!x.plate) why.push('ไม่มีทะเบียน');
+      if(!(typeof x.k==='number' && xsR2(x.k)>0 && xsR2(x.k)<100)) why.push('คิวจ่ายต้องเป็นตัวเลข 0–100');
+      if(!(typeof x.fk==='number' && x.fk>=0 && x.fk<100)) why.push('คิวค่าบรรทุกต้องเป็นตัวเลข 0–100');
+      if(x.kg!=null && !(typeof x.kg==='number' && x.kg>0 && x.kg<100000)) why.push('น้ำหนักสุทธิไม่ถูกต้อง');
+    } else {
+      if(x.k!=null && !(typeof x.k==='number' && x.k>=0 && x.k<100)) why.push('คิวจ่ายไม่ถูกต้อง');
+      if(x.fk!=null && !(typeof x.fk==='number' && x.fk>=0 && x.fk<100)) why.push('คิวค่าบรรทุกไม่ถูกต้อง');
+      if(x.kg!=null && !(typeof x.kg==='number' && x.kg>=0 && x.kg<100000)) why.push('น้ำหนักสุทธิไม่ถูกต้อง');
+    }
+    if(why.length){ out.bad.push('แถว '+line+': '+why.join(' · ')); continue; }
+    x.k=(typeof x.k==='number')?xsR2(x.k):0; x.fk=(typeof x.fk==='number')?xsR2(x.fk):0; if(typeof x.kg!=='number') x.kg=null;
+    if(typeof x.n!=='number' || !isFinite(x.n)) x.n=null;
+    out.rows.push(x);
+  }
+  if(out.rows.length>TP_MAX_ROWS) out.bad.push('ไฟล์มี '+out.rows.length+' แถว เกิน '+TP_MAX_ROWS+' แถวต่อครั้ง');
+  return out;
+}
+/* งวดตามวันที่หน้างานรับ จากงวดที่ตั้งไว้ใน 🤝 หุ้นส่วนโครงการ (ถ้ามี) · hard = อยู่ในช่วงงวดที่บันทึกไว้ · soft = หลังงวดสุดท้าย */
+function tpExpect(proj, rd, cfg){
+  var c=(cfg!==undefined)?cfg:xsPtCfg(proj); if(!c || !rd) return null;   /* cfg = ตั้งค่าหุ้นส่วนที่อ่านใหม่ตอนเลือกไฟล์ (Codex TRIPS r2 ข้อ 5) */
+  var list=xsPtPeriods(c).filter(function(P){ return xsPtYmdOk(P.rFrom) && xsPtYmdOk(P.rTo) && +P.no>=1; });
+  for(var i=0;i<list.length;i++){ if(rd>=list[i].rFrom && rd<=list[i].rTo) return {per:'งวด '+(+list[i].no), hard:true}; }
+  var last=list[list.length-1];
+  if(!last) return null;
+  if(rd>last.rTo) return {per:'งวด '+((+last.no||0)+1), hard:false};
+  return {per:'', hard:true, gap:true};   /* อยู่ก่อน/ระหว่างงวดที่ตั้งไว้ แต่ไม่อยู่ในช่วงงวดไหน (Codex TRIPS r1 ข้อ 4) */
+}
+/* ตรวจทั้งไฟล์ก่อนบันทึก · stored = เอกสารรายเที่ยวทั้งหมดที่บันทึกแล้ว (ทุกโครงการ) · pick = งวดที่จะบันทึก {per:1} */
+function tpCheck(proj, P, stored, pick){
+  var R={block:[], warn:[], info:[], buckets:{}};
+  if(P.hdrErr){ R.block.push(P.hdrErr); return R; }
+  P.bad.forEach(function(b){ R.block.push(b); });
+  if(!P.rows.length){ R.block.push('ไม่มีแถวรายเที่ยวในไฟล์'); return R; }
+  P.rows.forEach(function(x){ var b=R.buckets[x.per]||(R.buckets[x.per]={per:x.per, rows:[], n:0, k:0, fk:0, recv:0, cross:0, next:0, sup:Object.create(null)}); b.rows.push(x); });
+  Object.keys(R.buckets).forEach(function(p){ var b=R.buckets[p];
+    b.rows.forEach(function(x){ b.n++; b.k+=x.k; b.fk+=x.fk; if(/^รับแล้ว/.test(x.rs)) b.recv++; if(x.wd && x.rd && x.wd!==x.rd) b.cross++; if(tpNextSand(x)) b.next++;
+      var s=b.sup[x.sup]||(b.sup[x.sup]={n:0,k:0}); s.n++; s.k+=x.k; });
+    b.k=xsR2(b.k); b.fk=xsR2(b.fk); Object.keys(b.sup).forEach(function(s){ b.sup[s].k=xsR2(b.sup[s].k); }); });
+  var picked=function(per){ return !pick || !!pick[per]; };
+  /* บิลท่าซ้ำ (ท่า + เลขบิล) ในไฟล์ */
+  var seen=Object.create(null), dupF=[];   /* key จาก Excel (Codex TRIPS r3 ข้อ 8) */
+  P.rows.forEach(function(x){ if(!tpRealBill(x.bill)) return; var k=tpBillKey(x); if(seen[k]) dupF.push(x.sup+' บิล '+x.bill+' (แถว '+seen[k]+' และ '+x.line+')'); else seen[k]=x.line; });
+  dupF.slice(0,10).forEach(function(t){ R.block.push('บิลท่าซ้ำในไฟล์: '+t); }); if(dupF.length>10) R.block.push('…บิลซ้ำอีก '+(dupF.length-10)+' รายการ');
+  /* บิลท่าซ้ำกับที่บันทึกไว้แล้ว (ทุกโครงการ) — ยกเว้นงวดที่กำลังจะแทนที่ */
+  var dupS=[];
+  (stored||[]).forEach(function(d){
+    if(d.project===proj && R.buckets[d.per] && picked(d.per)) return;   /* งวดนี้จะถูกแทนที่ */
+    (d.rows||[]).forEach(function(y){ if(!tpRealBill(y.bill)) return; var k=tpBillKey(y);
+      if(seen[k]){ var x=P.rows.filter(function(z){ return tpRealBill(z.bill) && tpBillKey(z)===k; })[0]; if(x && picked(x.per)) dupS.push(y.sup+' บิล '+y.bill+' (แถว '+x.line+') มีอยู่แล้วใน '+(d.project===proj?'':('โครงการ '+d.project+' '))+d.per); } }); });
+  dupS.slice(0,10).forEach(function(t){ R.block.push('บิลท่าซ้ำกับที่บันทึกแล้ว: '+t); }); if(dupS.length>10) R.block.push('…ซ้ำอีก '+(dupS.length-10)+' รายการ');
+  P.rows.forEach(function(x){ if(x.per!==TP_CUT && picked(x.per) && /\?/.test(String(x.bill||''))) R.warn.push('แถว '+x.line+' ('+x.plate+'): เลขบิล "'+x.bill+'" มี ? (ไม่แน่นอน) — ตรวจซ้ำได้เฉพาะเลขที่ตรงทุกตัว เช็กบิลจริง'); });
+  var nb=P.rows.filter(function(x){ return !tpRealBill(x.bill); }).length;
+  if(nb) R.info.push('บิลที่ไม่ใช่เลขบิล (เช่น สมุดจด / ไม่มี) '+nb+' เที่ยว — ไม่ตรวจซ้ำ');
+  /* กฎ 1: งวดยึดวันที่หน้างานรับ — ช่วงวันรับของแต่ละงวดต้องไม่ทับกัน (รวมงวดที่บันทึกแล้วของโครงการนี้) และตรงงวดที่ตั้งไว้ในหุ้นส่วน */
+  var rng={};
+  var addR=function(per, rd, src){ if(!rd || !tpPerNo(per)) return; var g=rng[per]||(rng[per]={a:rd, b:rd, src:src}); if(rd<g.a) g.a=rd; if(rd>g.b) g.b=rd; };
+  P.rows.forEach(function(x){ if(picked(x.per)) addR(x.per, x.rd, 'file'); });
+  (stored||[]).forEach(function(d){ if(d.project!==proj || (R.buckets[d.per] && picked(d.per))) return; (d.rows||[]).forEach(function(y){ addR(d.per, y.rd, 'db'); }); });
+  var ps=Object.keys(rng).sort(tpPerSort);
+  for(var i=0;i<ps.length;i++) for(var j=i+1;j<ps.length;j++){ var A=rng[ps[i]], B=rng[ps[j]];
+    if(!(A.b<B.a)) R.block.push('กฎข้อ 1: วันหน้างานรับของ '+ps[i]+' ('+xsTh(A.a)+'–'+xsTh(A.b)+') ทับหรือเลย '+ps[j]+' ('+xsTh(B.a)+'–'+xsTh(B.b)+')'+(B.src==='db'||A.src==='db'?' ที่บันทึกแล้ว':'')+' — งวดต้องเรียงตามวันที่หน้างานรับ'); }
+  var mis=[], soft=[];
+  P.rows.forEach(function(x){ if(x.per===TP_CUT || !picked(x.per)) return; var e=tpExpect(proj, x.rd, P.ptCfg); if(!e || e.per===x.per) return;
+    if(e.gap){ mis.push('แถว '+x.line+' ('+x.plate+' รับ '+xsTh(x.rd)+') วันรับไม่อยู่ในช่วงหน้างานรับของงวดใดที่ตั้งไว้'); return; }
+    (e.hard?mis:soft).push('แถว '+x.line+' ('+x.plate+' รับ '+xsTh(x.rd)+') ใส่ '+x.per+' แต่วันรับอยู่ใน'+(e.hard?'':'หลัง')+' '+(e.hard?e.per:'งวดสุดท้ายที่ตั้งไว้ (ควรเป็น '+e.per+')')); });
+  /* ไม่ตรงช่วงงวดที่ตั้งไว้ใน 🤝 หุ้นส่วนโครงการ = บล็อก (Codex TRIPS r1 ข้อ 4) · ถ้าช่วงในหุ้นส่วนผิด ให้แก้งวดในหุ้นส่วนก่อน · หลังงวดสุดท้าย = เตือน */
+  mis.slice(0,10).forEach(function(t){ R.block.push('กฎข้อ 1 (ตามช่วงหน้างานรับของงวดใน 🤝 หุ้นส่วนโครงการ): '+t); }); if(mis.length>10) R.block.push('…อีก '+(mis.length-10)+' แถว');
+  soft.slice(0,5).forEach(function(t){ R.warn.push('กฎข้อ 1: '+t); }); if(soft.length>5) R.warn.push('…อีก '+(soft.length-5)+' แถว');
+  /* กฎ 2: ค่าขนส่งจ่ายในงวดที่หน้างานรับ */
+  var r2=P.rows.filter(function(x){ return x.per!==TP_CUT && picked(x.per) && x.fper!==x.per; });
+  r2.slice(0,10).forEach(function(x){ R.block.push('กฎข้อ 2: แถว '+x.line+' ('+x.plate+' รับ '+xsTh(x.rd)+') เป็น '+x.per+' แต่ "จ่ายค่าขนส่งในงวด" = '+(x.fper||'(ว่าง)')+' — ค่าขนส่งต้องจ่ายในงวดที่หน้างานรับ'); });
+  if(r2.length>10) R.block.push('…อีก '+(r2.length-10)+' แถว');
+  /* กฎ 3: ค่าทรายจ่ายทันที — ถ้าจ่ายในงวดก่อน = ทรายของงวดถัดไป (แสดงในรายงาน) · จ่ายทีหลังงวดรับ = เตือน */
+  P.rows.forEach(function(x){ if(x.per===TP_CUT || !picked(x.per)) return; var a=tpPerNo(x.sp), b=tpPerNo(x.per);
+    if(!a) R.block.push('กฎข้อ 3: แถว '+x.line+' ('+x.plate+'): "จ่ายค่าทรายในงวด" = '+(x.sp||'(ว่าง)')+' — ต้องเป็น งวด 1 / งวด 2 / … (ใช้ตรวจทรายของงวดถัดไป) (Codex TRIPS r3 ข้อ 6)');
+    else if(a<b-1) R.block.push('กฎข้อ 3: แถว '+x.line+' ('+x.plate+'): จ่ายค่าทราย '+x.sp+' แต่หน้างานรับ '+x.per+' (ข้ามเกิน 1 งวด) — ยกยอดข้ามหลายงวดไม่ได้ เช็กงวดในไฟล์');
+    else if(a>b) R.warn.push('แถว '+x.line+' ('+x.plate+'): จ่ายค่าทราย '+x.sp+' หลังงวดที่หน้างานรับ ('+x.per+') — ปกติจ่ายทันที'); });
+  var wpl=(P.ptCfg?xsPtPeriods(P.ptCfg):[]).filter(function(Q){ return xsPtYmdOk(Q.wFrom) && xsPtYmdOk(Q.wTo); }), wbad=[];
+  P.rows.forEach(function(x){ if(x.per===TP_CUT || !picked(x.per) || !x.wd || !tpPerNo(x.sp)) return;
+    var q=wpl.filter(function(Q){ return (+Q.no||0)===tpPerNo(x.sp); });
+    if(q.length>1){ wbad.push('แถว '+x.line+' ('+x.plate+'): '+x.sp+' ตั้งไว้ใน 🤝 หลายครั้ง'); return; }
+    if(q.length===1 && !(x.wd>=q[0].wFrom && x.wd<=q[0].wTo)) wbad.push('แถว '+x.line+' ('+x.plate+' ชั่ง '+xsTh(x.wd)+'): จ่ายค่าทราย '+x.sp+' แต่วันชั่งไม่อยู่ในช่วงวันชั่งของ '+x.sp+' ('+xsTh(q[0].wFrom)+'–'+xsTh(q[0].wTo)+')'); });
+  var wTop=[]; wbad.slice(0,10).forEach(function(t){ wTop.push('กฎข้อ 3 (ช่วงวันชั่งใน 🤝 หุ้นส่วนโครงการ): '+t+' — แก้ช่วงวันชั่งของงวดใน 🤝 หรือแก้งวดจ่ายในไฟล์ (รายงานหุ้นส่วนคิดทรายตามช่วงวันชั่ง)'); }); if(wbad.length>10) wTop.push('…อีก '+(wbad.length-10)+' แถว');   /* Codex TRIPS r4 ข้อ 4 */
+  P.rows.forEach(function(x){ if(x.per!==TP_CUT && picked(x.per) && x.k!==x.fk) R.info.push('แถว '+x.line+' ('+x.plate+'): คิวจ่าย '+xsN(x.k)+' ≠ คิวค่าบรรทุก '+xsN(x.fk)); });
+  P.rows.forEach(function(x){ if(x.per!==TP_CUT && picked(x.per) && x.wd && x.rd && x.rd<x.wd) R.warn.push('แถว '+x.line+' ('+x.plate+'): หน้างานรับ '+xsTh(x.rd)+' ก่อนวันชั่ง '+xsTh(x.wd)+(x.note?' — '+x.note:'')); });
+  P.rows.forEach(function(x){ if(x.per!==TP_CUT && picked(x.per) && !/^รับแล้ว/.test(x.rs)) R.warn.push('แถว '+x.line+' ('+x.plate+'): สถานะรับ = '+(x.rs||'(ว่าง)')); });
+  if(R.warn.length>30){ var m=R.warn.length-30; R.warn=R.warn.slice(0,30).concat(['…อีก '+m+' ข้อ']); }
+  R.warn=wTop.concat(R.warn);   /* คำเตือนช่วงวันชั่งขึ้นก่อนเสมอ ไม่ถูกตัด (Codex TRIPS r5 ข้อ 3) */
+  if(R.info.length>30){ var m2=R.info.length-30; R.info=R.info.slice(0,30).concat(['…อีก '+m2+' ข้อ']); }
+  /* ขนาดเอกสาร (Firestore ไม่เกิน 1 MiB ต่อเอกสาร) */
+  Object.keys(R.buckets).forEach(function(p){ if(!picked(p)) return; var b0=tpDocBody(proj, R.buckets[p].rows, new Array(301).join('ก'), '2026-12-05T00:00:00.000Z'); b0.tok=new Array(65).join('x'); b0.nx={k:0,t:0,full:false}; var by=tpFsBytes(b0)+2048; R.buckets[p].bytes=by;   /* ขนาดตามสูตร Firestore (สตริง UTF-8+1 · ตัวเลข 8 · ชื่อช่อง UTF-8+1 · เอกสาร +32) + ชื่อเอกสาร/เผื่อ 2 KB (Codex TRIPS r2 ข้อ 9) */
+    if(by>TP_MAX_BYTES) R.block.push(p+': ข้อมูลงวดนี้ใหญ่เกินเก็บใน 1 เอกสาร (ประมาณ '+Math.round(by/1024)+' KB) — แจ้งห้อง Code ให้ขยายที่เก็บ (แบ่งไฟล์ไม่ได้ เพราะนำเข้าซ้ำจะแทนที่ทั้งงวด)'); });
+  return R;
+}
+/* เที่ยวในไฟล์ที่จ่ายค่าทรายงวดนี้ แต่หน้างานรับงวดถัดไป = ยกไปงวดถัดไป (เก็บไว้ในเอกสารงวดนี้ ใช้ตรวจตอนยังไม่มี/ลบตารางงวดถัดไป) (Codex TRIPS r3 ข้อ 1) */
+function tpNxIn(rows, per){ var n=tpPerNo(per), k=0, t=0, full=false; if(n) rows.forEach(function(y){ if(y.per==='งวด '+(n+1)) full=true; if(y.sp===per && tpNextSand(y)){ k+=(+y.k||0); t++; } }); return {k:xsR2(k), t:t, full:full}; }
+function tpNxValid(nx){ return !!nx && typeof nx==='object' && typeof nx.k==='number' && isFinite(nx.k) && nx.k>=0 && typeof nx.t==='number' && nx.t>=0 && nx.t%1===0 && (nx.t>0)===(nx.k>0) && typeof nx.full==='boolean'; }
+function tpPtSig(c){ return JSON.stringify(c ? xsPtPeriods(c).map(function(P){ return [+P.no||0, P.rFrom||'', P.rTo||'', P.wFrom||'', P.wTo||'']; }) : null); }
+function tpFsBytes(v){   /* ขนาดเก็บของ Firestore: https://firebase.google.com/docs/firestore/storage-size */
+  function u8(t){ t=String(t); return (typeof TextEncoder!=='undefined') ? new TextEncoder().encode(t).length : t.length*3; }
+  function sz(x){
+    if(x===null || x===undefined) return 1;
+    if(typeof x==='boolean') return 1;
+    if(typeof x==='number') return 8;
+    if(typeof x==='string') return u8(x)+1;
+    if(Array.isArray(x)) return x.reduce(function(a,y){ return a+sz(y); },0);
+    return Object.keys(x).reduce(function(a,k){ return a+u8(k)+1+sz(x[k]); },0);
+  }
+  return sz(v)+32;
+}
+function tpRowStore(x){ var o={}; TP_COLS.forEach(function(c){ var v=x[c[0]]; if(v!==null && v!==undefined && v!=='') o[c[0]]=v; }); return o; }
+function tpDocBody(proj, rows, file, at){
+  var k=0, fk=0; rows.forEach(function(x){ k+=x.k||0; fk+=x.fk||0; });
+  return {kind:'xs_trips', project:proj, per:rows.length?rows[0].per:'', rows:rows.map(tpRowStore), n:rows.length, k:xsR2(k), fk:xsR2(fk), file:xsCut(file||'',300), by:xsWho(), at:at};
+}
+
+/* ── โหลดที่บันทึกแล้ว ── */
+function tpRevRef(){ return db.collection('os_config').doc(TP_REV); }
+function tpRevOf(s){ var v=s&&s.exists?s.data():null; return (v && typeof v.rev==='number' && isFinite(v.rev)) ? v.rev : 0; }
+function tpQueryAll(){ return db.collection('os_config').where('kind','==','xs_trips').get().then(function(q){ var a=[]; q.forEach(function(d){ var v=d.data(); v._id=d.id; a.push(v); }); return a; }); }
+function tpLoadProj(proj){
+  var seq=++TP.seq;
+  return db.collection('os_config').where('kind','==','xs_trips').where('project','==',proj).get().then(function(q){
+    var a=[]; q.forEach(function(d){ var v=d.data(); v._id=d.id; if(v.project===proj && d.id===tpDocId(proj, v.per)) a.push(v); });
+    a.sort(function(x,y){ return tpPerSort(x.per,y.per); });
+    if(seq===TP.seq){ TP.docs=a; TP.proj=proj; TP.loadErr=''; }
+    return a;
+  }).catch(function(e){ if(seq===TP.seq){ TP.docs=[]; TP.loadErr=(e&&e.message)||String(e); } throw e; });
+}
+
+/* ── หน้าจอ ── */
+function tpProjList(){
+  var have={}, out=[];
+  xsProjects({noStock:true}).forEach(function(p){ if(!have[p.name]){ have[p.name]=1; out.push(p.name); } });
+  Object.keys(XS.pt||{}).forEach(function(p){ if(!have[p]){ have[p]=1; out.push(p); } });
+  return out;
+}
+function tpDraw(){
+  var sel=document.getElementById('tpProj'); if(!sel) return;
+  var ps=tpProjList(), cur=TP.proj || (xsPtDefaultProj&&xsPtDefaultProj()) || xsDefaultProj();
+  sel.innerHTML=ps.map(function(p){ return '<option value="'+xsEsc(p)+'">'+xsEsc(p)+'</option>'; }).join('');
+  if(cur && ps.indexOf(cur)>=0) sel.value=cur;
+  tpProjChanged();
+}
+function tpProjChanged(){
+  var proj=document.getElementById('tpProj').value||'';
+  TP.proj=proj; TP.docs=[]; TP.imp=null;
+  document.getElementById('tpPreview').innerHTML=''; var fi=document.getElementById('tpFile'); if(fi) fi.value='';
+  var c=xsPtCfg(proj); document.getElementById('tpRate').value=(c && +c.freight>0) ? (+c.freight) : '';
+  document.getElementById('tpStored').innerHTML='<span style="color:var(--muted)">กำลังโหลด…</span>';
+  if(!proj){ tpDrawStored(); return; }
+  tpLoadProj(proj).then(function(){ if(TP.proj===proj){ tpDrawStored(); tpDrawRep(); } })
+    .catch(function(e){ if(TP.proj===proj){ document.getElementById('tpStored').innerHTML='<div class="smsg err" style="display:block">❌ โหลดตารางรายเที่ยวไม่ได้: '+xsEsc(e.message||e)+'</div>'; tpDrawRep(); } });
+}
+function tpDrawStored(){
+  var el=document.getElementById('tpStored'), D=TP.docs;
+  if(!D.length){ el.innerHTML='<span style="color:var(--muted)">ยังไม่มีตารางรายเที่ยวของโครงการนี้ — นำเข้า Excel ด้านล่าง</span>'; tpPerOpts(); return; }
+  el.innerHTML='<div class="table-wrap"><table><thead><tr><th>งวด</th><th class="r">เที่ยว</th><th class="r">คิวจ่าย</th><th class="r">คิวค่าบรรทุก</th><th>ไฟล์</th><th>นำเข้า</th><th></th></tr></thead><tbody>'
+    +D.map(function(d){ return '<tr><td><b>'+xsEsc(d.per)+'</b></td><td class="r">'+xsN(d.n,0)+'</td><td class="r">'+xsN(d.k)+'</td><td class="r">'+xsN(d.fk)+'</td><td style="font-size:12px">'+xsEsc(d.file||'')+'</td><td style="font-size:12px">'+xsEsc(xsTh(String(d.at||'').slice(0,10)))+' · '+xsEsc(d.by||'')+'</td>'
+      +'<td style="text-align:right"><button class="btn-red" onclick="tpDelPer(\''+tpPerKey(d.per)+'\')">ลบงวดนี้</button></td></tr>'; }).join('')+'</tbody></table></div>';
+  tpPerOpts();
+}
+function tpPerOpts(){
+  var s=document.getElementById('tpPer'), cur=s.value;
+  var o=TP.docs.map(function(d){ return d.per; });
+  s.innerHTML=o.map(function(p){ return '<option value="'+xsEsc(p)+'">'+xsEsc(p)+(p===TP_CUT?' (รายการที่ตัดออก)':'')+'</option>'; }).join('')+(o.length?'<option value="*">ทั้งหมด (ไม่รวมที่ตัดออก)</option>':'');
+  if(cur && (cur==='*' || o.indexOf(cur)>=0)) s.value=cur;
+}
+async function tpDelPer(key){
+  var proj=TP.proj, d=TP.docs.filter(function(x){ return tpPerKey(x.per)===key; })[0]; if(!d) return;
+  if(!(await uiConfirm('ลบตารางรายเที่ยว '+d.per+' ของโครงการ '+proj+' ('+d.n+' เที่ยว)?\nลบเฉพาะตารางนี้ — ไม่แตะบิลค่าทราย / ใบแจ้งหนี้ / รายงานหุ้นส่วน'))) return;
+  if(TP.proj!==proj) return;
+  var ref=db.collection('os_config').doc(tpDocId(proj, d.per)), rr=tpRevRef();
+  db.runTransaction(function(tx){ return tx.get(rr).then(function(rs){ return tx.get(ref).then(function(s){
+    if(!s.exists) return;
+    var v=s.data(); if(v.kind!=='xs_trips' || v.project!==proj || v.per!==d.per || v.at!==d.at || (v.tok||'')!==(d.tok||'')) throw new Error('งวดนี้ถูกนำเข้าใหม่จากเครื่องอื่นแล้ว — โหลดหน้านี้ใหม่ก่อน');
+    var at=new Date().toISOString();
+    tx.delete(ref); tx.set(rr, {rev:tpRevOf(rs)+1, at:at, by:xsWho(), what:xsCut('ลบ '+proj+' '+d.per,300)}); }); }); })
+    .then(function(){ toast('🗑️ ลบตารางรายเที่ยว '+d.per+' แล้ว'); if(TP.proj===proj) tpProjChanged(); })
+    .catch(function(e){ uiAlert('ลบไม่สำเร็จ: '+(e.message||e)); });
+}
+
+/* ── นำเข้า ── */
+var TP_FILE_SEQ=0;
+function tpFile(ev){
+  var f=ev.target.files&&ev.target.files[0]; if(!f) return;
+  var proj=TP.proj, seq=++TP_FILE_SEQ, pv=document.getElementById('tpPreview');
+  TP.imp=null; pv.innerHTML='<span style="color:var(--muted)">กำลังอ่านไฟล์…</span>';
+  if(!proj){ pv.innerHTML='<div class="smsg err" style="display:block">เลือกโครงการก่อน</div>'; return; }
+  var fr=new FileReader();
+  fr.onload=function(e){
+    if(seq!==TP_FILE_SEQ) return;
+    try{ tpLoadBuf(new Uint8Array(e.target.result), f.name, proj, seq); }
+    catch(err){ pv.innerHTML='<div class="smsg err" style="display:block">❌ อ่านไฟล์ไม่ได้: '+xsEsc(err.message||err)+'</div>'; }
+  };
+  fr.onerror=function(){ if(seq===TP_FILE_SEQ) pv.innerHTML='<div class="smsg err" style="display:block">❌ อ่านไฟล์ไม่ได้</div>'; };
+  fr.readAsArrayBuffer(f);
+}
+function tpLoadBuf(u8, fname, proj, seq){
+  var wb=XLSX.read(u8,{type:'array'});
+  var name=wb.SheetNames.indexOf('รายเที่ยว')>=0 ? 'รายเที่ยว' : wb.SheetNames[0];
+  var aoa=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:'',raw:true});
+  var P=tpParseAoa(aoa), pv=document.getElementById('tpPreview');
+  pv.innerHTML='<span style="color:var(--muted)">กำลังตรวจกับข้อมูลที่บันทึกแล้ว…</span>';
+  var rev0=0;   /* อ่านเลขรุ่นก่อน แล้วค่อยอ่านข้อมูล → ถ้ามีเครื่องอื่นเขียนระหว่างนี้ เลขรุ่นจะไม่ตรงตอนบันทึก */
+  return tpRevRef().get().then(function(s){ rev0=tpRevOf(s); return xsRef('ext_partner').get(); }).then(function(d){
+    var m=(d.exists && d.data().map && typeof d.data().map==='object') ? d.data().map : {};
+    P.ptCfg=(!xsPtBadName(proj) && Object.prototype.hasOwnProperty.call(m,proj)) ? m[proj] : null; P.ptSig=tpPtSig(P.ptCfg);
+    return tpQueryAll(); }).then(function(all){
+    if(seq!==TP_FILE_SEQ || TP.proj!==proj) return;
+    TP.imp={proj:proj, file:fname, sheet:name, P:P, all:all, pick:null, rev:rev0};
+    var ck=tpCheck(proj, P, all, null); TP.imp.pick={}; Object.keys(ck.buckets).forEach(function(p){ TP.imp.pick[p]=1; });
+    tpPreview();
+  }).catch(function(e){ if(seq===TP_FILE_SEQ) pv.innerHTML='<div class="smsg err" style="display:block">❌ โหลดข้อมูลที่บันทึกแล้วไม่ได้: '+xsEsc(e.message||e)+'</div>'; });
+}
+function tpPick(per, on){ if(!TP.imp || TP.imp.busy){ tpPreview(); return; } if(on) TP.imp.pick[per]=1; else delete TP.imp.pick[per]; tpPreview(); }
+function tpPreview(){
+  var I=TP.imp, pv=document.getElementById('tpPreview'); if(!I){ pv.innerHTML=''; return; }
+  var ck=tpCheck(I.proj, I.P, I.all, I.pick); I.ck=ck;
+  var mine={}; I.all.forEach(function(d){ if(d.project===I.proj && d._id===tpDocId(I.proj,d.per)) mine[d.per]=d; });
+  var bs=Object.keys(ck.buckets).sort(tpPerSort), nPick=bs.filter(function(p){ return I.pick[p]; }).length;
+  var h='<div style="font-size:13px;margin-bottom:6px">ไฟล์ <b>'+xsEsc(I.file)+'</b> · ชีต "'+xsEsc(I.sheet)+'" · โครงการ <b>'+xsEsc(I.proj)+'</b> · '+I.P.rows.length+' แถว</div>';
+  if(bs.length){
+    h+='<div class="table-wrap"><table><thead><tr><th>บันทึก</th><th>งวด</th><th class="r">เที่ยว</th><th class="r">คิวจ่าย</th><th class="r">คิวค่าบรรทุก</th><th>แยกท่า</th><th>ข้ามวัน / ทรายงวดถัดไป</th><th>ในระบบตอนนี้</th></tr></thead><tbody>'
+      +bs.map(function(p){ var b=ck.buckets[p], old=mine[p];
+        return '<tr><td><input type="checkbox"'+(I.pick[p]?' checked':'')+' onchange="tpPick(\''+xsEsc(p)+'\',this.checked)"></td><td><b>'+xsEsc(p)+'</b></td><td class="r">'+xsN(b.n,0)+'</td><td class="r">'+xsN(b.k)+'</td><td class="r">'+xsN(b.fk)+'</td>'
+          +'<td style="font-size:12px">'+Object.keys(b.sup).map(function(s){ return xsEsc(s)+' '+b.sup[s].n+' เที่ยว '+xsN(b.sup[s].k); }).join('<br>')+'</td>'
+          +'<td style="font-size:12px">'+(b.cross?b.cross+' เที่ยววันรับไม่ตรงวันชั่ง':'')+(b.next?(b.cross?' · ':'')+b.next+' เที่ยวจ่ายค่าทรายงวดก่อน':'')+'</td>'
+          +'<td style="font-size:12px">'+(old?'<span class="badge-warn">มีแล้ว '+xsN(+old.n||0,0)+' เที่ยว → แทนที่ทั้งงวด</span>':'ใหม่')+'</td></tr>'; }).join('')+'</tbody></table></div>';
+  }
+  if(ck.block.length) h+='<div class="smsg err" style="display:block;margin-top:8px">🚨 บันทึกไม่ได้ — แก้ในไฟล์แล้วเลือกไฟล์ใหม่:<br>'+ck.block.map(xsEsc).join('<br>')+'</div>';
+  if(ck.warn.length) h+='<div class="smsg warn" style="display:block;margin-top:8px">⚠️ '+ck.warn.map(xsEsc).join('<br>⚠️ ')+'</div>';
+  if(ck.info.length) h+='<details style="margin-top:6px;font-size:12px;color:var(--muted)"><summary>ข้อสังเกต '+ck.info.length+' ข้อ</summary>'+ck.info.map(xsEsc).join('<br>')+'</details>';
+  h+='<div class="brow" style="margin-top:10px"><button class="btn btn-green" id="tpGo" onclick="tpCommit()"'+((ck.block.length||!nPick)?' disabled':'')+'>💾 บันทึก '+nPick+' งวด (แทนที่งวดเดิมทั้งงวด)</button></div>';
+  pv.innerHTML=h;
+}
+async function tpCommit(){
+  var I=TP.imp; if(!I || !I.ck || I.ck.block.length) return;
+  if(I.busy) return;
+  var pick0=JSON.stringify(I.pick), pick=JSON.parse(pick0);   /* ตรึงงวดที่เลือก — ตรวจและเขียนชุดเดียวกัน (Codex TRIPS r2 ข้อ 1) */
+  var proj=I.proj, seq=TP_FILE_SEQ, btn=document.getElementById('tpGo'), bs=Object.keys(I.ck.buckets).filter(function(p){ return pick[p]; }).sort(tpPerSort);
+  if(!bs.length) return;
+  I.busy=true;
+  var rep=bs.filter(function(p){ return I.all.some(function(d){ return d.project===proj && d.per===p; }); });
+  if(rep.length && !(await uiConfirm('แทนที่ตารางรายเที่ยวที่มีอยู่: '+rep.join(', ')+' ของโครงการ '+proj+'\nด้วยข้อมูลจากไฟล์นี้ทั้งงวด?'))){ I.busy=false; return; }
+  if(TP.imp!==I || seq!==TP_FILE_SEQ){ I.busy=false; return; }
+  if(JSON.stringify(I.pick)!==pick0){ I.busy=false; tpPreview(); uiAlert('งวดที่เลือกเปลี่ยนระหว่างยืนยัน — ตรวจแล้วกดบันทึกอีกครั้ง'); return; }
+  if(btn){ btn.disabled=true; btn.textContent='กำลังบันทึก…'; }
+  /* ตรวจซ้ำกับชุดที่เห็นตอนแสดงตัวอย่าง แล้วเขียนใน transaction ที่เช็กเลขรุ่นกลาง:
+     ทุกการนำเข้า/ลบเพิ่มเลขรุ่นใน transaction เดียวกัน → ถ้ามีเครื่องอื่นเขียนหลังเปิดตัวอย่าง = ไม่บันทึก ให้เลือกไฟล์ใหม่ (Codex TRIPS r1 ข้อ 2, 5) */
+  var ck=tpCheck(proj, I.P, I.all, pick), at=new Date().toISOString(), tok=xsNewId('t');
+  Promise.resolve().then(function(){
+    if(TP.imp!==I) throw new Error('ยกเลิก');
+    if(ck.block.length){ tpPreview(); throw new Error('ตรวจแล้วบันทึกไม่ได้ (ดูข้อความสีแดง)'); }
+    return db.runTransaction(function(tx){
+      var rr=tpRevRef(), refs=bs.map(function(p){ return db.collection('os_config').doc(tpDocId(proj,p)); });
+      return tx.get(rr).then(function(rs){
+        var rev=tpRevOf(rs);
+        if(rev!==I.rev) throw new Error('มีการนำเข้า/ลบตารางรายเที่ยวจากเครื่องอื่นหลังเปิดตัวอย่าง — เลือกไฟล์ใหม่อีกครั้งเพื่อตรวจกับข้อมูลล่าสุด');
+        return tx.get(xsRef('ext_partner')); }).then(function(pd){   /* ช่วงงวดใน 🤝 ต้องเหมือนตอนตรวจ (Codex TRIPS r3 ข้อ 5) */
+        var m=(pd.exists && pd.data().map && typeof pd.data().map==='object') ? pd.data().map : {};
+        var c=(!xsPtBadName(proj) && Object.prototype.hasOwnProperty.call(m,proj)) ? m[proj] : null;
+        if(tpPtSig(c)!==I.P.ptSig) throw new Error('งวดใน 🤝 หุ้นส่วนโครงการถูกแก้จากเครื่องอื่นหลังเปิดตัวอย่าง — เลือกไฟล์ใหม่อีกครั้งเพื่อตรวจกับข้อมูลล่าสุด');
+        return Promise.all(refs.map(function(r){ return tx.get(r); })).then(function(ss){
+          ss.forEach(function(s,i){ var v=s.exists?s.data():null;
+            if(v && (v.kind!=='xs_trips' || v.project!==proj || v.per!==bs[i])) throw new Error('รหัสเอกสาร '+refs[i].id+' ชนกับข้อมูลอื่น — ไม่บันทึก'); });
+          refs.forEach(function(r,i){ var b=tpDocBody(proj, ck.buckets[bs[i]].rows, I.file, at); b.tok=tok; b.nx=tpNxIn(I.P.rows, bs[i]); tx.set(r, b); });
+          tx.set(rr, {rev:I.rev+1, at:at, by:xsWho(), what:xsCut('นำเข้า '+proj+' '+bs.join(','),300)});
+        });
+      });
+    });
+  }).then(function(){
+    toast('✅ บันทึกตารางรายเที่ยว '+bs.join(', ')+' แล้ว');
+    if(TP.imp===I){ TP.imp=null; document.getElementById('tpPreview').innerHTML='<div class="smsg ok" style="display:block">✅ บันทึก '+xsEsc(bs.join(', '))+' แล้ว</div>'; var fi=document.getElementById('tpFile'); if(fi) fi.value=''; }
+    if(TP.proj===proj) tpLoadProj(proj).then(function(){ if(TP.proj===proj){ tpDrawStored(); tpDrawRep(); } });
+  }).catch(function(e){
+    I.busy=false; if(TP.imp===I) tpPreview();   /* วาดใหม่ = ปุ่มตามผลตรวจ (บล็อก = ปิดปุ่ม) */
+    btn=document.getElementById('tpGo');
+    if(btn && TP.imp===I && /เครื่องอื่น/.test(String(e&&e.message))) btn.disabled=true;
+    if((e&&e.message)!=='ยกเลิก') uiAlert('บันทึกไม่สำเร็จ: '+(e&&e.message||e));
+  });
+}
+
+/* ── รายงาน: เลือกงวด + แยกตาม ท่าทราย / ทะเบียน / วันที่หน้างานรับ ── */
+function tpRows(docs, per){ var a=[]; docs.forEach(function(d){ if(per==='*' ? d.per===TP_CUT : d.per!==per) return; (d.rows||[]).forEach(function(x){ a.push(x); }); }); return a; }
+function tpReport(docs, per, grp, rate){
+  var rows=tpRows(docs, per), by=Object.create(null), T={t:0,k:0,fk:0};
+  rows.forEach(function(x){ var key=grp==='sup'?(x.sup||'(ไม่ระบุท่า)'):grp==='plate'?(x.plate||'(ไม่มีทะเบียน)'):(x.rd||'');
+    var g=by[key]||(by[key]={key:key,t:0,k:0,fk:0}); g.t++; g.k+=(+x.k||0); g.fk+=(+x.fk||0); T.t++; T.k+=(+x.k||0); T.fk+=(+x.fk||0); });
+  var keys=Object.keys(by).sort(function(a,b){ if(grp==='rd') return a<b?-1:a>b?1:0; return a.localeCompare(b,'th'); });
+  var R={per:per, grp:grp, rate:rate, rows:keys.map(function(k){ var g=by[k]; g.k=xsR2(g.k); g.fk=xsR2(g.fk); g.amt=rate>0?xsR2(g.fk*rate):null; return g; })};
+  T.k=xsR2(T.k); T.fk=xsR2(T.fk); T.amt=rate>0?xsR2(T.fk*rate):null; R.tot=T;
+  /* กฎ 3: ค่าทรายจ่ายงวดหนึ่ง แต่เป็นทรายของงวดถัดไป */
+  var all=[]; docs.forEach(function(d){ if(d.per!==TP_CUT) (d.rows||[]).forEach(function(x){ if(tpNextSand(x)) all.push(x); }); });
+  R.paidHere=per==='*'?all:all.filter(function(x){ return x.sp===per; });          /* จ่ายค่าทรายในงวดนี้ แต่เป็นทรายของงวดอื่น */
+  R.fromPrev=per==='*'?[]:all.filter(function(x){ return x.per===per; });            /* ทรายของงวดนี้ ที่จ่ายค่าทรายไปในงวดก่อน */
+  return R;
+}
+function tpTripLine(x){ return xsEsc(x.plate||'')+' · '+xsEsc(x.sup||'')+' บิล '+xsEsc(x.bill||'-')+' · '+xsN(x.k)+' คิว · ชั่ง '+xsEsc(xsTh(x.wd))+(x.wt?' '+xsEsc(x.wt):'')+' · หน้างานรับ '+xsEsc(xsTh(x.rd))+' → จ่ายค่าทราย'+xsEsc(x.sp)+' · เป็นทราย'+xsEsc(x.per)+(x.sn?' ('+xsEsc(x.sn)+')':''); }
+function tpRepTable(R){
+  var lab=R.grp==='rd'?'วันที่หน้างานรับ':R.grp==='plate'?'ทะเบียน':'ท่าทราย', amtH='ค่าขนส่ง'+(R.rate>0?' (×'+xsN(R.rate,R.rate%1?2:0)+')':'');
+  var cell=function(v){ return v==null?'-':xsN(v); };
+  return '<table class="tp-t"><thead><tr><th>'+lab+'</th><th class="r">เที่ยว</th><th class="r">คิวจ่าย</th><th class="r">คิวค่าบรรทุก</th><th class="r">'+xsEsc(amtH)+'</th></tr></thead><tbody>'
+    +(R.rows.length?R.rows.map(function(g){ return '<tr><td>'+xsEsc(R.grp==='rd'?(g.key?xsTh(g.key):'(ไม่มีวันที่)'):g.key)+'</td><td class="r">'+xsN(g.t,0)+'</td><td class="r">'+xsN(g.k)+'</td><td class="r">'+xsN(g.fk)+'</td><td class="r">'+cell(g.amt)+'</td></tr>'; }).join('')
+      :'<tr><td colspan="5" style="text-align:center;color:#888">ไม่มีข้อมูล</td></tr>')
+    +'</tbody><tfoot>'+((R.tot.amt!=null && Math.abs(xsR2(R.rows.reduce(function(a,g){ return a+(g.amt||0); },0))-R.tot.amt)>0.004)?'<tr><td colspan="5" style="font-size:12px;color:#888">ยอดรวมค่าขนส่ง = คิวค่าบรรทุกรวม × อัตรา (ผลรวมรายบรรทัดต่าง '+xsN(xsR2(R.rows.reduce(function(a,g){ return a+(g.amt||0); },0))-R.tot.amt)+' จากการปัดเศษรายบรรทัด)</td></tr>':'')+'<tr><th>รวม</th><th class="r">'+xsN(R.tot.t,0)+'</th><th class="r">'+xsN(R.tot.k)+'</th><th class="r">'+xsN(R.tot.fk)+'</th><th class="r">'+cell(R.tot.amt)+'</th></tr></tfoot></table>';
+}
+function tpRepNotes(R){
+  var h='';
+  if(R.paidHere.length) h+='<div class="tp-n"><b>'+(R.per==='*'?'ค่าทรายจ่ายงวดก่อน แต่เป็นทรายของงวดถัดไป':'ค่าทรายจ่ายใน'+xsEsc(R.per)+' แต่เป็นทรายของงวดถัดไป')+'</b> (กฎข้อ 3 · นับเป็นต้นทุนของงวดที่หน้างานรับ) '+R.paidHere.length+' เที่ยว '+xsN(R.paidHere.reduce(function(a,x){ return a+(+x.k||0); },0))+' คิว<br>'+R.paidHere.map(tpTripLine).join('<br>')+'</div>';
+  if(R.fromPrev.length) h+='<div class="tp-n"><b>ทรายของ'+xsEsc(R.per)+' ที่จ่ายค่าทรายไปแล้วในงวดก่อน</b> '+R.fromPrev.length+' เที่ยว '+xsN(R.fromPrev.reduce(function(a,x){ return a+(+x.k||0); },0))+' คิว (ค่าขนส่งจ่ายงวดนี้ — กฎข้อ 2)<br>'+R.fromPrev.map(tpTripLine).join('<br>')+'</div>';
+  return h;
+}
+function tpRate(){ var v=parseFloat(document.getElementById('tpRate').value); return (isFinite(v) && v>0) ? v : 0; }
+function tpDrawRep(){
+  var el=document.getElementById('tpRep'); if(!el) return;
+  tpPerOpts();
+  var per=document.getElementById('tpPer').value, grp=document.getElementById('tpGrp').value;
+  if(TP.loadErr){ el.innerHTML='<div class="smsg err" style="display:block">โหลดข้อมูลไม่ได้ — ยังออกรายงานไม่ได้</div>'; return; }
+  if(!TP.docs.length || !per){ el.innerHTML='<span style="color:var(--muted)">ยังไม่มีข้อมูล</span>'; return; }
+  var rate=tpRate(), R=tpReport(TP.docs, per, grp, rate);
+  el.innerHTML=(rate>0?'':'<div class="smsg warn" style="display:block;margin-bottom:6px">ยังไม่มีอัตราค่าขนส่ง — ใส่ บาท/คิว ด้านบน (ค่าเริ่มต้นมาจาก ⚙️ ตั้งค่าโครงการใน 🤝 หุ้นส่วนโครงการ)</div>')
+    +'<div class="table-wrap">'+tpRepTable(R)+'</div>'+tpRepNotes(R);
+}
+function tpPrint(all3){
+  var proj=TP.proj, per=document.getElementById('tpPer').value, grp=document.getElementById('tpGrp').value, rate=tpRate();
+  if(!proj || !per || !TP.docs.length){ uiAlert('ยังไม่มีข้อมูลให้พิมพ์'); return; }
+  var w=window.open('','_blank'); if(!w){ uiAlert('เบราว์เซอร์บล็อกหน้าต่างใหม่ — อนุญาต pop-up แล้วกดอีกครั้ง'); return; }
+  try{ w.document.body.innerHTML='<p style="font-family:sans-serif;padding:24px">กำลังโหลดข้อมูลล่าสุด…</p>'; }catch(e){}
+  tpLoadProj(proj).then(function(docs){
+    if(w.closed) return;
+    if(per!=='*' && !docs.some(function(d){ return d.per===per; })){ w.close(); uiAlert(per+' ถูกลบจากเครื่องอื่นแล้ว'); return; }
+    if(TP.proj===proj){ tpDrawStored(); tpDrawRep(); }
+    w.document.open(); w.document.write(tpPrintHtml(proj, docs, per, all3?['sup','plate','rd']:[grp], rate)); w.document.close();
+  }).catch(function(e){ try{ w.close(); }catch(x){} uiAlert('โหลดข้อมูลไม่ได้: '+(e.message||e)); });
+}
+function tpPrintHtml(proj, docs, per, grps, rate){
+  var c=xsPtCfg(proj), short=(c && c.rep && c.rep.short) || proj, perT=per==='*'?'ทุกงวด (ไม่รวมรายการที่ตัดออก)':per;
+  var src=docs.filter(function(d){ return per==='*' ? d.per!==TP_CUT : d.per===per; }).map(function(d){ return d.per+' นำเข้า '+xsTh(String(d.at||'').slice(0,10))+(d.file?' ('+d.file+')':''); });
+  var body=grps.map(function(g,i){ var R=tpReport(docs, per, g, rate); return '<h3>'+(grps.length>1?(i+1)+') ':'')+'แยกตาม'+xsEsc(TP_GRP[g])+'</h3>'+tpRepTable(R)+(i===grps.length-1?tpRepNotes(R):''); }).join('');
+  return '<!doctype html><html lang="th"><head><meta charset="utf-8"><title>'+xsEsc('รายงานรายเที่ยว '+short+' '+perT)+'</title><style>'
+    +'body{font-family:Sarabun,"TH Sarabun New",Tahoma,sans-serif;font-size:14px;color:#111;margin:18px}h2{margin:0 0 2px;font-size:20px}h3{margin:16px 0 4px;font-size:16px}'
+    +'.sub{color:#555;font-size:12px;margin-bottom:6px}table.tp-t{border-collapse:collapse;width:100%;margin-bottom:6px}.tp-t th,.tp-t td{border:1px solid #bbb;padding:3px 6px}.tp-t thead th{background:#eee}.tp-t tfoot th{background:#f6f6f6}'
+    +'.r{text-align:right}.tp-n{margin-top:8px;font-size:12px;border:1px dashed #b7791f;padding:6px;border-radius:4px}.bar{margin-bottom:10px}@media print{.bar{display:none}h3{break-after:avoid}tr{break-inside:avoid}}'
+    +'</style></head><body><div class="bar"><button onclick="window.print()">🖨️ พิมพ์ / บันทึก PDF</button></div>'
+    +'<h2>รายงานรายเที่ยว โครงการ'+xsEsc(short)+' — '+xsEsc(perT)+'</h2>'
+    +'<div class="sub">กฎ: (1) งวดยึดวันที่หน้างานรับ (2) รถที่ชั่งวันนี้แต่ส่งถึงหน้างานวันถัดไปข้ามงวด → ค่าขนส่งจ่ายงวดหน้า (3) ค่าทรายจ่ายท่าทันที แต่ระบุว่าเป็นทรายของงวดถัดไป'
+    +'<br>ค่าขนส่ง = คิวค่าบรรทุก × '+(rate>0?xsN(rate,rate%1?2:0)+' บาท/คิว':'(ยังไม่ได้ใส่อัตรา)')+' · ข้อมูล: '+xsEsc(src.join(' · '))+'</div>'
+    +body+'<div class="sub" style="margin-top:14px">พิมพ์ '+xsEsc(xsTh(todayYMD()))+' โดย '+xsEsc(xsWho())+'</div></body></html>';
+}
+
+/* ── หมายเหตุ "ทรายของงวดถัดไป" ในแถวซื้อทราย (ซื้อทรายท่าอื่น › ทรายซื้อที่บันทึกแล้ว) ──
+   แถว ext_sand เก็บ nxT (เที่ยว) · nxK (คิว) · nxNote · nxBy · nxAt
+   ไหลไปงวดถัดไปผ่าน "ยกไปงวดถัดไป" ของรายงานหุ้นส่วน (งวดใหม่เติมให้เอง · ยอดไม่ตรง = เตือน) → นับครั้งเดียว ไม่ซ้ำ 2 งวด */
+function tpNxOf(rows){ var o={k:0,t:0,notes:[],touched:false}; rows.forEach(function(x){ if(x.nxAt) o.touched=true; if(+x.nxK>0 || +x.nxT>0){ o.k+=(+x.nxK||0); o.t+=(+x.nxT||0); if(x.nxNote) o.notes.push(String(x.nxNote)); } }); o.k=xsR2(o.k); return o; }
+function tpNxBadge(x){ return (+x.nxK>0 || +x.nxT>0) ? '<div><span class="badge-warn" title="'+xsEsc(x.nxNote||'')+'">🔜 ทรายงวดถัดไป '+(+x.nxT||0)+' เที่ยว '+xsN(+x.nxK||0)+' คิว</span>'+(x.nxNote?'<div style="font-size:11px;color:var(--muted);white-space:normal;max-width:260px">'+xsEsc(x.nxNote)+'</div>':'')+'</div>' : ''; }
+function tpNxOpen(id){
+  var x=XS.ext.filter(function(r){ return r.id===id && r.src==='jr'; })[0]; if(!x) return;
+  XS.nxEdit={id:id, at:x.nxAt||'', kiu:+x.kiu||0, trips:+x.trips||0};
+  document.getElementById('tpNxInfo').innerHTML='<b>'+xsEsc(x.sup||'')+'</b> · '+xsEsc(x.project||'')+' · '+xsEsc(xsTh(x.date))+' · '+xsN(+x.trips||0,0)+' เที่ยว · '+xsN(+x.kiu||0)+' คิว';
+  document.getElementById('tpNxT').value=+x.nxT||''; document.getElementById('tpNxK').value=+x.nxK||''; document.getElementById('tpNxNote').value=x.nxNote||'';
+  document.getElementById('tpNxMsg').textContent='';
+  document.getElementById('tp-nx-modal').style.display='flex';
+}
+function tpNxClose(){ XS.nxEdit=null; document.getElementById('tp-nx-modal').style.display='none'; }
+/* ดึงจากตารางรายเที่ยว: เที่ยวของท่า+วันชั่งเดียวกับแถวนี้ ที่จ่ายค่าทรายงวดหนึ่งแต่เป็นทรายของงวดถัดไป */
+function tpNxFromTrips(){
+  var E=XS.nxEdit; if(!E) return; var x=XS.ext.filter(function(r){ return r.id===E.id; })[0]; if(!x) return;
+  var msg=document.getElementById('tpNxMsg');
+  var twin=xsExt('jr', x.project).filter(function(r){ return r.id!==x.id && r.date===x.date && String(r.sup||'').trim()===String(x.sup||'').trim(); });
+  if(twin.length){ msg.textContent='มีแถวซื้อทรายท่าเดียวกันวันเดียวกันอีก '+twin.length+' แถว — ระบบเลือกเที่ยวให้แถวไหนไม่ได้ กรอกเอง'; return; }
+  var pc=xsPtCfg(x.project), pl=xsPtPeriods(pc).filter(function(P){ return xsPtYmdOk(P.wFrom) && xsPtYmdOk(P.wTo); }), wP=null;
+  var wPs=pl.filter(function(P){ return x.date>=P.wFrom && x.date<=P.wTo; });
+  if(wPs.length!==1){ msg.textContent='วันชั่ง '+xsTh(x.date)+(wPs.length?' อยู่ในช่วงวันชั่งของหลายงวด':' ไม่อยู่ในช่วงวันชั่งของงวดใด')+'ใน 🤝 หุ้นส่วนโครงการ — ตั้ง/แก้งวดก่อน หรือกรอกเอง'; return; }
+  wP=wPs[0];   /* ต้องเจองวดวันชั่งตรงเพียงงวดเดียว (Codex TRIPS r2 ข้อ 4 · r3 ข้อ 4) */
+  msg.textContent='กำลังดึง…';
+  db.collection('os_config').where('kind','==','xs_trips').where('project','==',x.project||'').get().then(function(q){
+    if(XS.nxEdit!==E) return;
+    var hit=[]; q.forEach(function(d){ var v=d.data(); if(v.kind!=='xs_trips' || v.project!==x.project || v.per===TP_CUT || d.id!==tpDocId(x.project, v.per)) return; (v.rows||[]).forEach(function(y){
+      if(y.wd===x.date && tpNextSand(y) && y.sp==='งวด '+(+wP.no) && String(y.sup||'').trim()===String(x.sup||'').trim()) hit.push(y); }); });
+    if(!hit.length){ msg.textContent='ไม่พบเที่ยวทรายงวดถัดไปของท่านี้วันที่ '+xsTh(x.date)+' ในตารางรายเที่ยว'; return; }
+    var k=xsR2(hit.reduce(function(a,y){ return a+(+y.k||0); },0));
+    if(hit.length>E.trips || k>E.kiu+0.001){ msg.textContent='เที่ยวทรายงวดถัดไปในตารางรายเที่ยว ('+hit.length+' เที่ยว '+xsN(k)+' คิว) มากกว่ายอดแถวนี้ — เช็กตารางรายเที่ยว'; return; }
+    document.getElementById('tpNxT').value=hit.length; document.getElementById('tpNxK').value=k;
+    document.getElementById('tpNxNote').value=xsCut(hit.map(function(y){ return y.plate+' บิล '+(y.bill||'-')+' '+xsN(y.k)+' คิว ชั่ง '+xsPtThD(y.wd)+' หน้างานรับ '+xsPtThD(y.rd); }).join(' · '),200);
+    msg.textContent='เติมจากตารางรายเที่ยวแล้ว '+hit.length+' เที่ยว — ตรวจแล้วกดบันทึก';
+  }).catch(function(e){ if(XS.nxEdit===E) msg.textContent='ดึงไม่ได้: '+(e.message||e); });
+}
+function tpNxSave(){
+  var E=XS.nxEdit; if(!E) return;
+  var tv=String(document.getElementById('tpNxT').value).trim(), kv=String(document.getElementById('tpNxK').value).trim();
+  var t=tv===''?0:Number(tv), k=kv===''?0:xsR2(Number(kv)), note=xsCut(String(document.getElementById('tpNxNote').value||'').trim(),200);
+  if(!(isFinite(t) && t>=0 && Math.floor(t)===t) || !(isFinite(k) && k>=0)){ uiAlert('เที่ยวต้องเป็นจำนวนเต็ม · คิวต้องเป็นตัวเลขไม่ติดลบ'); return; }
+  if((t>0)!==(k>0)){ uiAlert('ใส่ทั้งเที่ยวและคิว (หรือเว้นว่างทั้งคู่เพื่อลบหมายเหตุ)'); return; }
+  if(t>E.trips || k>E.kiu+0.001){ uiAlert('ทรายงวดถัดไปมากกว่ายอดของแถวนี้ ('+E.trips+' เที่ยว '+xsN(E.kiu)+' คิว)'); return; }
+  var who=xsWho(), at=new Date().toISOString(), id=E.id;
+  xsExtWrite(function(rows){
+    var hit=false, next=rows.map(function(r){
+      if(r.id!==id) return r; hit=true;
+      if(r.src!=='jr') throw new Error('แถวนี้ไม่ใช่แถวซื้อทราย');
+      if(t>(+r.trips||0) || k>(+r.kiu||0)+0.001) throw new Error('ทรายงวดถัดไปมากกว่ายอดล่าสุดของแถวนี้ ('+(+r.trips||0)+' เที่ยว '+xsN(+r.kiu||0)+' คิว)');   /* Codex TRIPS r2 ข้อ 6 */
+      if((r.nxAt||'')!==E.at) throw new Error('แถวนี้ถูกแก้หมายเหตุจากเครื่องอื่นแล้ว — ปิดแล้วเปิดใหม่');
+      r=Object.assign({},r);
+      if(t>0){ r.nxT=t; r.nxK=k; r.nxNote=note; r.nxBy=who; r.nxAt=at; }
+      else { delete r.nxT; delete r.nxK; delete r.nxNote; r.nxBy=who; r.nxAt=at; }
+      return r; });
+    if(!hit) throw new Error('ไม่พบแถวนี้แล้ว (ถูกลบ?)');
+    return next;
+  }).then(function(){ tpNxClose(); toast(t>0?'✅ บันทึกทรายงวดถัดไปแล้ว':'ลบหมายเหตุทรายงวดถัดไปแล้ว'); xsDrawJr(); })
+    .catch(function(e){ uiAlert('บันทึกไม่สำเร็จ: '+(e.message||e)); });
+}
+
+/* ── เติมตารางทะเบียนของรายงานหุ้นส่วนจากตารางรายเที่ยว (งวดเลขเดียวกัน) ── */
+function tpPlatesFor(rows){
+  var by=Object.create(null), co={n:0,t:0,k:0}, coP=Object.create(null), bad=[];
+  rows.forEach(function(x){
+    var p=xsXlPlate(x.plate), k=+x.fk||0;
+    if(tpCo(x)){ coP[p]=1; co.t++; co.k+=k; return; }
+    if(!/^[0-9ก-ฮ]{1,4}-?[0-9]{1,5}$/.test(p) || (p.match(/\d/g)||[]).length<2){ bad.push(p||'(ว่าง)'); return; }
+    var g=by[p]||(by[p]={t:0,k:0}); g.t++; g.k+=k; });
+  co.n=Object.keys(coP).length; co.k=xsR2(co.k);
+  var keys=Object.keys(by).sort(function(a,b){ return a.localeCompare(b); });
+  var zero=keys.filter(function(p){ return !(xsR2(by[p].k)>0); });
+  return {bad:bad, zero:zero, n:keys.length, co:co, text:keys.map(function(p){ return p+'\t'+by[p].t+'\t'+xsR2(by[p].k); }).join('\n')};
+}
+async function xsPtRepFromTrips(){
+  var F=XS.ptRep; if(!F) return; var msg=document.getElementById('xsPtRepAutoMsg');
+  var no=+document.getElementById('xsPtRepNo').value||0, per='งวด '+no, st0=xsPtRepPlState(), gen=F.loadGen;
+  var say=function(t,bad){ if(XS.ptRep!==F || F.loadGen!==gen) return; msg.style.color=bad?'#c0392b':'var(--muted)'; msg.textContent=t; };
+  if(!(no>=1 && Math.floor(no)===no)){ say('ใส่เลขงวดก่อน', true); return; }
+  if(st0!==JSON.stringify(['','','','']) && !(await uiConfirm('ดึงจากตารางรายเที่ยว '+per+' — แทนที่ตารางรายทะเบียนและช่องรถบริษัทที่มีอยู่?'))) return;
+  if(XS.ptRep!==F || F.loadGen!==gen || xsPtRepPlState()!==st0) return;
+  say('กำลังดึงจากตารางรายเที่ยว '+per+'…');
+  var ref=db.collection('os_config').doc(tpDocId(F.proj, per));
+  ref.get().then(function(s){
+    if(XS.ptRep!==F || F.loadGen!==gen) return;
+    if(xsPtRepPlState()!==st0 || (+document.getElementById('xsPtRepNo').value||0)!==no){ say('ข้อมูลในฟอร์มเปลี่ยนระหว่างดึง — ไม่เติมทับ', true); return; }
+    var v=s.exists?s.data():null;
+    if(!v || v.kind!=='xs_trips' || v.project!==F.proj || v.per!==per){ say('ยังไม่มีตารางรายเที่ยว '+per+' ของโครงการนี้ — นำเข้าที่แท็บ 🚚 รายเที่ยวโครงการ ก่อน', true); return; }
+    var T=tpPlatesFor(v.rows||[]);
+    if(T.bad.length){ say('ทะเบียนไม่ใช่รูปทะเบียนรถ: '+T.bad.slice(0,5).join(', ')+' — แก้ในตารางรายเที่ยวก่อน', true); return; }
+    if(T.zero.length){ say('ทะเบียน '+T.zero.slice(0,5).join(', ')+' คิวค่าบรรทุกรวมเป็น 0 — แก้ในตารางรายเที่ยวก่อน', true); return; }
+    if(T.n>200){ say('รถร่วมเกิน 200 คัน — ไม่เติมให้', true); return; }
+    document.getElementById('xsPtRepPlates').value=T.text;
+    document.getElementById('xsPtRepCoN').value=T.co.n||''; document.getElementById('xsPtRepCoTr').value=T.co.t||''; document.getElementById('xsPtRepCoKi').value=T.co.k||'';
+    F.autoState=null;   /* ชุดนี้ไม่ใช่ชุดจากบิลท่า → แก้ยอดยกไป/ช่วงวันแล้วระบบจะไม่ดึงจากบิลท่าทับเอง */
+    say('เติมจากตารางรายเที่ยว '+per+' (นำเข้า '+xsTh(String(v.at||'').slice(0,10))+') แล้ว: รถร่วม '+T.n+' คัน'+(T.co.n?' · รถบริษัท '+T.co.n+' คัน '+T.co.t+' เที่ยว':'')+' · ใช้คิวค่าบรรทุก — กด 💾 บันทึกงวด');
+    xsPtRepCalcShow();
+  }).catch(function(e){ say('ดึงไม่ได้: '+(e&&e.message||e), true); });
+}
+/* ใช้ยอดหมายเหตุ "ทรายของงวดถัดไป" ในช่วงวันชั่งของฟอร์ม เป็น "ยกไปงวดถัดไป" (กดเอง · งวดที่บันทึกแล้วก็ใช้ได้ แล้วกด 💾 บันทึกงวด) */
+function tpNxToCo(){
+  var F=XS.ptRep; if(!F) return; var g=function(id){ return document.getElementById(id).value; }, wF=g('xsPtRepWFrom'), wT=g('xsPtRepWTo');
+  if(!xsPtYmdOk(wF) || !xsPtYmdOk(wT) || wF>wT){ uiAlert('ใส่ช่วงวันชั่งที่ท่าให้ถูกก่อน'); return; }
+  var nx=tpNxOf(xsExt('jr',F.proj).filter(function(x){ return x.date>=wF && x.date<=wT; }));
+  document.getElementById('xsPtRepCoK').value=nx.k||''; document.getElementById('xsPtRepCoT').value=nx.t||'';
+  document.getElementById('xsPtRepCoNote').value=nx.k>0?xsCut(nx.notes.join(' · '),200):'';
+  xsPtRepCalcShow(); xsPtRepAutoCo();
+  toast(nx.k>0?('ใช้ยอดจากหมายเหตุ: '+xsN(nx.k)+' คิว '+nx.t+' เที่ยว — กด 💾 บันทึกงวด'):'ช่วงวันชั่งนี้ไม่มีหมายเหตุทรายงวดถัดไป — ล้างยอดยกไปแล้ว');
+}
+/* ยอดยกไปของงวด ไม่ตรงหมายเหตุในแถวซื้อทราย (ใช้ทั้งตอนแสดงและตอนออกรายงานฉบับจริง) */
+function tpNxMismatch(proj, P){
+  var nx=tpNxOf(xsExt('jr',proj).filter(function(x){ return x.date>=P.wFrom && x.date<=P.wTo; }));
+  if(!(nx.k>0 || nx.t>0 || nx.touched)) return '';
+  if(Math.abs(nx.k-xsR2(+P.coK||0))<=0.004 && nx.t===(+P.coT||0)) return '';
+  return 'งวด '+(+P.no||0)+': ยกไปงวดถัดไป ('+xsN(+P.coK||0)+' คิว '+(+P.coT||0)+' เที่ยว) ไม่ตรงหมายเหตุ "ทรายของงวดถัดไป" ในแถวซื้อทรายช่วงวันชั่งนี้ ('+xsN(nx.k)+' คิว '+nx.t+' เที่ยว) — กด 🔜 ใช้ยอดจากหมายเหตุ แล้วบันทึกงวด (กันนับซ้ำ/ตกหล่น)';
+}
+/* ใช้ตอนออกรายงานหุ้นส่วน: ยอดทรายงวดถัดไปของงวด N จากตารางรายเที่ยว
+   1) มีตารางงวด N+1 → นับเที่ยวที่จ่ายค่าทรายงวด N  2) ไม่มี → ใช้ยอดที่เก็บไว้ในตารางงวด N ตอนนำเข้า (ไฟล์เดียวกันมีเที่ยวงวดถัดไปอยู่)
+   3) ไม่มีตารางงวด N เลย = โครงการนี้ไม่ได้ใช้ตารางรายเที่ยวงวดนั้น (known=false) · รหัสเอกสารชน/ข้อมูลผิด = error → ฉบับร่างเท่านั้น (Codex TRIPS r2 ข้อ 3 · r3 ข้อ 1) */
+function tpTripCarry(proj, no){
+  var n=+no||0, per='งวด '+n, nper='งวด '+(n+1), col=db.collection('os_config');
+  var ok=function(v,p){ if(v.kind!=='xs_trips' || v.project!==proj || v.per!==p) throw new Error('รหัสเอกสารตารางรายเที่ยว '+p+' ชนกับข้อมูลอื่น'); return v; };
+  return col.doc(tpDocId(proj, nper)).get().then(function(s){
+    if(s.exists){ var v=ok(s.data(), nper), k=0, t=0;
+      if(!Array.isArray(v.rows)) throw new Error('ตารางรายเที่ยว '+nper+' ไม่มีแถว — นำเข้าไฟล์ใหม่');   /* Codex TRIPS r5 ข้อ 4 */
+      v.rows.forEach(function(y){ if(!y || typeof y!=='object' || y.per!==nper || !tpPerNo(y.sp)) throw new Error('แถวในตารางรายเที่ยว '+nper+' ไม่ถูกต้อง — นำเข้าไฟล์ใหม่');
+        if(y.sp===per && tpNextSand(y)){ if(!(typeof y.k==='number' && isFinite(y.k) && y.k>0)) throw new Error('คิวในตารางรายเที่ยว '+nper+' ไม่ถูกต้อง — นำเข้าไฟล์ใหม่'); k+=y.k; t++; } });
+      return {known:true, k:xsR2(k), t:t, src:nper}; }
+    return col.doc(tpDocId(proj, per)).get().then(function(s2){
+      if(!s2.exists) return {known:false, k:0, t:0};
+      var v2=ok(s2.data(), per);
+      if(!tpNxValid(v2.nx)) throw new Error('ยอดทรายงวดถัดไปในตารางรายเที่ยว '+per+' ไม่ถูกต้อง — นำเข้าไฟล์ใหม่');   /* Codex TRIPS r4 ข้อ 2 */
+      if(!v2.nx.full) throw new Error('ยังไม่มีเที่ยวของงวด '+(n+1)+' ในตารางรายเที่ยว — ตรวจไม่ได้ว่ามีทรายงวด '+n+' ที่หน้างานรับงวด '+(n+1)+' หรือไม่ · นำเข้าไฟล์ที่มีเที่ยวงวด '+(n+1)+' ก่อนออกฉบับจริง');   /* ยอด 0 จากไฟล์ที่ไม่มีงวดถัดไป = ไม่ทราบ ไม่ใช่ 0 (Codex TRIPS r4 ข้อ 1) */
+      return {known:true, k:xsR2(v2.nx.k), t:v2.nx.t, src:per};
+    });
+  });
+}
+async function tpCarryProbs(proj, per){
+  var out=[];
+  for(var i=0;i<per.length;i++){
+    var P=per[i].P, tc;
+    try{ tc=await tpTripCarry(proj, +P.no); }catch(e){ out.push('ตรวจยอดยกไปงวด '+(+P.no||0)+' กับตารางรายเที่ยวไม่ได้: '+(e&&e.message||e)); continue; }
+    if(tc.known && (Math.abs(tc.k-xsR2(+P.coK||0))>0.004 || tc.t!==(+P.coT||0)))
+      out.push('งวด '+(+P.no||0)+': ยกไปงวดถัดไป ('+xsN(+P.coK||0)+' คิว '+(+P.coT||0)+' เที่ยว) ไม่ตรงตารางรายเที่ยว (ทรายจ่ายงวด '+(+P.no||0)+' ที่หน้างานรับงวด '+((+P.no||0)+1)+' ตาม '+tc.src+' = '+xsN(tc.k)+' คิว '+tc.t+' เที่ยว)');
+  }
+  return out;
 }
 </script>
 <style id="sb-css">
