@@ -2130,6 +2130,20 @@ select{color-scheme:light;}
           <div class="brow" style="margin:8px 0"><button class="btn btn-gold" style="color:#fff" onclick="tpPrint(false)">🖨️ พิมพ์ / PDF</button><button class="btn btn-ghost" onclick="tpPrint(true)">🖨️ พิมพ์ทั้ง 3 แบบ</button></div>
           <div id="tpRep"></div>
         </div>
+        <div class="card">
+          <div class="card-title">🧾 รายเที่ยว (รายคัน)</div>
+          <div class="frow" style="flex-wrap:wrap">
+            <label>งวด <select id="tpRPer" class="xs-sel" onchange="tpRosDraw()"><option value="**">ทั้งหมด (รวมตัดออก)</option></select></label>
+            <label>ทะเบียน <select id="tpRPlate" class="xs-sel" onchange="tpRosDraw()"></select></label>
+            <label>ท่าทราย <select id="tpRSup" class="xs-sel" onchange="tpRosDraw()"></select></label>
+            <label>ผู้รับเงิน <select id="tpRPay" class="xs-sel" onchange="tpRosDraw()"></select></label>
+            <label>หน้างานรับ ตั้งแต่ <input type="date" id="tpRFrom" onchange="tpRosDraw()" style="width:140px;min-width:140px"></label>
+            <label>ถึง <input type="date" id="tpRTo" onchange="tpRosDraw()" style="width:140px;min-width:140px"></label>
+            <label>ค้นหา <input type="search" id="tpRQ" placeholder="ทะเบียน / เลขบิล" oninput="tpRosDraw()" style="width:150px;min-width:150px"></label>
+          </div>
+          <div class="brow" style="margin:8px 0"><button class="btn btn-gold" style="color:#fff" onclick="tpRosPrint()">🖨️ พิมพ์ / PDF</button><button class="btn btn-ghost" onclick="tpRosXlsx()">📊 ดาวน์โหลด Excel</button><button class="btn btn-ghost" onclick="tpRosReset()">ล้างตัวกรอง</button></div>
+          <div id="tpRos"></div>
+        </div>
       </div>
 
       <!-- ── สมุดรายชื่อลูกค้า ── -->
@@ -14302,7 +14316,8 @@ function tpProjChanged(){
   document.getElementById('tpPreview').innerHTML=''; var fi=document.getElementById('tpFile'); if(fi) fi.value='';
   var c=xsPtCfg(proj); document.getElementById('tpRate').value=(c && +c.freight>0) ? (+c.freight) : '';
   document.getElementById('tpStored').innerHTML='<span style="color:var(--muted)">กำลังโหลด…</span>';
-  if(!proj){ tpDrawStored(); return; }
+  var tpRo=document.getElementById('tpRos'); if(tpRo){ if(proj) tpRo.innerHTML='<span style="color:var(--muted)">กำลังโหลด…</span>'; else tpRosDraw(); }   /* ไม่มีโครงการ = ว่าง + ล้างตัวกรอง (Codex ROS r1 กลาง 2, r2 เล็ก 1) */
+  if(!proj){ TP.seq++; TP.loadErr=''; tpDrawStored(); tpDrawRep(); return; }
   tpLoadProj(proj).then(function(){ if(TP.proj===proj){ tpDrawStored(); tpDrawRep(); } })
     .catch(function(e){ if(TP.proj===proj){ document.getElementById('tpStored').innerHTML='<div class="smsg err" style="display:block">❌ โหลดตารางรายเที่ยวไม่ได้: '+xsEsc(e.message||e)+'</div>'; tpDrawRep(); } });
 }
@@ -14469,6 +14484,7 @@ function tpRate(){ var v=parseFloat(document.getElementById('tpRate').value); re
 function tpDrawRep(){
   var el=document.getElementById('tpRep'); if(!el) return;
   tpPerOpts();
+  tpRosDraw();   /* ตารางรายคัน (5 ธ.ค. 69 17:10) */
   var per=document.getElementById('tpPer').value, grp=document.getElementById('tpGrp').value;
   if(TP.loadErr){ el.innerHTML='<div class="smsg err" style="display:block">โหลดข้อมูลไม่ได้ — ยังออกรายงานไม่ได้</div>'; return; }
   if(!TP.docs.length || !per){ el.innerHTML='<span style="color:var(--muted)">ยังไม่มีข้อมูล</span>'; return; }
@@ -14649,6 +14665,243 @@ async function tpCarryProbs(proj, per){
       out.push('งวด '+(+P.no||0)+': ยกไปงวดถัดไป ('+xsN(+P.coK||0)+' คิว '+(+P.coT||0)+' เที่ยว) ไม่ตรงตารางรายเที่ยว (ทรายจ่ายงวด '+(+P.no||0)+' ที่หน้างานรับงวด '+((+P.no||0)+1)+' ตาม '+tc.src+' = '+xsN(tc.k)+' คิว '+tc.t+' เที่ยว)');
   }
   return out;
+}
+/* ── ตารางรายเที่ยว (รายคัน) — อ่านอย่างเดียว (คุณหลิงสั่ง 5 ธ.ค. 69 17:04 "อยากได้รายคันแบบนี้ในโปรแกรมเลย") ──
+   แสดงทีละเที่ยวจากตารางรายเที่ยวที่นำเข้าแล้ว · กรอง งวด/ทะเบียน/ท่า/ผู้รับเงิน/ช่วงวันที่หน้างานรับ/ค้นหา · รวมท้ายตาราง · พิมพ์/PDF · Excel
+   หน้านี้ไม่เขียนฐานข้อมูล · ไม่แตะสูตรรายงานหุ้นส่วน */
+var TPR={proj:null, sort:null, dir:1, req:0};
+var TPR_SORT={wd:1, plate:1, sup:1, bill:1, k:1, rd:1, fk:1, fp:1, per:1, fs:1};
+function tpRosYmd(v){   /* YYYY-MM-DD ที่มีจริงตามปฏิทิน (Codex ROS r2) */
+  var m=(typeof v==='string') ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null; if(!m) return '';
+  var d=new Date(0); d.setUTCFullYear(+m[1], +m[2]-1, +m[3]); return (d.getUTCFullYear()===+m[1] && d.getUTCMonth()===+m[2]-1 && d.getUTCDate()===+m[3]) ? v : '';
+}
+function tpRosQty(v){ if(v==null || v==='') return 0; var n=(typeof v==='number') ? v : (typeof v==='string' && /^\s*\d+(\.\d+)?\s*$/.test(v) ? parseFloat(v) : NaN); return (isFinite(n) && n>=0) ? n : NaN; }
+function tpRosRows(docs){   /* ทุกแถว · งวด = งวดของเอกสาร (ไม่เชื่อค่าในแถว) · ค่าผิดรูป = ใช้ 0 และติดธง _bad (แจ้งในตาราง/พิมพ์/Excel) — Codex ROS r1 */
+  var a=[]; a.bad=0; a.badDoc=0;
+  (docs||[]).forEach(function(d){ if(!d || (d.per!==TP_CUT && !tpPerNo(d.per))) return;
+    if(!Array.isArray(d.rows)){ a.badDoc++; return; }
+    d.rows.forEach(function(x){
+      if(!x || typeof x!=='object' || Array.isArray(x)){ a.bad++; return; }
+      var y=Object.assign({}, x, {per:d.per}), bad=false, k=tpRosQty(x.k), fk=tpRosQty(x.fk);
+      if(!isFinite(k)){ bad=true; k=0; } if(!isFinite(fk)){ bad=true; fk=0; }
+      y.k=k; y.fk=fk;
+      ['wd','rd'].forEach(function(c){ var v=tpRosYmd(x[c]); if(!v && x[c]!=null && x[c]!=='') bad=true; y[c]=v; });
+      ['plate','sup','bill','fp','fs','rs','sp','sn','note','wt','vt','fper'].forEach(function(c){ y[c]=(x[c]==null)?'':String(x[c]); });
+      if(bad){ y._bad=true; a.bad++; }
+      a.push(y); }); });
+  return a;
+}
+function tpRosStr(v){ return String(v==null?'':v); }
+function tpRosCmp(a,b){ return a<b?-1:a>b?1:0; }
+function tpRosDef(x,y){   /* เรียงตั้งต้น: วันที่หน้างานรับ → ทะเบียน → วันชั่ง → เวลาชั่ง → ลำดับ (ไม่มีวันรับ ไว้ท้าย) */
+  var a=tpRosStr(x.rd), b=tpRosStr(y.rd);
+  if(!a!==!b) return a?-1:1;
+  return tpRosCmp(a,b) || tpRosStr(x.plate).localeCompare(tpRosStr(y.plate),'th') || tpRosCmp(tpRosStr(x.wd),tpRosStr(y.wd)) || tpRosCmp(tpRosStr(x.wt),tpRosStr(y.wt)) || ((+x.n||0)-(+y.n||0));
+}
+function tpRosSortFn(key, dir){
+  if(!key || !TPR_SORT[key]) return tpRosDef;
+  var num=(key==='k'||key==='fk');
+  return function(x,y){
+    var c;
+    if(num) c=(+x[key]||0)-(+y[key]||0);
+    else if(key==='per') c=tpPerSort(x.per,y.per);
+    else if((key==='wd'||key==='rd') && !x[key]!==!y[key]) return x[key]?-1:1;   /* ไม่มีวันที่ ไว้ท้ายเสมอ */
+    else if(key==='fs') c=tpRosStat(x)[1].localeCompare(tpRosStat(y)[1],'th');
+    else if(key==='wd'||key==='rd') c=tpRosCmp(tpRosStr(x[key])+' '+tpRosStr(key==='wd'?x.wt:''), tpRosStr(y[key])+' '+tpRosStr(key==='wd'?y.wt:''));
+    else c=tpRosStr(x[key]).localeCompare(tpRosStr(y[key]),'th');
+    return (c*dir) || tpRosDef(x,y);
+  };
+}
+function tpRosVal(id){ var e=document.getElementById(id); return e ? String(e.value||'') : ''; }
+function tpRosF(){   /* ตัวกรองจากหน้าจอ */
+  return {per:tpRosVal('tpRPer')||'**', plate:tpRosVal('tpRPlate'), sup:tpRosVal('tpRSup'), fp:tpRosVal('tpRPay'),
+    from:tpRosVal('tpRFrom'), to:tpRosVal('tpRTo'), q:tpRosVal('tpRQ').replace(/\s+/g,'').toLowerCase()};
+}
+function tpRosPerOk(x, per){ return per==='**' ? true : per==='*' ? x.per!==TP_CUT : x.per===per; }
+function tpRosFilter(all, f){
+  return all.filter(function(x){
+    if(!tpRosPerOk(x, f.per)) return false;
+    if(f.plate && tpRosStr(x.plate)!==f.plate) return false;
+    if(f.sup && tpRosStr(x.sup)!==f.sup) return false;
+    if(f.fp && tpRosStr(x.fp)!==f.fp) return false;
+    if((f.from || f.to) && !x.rd) return false;
+    if(f.from && tpRosStr(x.rd)<f.from) return false;
+    if(f.to && tpRosStr(x.rd)>f.to) return false;
+    if(f.q){ var p=tpRosStr(x.plate).replace(/\s+/g,'').toLowerCase(), b=tpRosStr(x.bill).replace(/\s+/g,'').toLowerCase();
+      if(p.indexOf(f.q)<0 && b.indexOf(f.q)<0) return false; }
+    return true;
+  });
+}
+function tpRosTot(rows, rate){   /* รวม = เฉพาะเที่ยวที่ไม่ตัดออก · ที่ตัดออกแยกบรรทัด */
+  var T={t:0,k:0,fk:0,xt:0,xk:0,bad:0};
+  T.xfk=0;
+  rows.forEach(function(x){ if(x._bad) T.bad++; if(x.per===TP_CUT){ T.xt++; T.xk+=(+x.k||0); T.xfk+=(+x.fk||0); return; } T.t++; T.k+=(+x.k||0); T.fk+=(+x.fk||0); });
+  var amt=rate>0?T.fk*rate:0, xamt=rate>0?T.xfk*rate:0;
+  T.err=[T.k,T.fk,T.xk,T.xfk,amt,xamt].some(function(v){ return !isFinite(v) || !isFinite(v*100) || Math.abs(v)>=1e13; });   /* ยอดใหญ่ผิดปกติ/ล้น = คำนวณไม่ได้ (Codex ROS r3) */
+  T.k=xsR2(T.k); T.fk=xsR2(T.fk); T.xk=xsR2(T.xk); T.xfk=xsR2(T.xfk); T.amt=rate>0?xsR2(amt):null; T.xamt=rate>0?xsR2(xamt):null;
+  return T;
+}
+/* สถานะ: ⚠ ตัดออก (แดง) · 🔜 ทรายงวดถัดไป/ยกไป (ชมพู) · จ่ายแล้ว (เขียว) · รอจ่าย (เหลือง) · รอเอกสาร (ส้ม) · ไม่จ่าย (เทา) */
+var TPR_PILL={red:'background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5', pink:'background:#fce7f3;color:#be185d;border:1px solid #f9a8d4',
+  green:'background:#dcfce7;color:#15803d;border:1px solid #86efac', yel:'background:#fef9c3;color:#a16207;border:1px solid #fde047',
+  org:'background:#ffedd5;color:#c2410c;border:1px solid #fdba74', gray:'background:#f3f4f6;color:#4b5563;border:1px solid #d1d5db'};
+function tpRosPill(c, t){ return '<span style="'+TPR_PILL[c]+';border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;white-space:nowrap;display:inline-block;margin:1px 2px 1px 0">'+xsEsc(t)+'</span>'; }
+function tpRosFsCls(s){ s=tpRosStr(s).trim(); return /^(จ่ายแล้ว|ลงบัญชีแล้ว)/.test(s)?'green':/^รอเอกสาร/.test(s)?'org':/^รอจ่าย/.test(s)?'yel':/^ไม่จ่าย/.test(s)?'gray':''; }
+function tpRosStat(x){   /* คืน [ป้าย html, ข้อความล้วน] */
+  var h='', t=[];
+  if(x.per===TP_CUT){ h+=tpRosPill('red','⚠ ตัดออก'); t.push('⚠ ตัดออก'); }
+  else {
+    if(tpNextSand(x)){ var s='🔜 ทรายของ'+x.per+' · ค่าทรายจ่าย'+x.sp; h+=tpRosPill('pink',s); t.push(s); }
+    var fs=tpRosStr(x.fs).trim(), c=tpRosFsCls(fs);
+    if(fs){ h+=c?tpRosPill(c,fs):xsEsc(fs); t.push(fs); }
+  }
+  var nt=[x.sn, x.note].map(tpRosStr).filter(function(v){ return v.trim(); }).join(' · ');
+  if(nt){ h+='<div style="font-size:11px;color:var(--muted,#666);white-space:normal;min-width:180px;max-width:320px">'+xsEsc(nt)+'</div>'; t.push(nt); }
+  return [h, t.join(' · ')];
+}
+function tpRosRd(x){   /* หน้างานรับ: วันที่ + ✓ */
+  if(!x.rd) return x.rs && x.rs!=='รับแล้ว' ? '<span style="color:#b91c1c">'+xsEsc(x.rs)+'</span>' : 'ไม่มี';
+  return xsEsc(xsTh(x.rd))+(x.rs==='รับแล้ว'?' <b style="color:#15803d">✓</b>':(x.rs?' <span style="color:#b91c1c;font-size:11px">'+xsEsc(x.rs)+'</span>':''));
+}
+function tpRosFk(x){ return (+x.fk>0) ? xsN(x.fk) : (/^ไม่จ่าย/.test(tpRosStr(x.fs).trim())||x.per===TP_CUT ? 'ไม่จ่าย' : xsN(0)); }
+var TPR_HEAD=[['wd','วันชั่ง',''],['plate','ทะเบียน',''],['sup','ท่าทราย',''],['bill','บิลท่า',''],['k','คิวจ่าย','r'],['rd','หน้างานรับ',''],['fk','คิวค่าบรรทุก','r'],['fp','ผู้รับเงิน',''],['per','งวด',''],['fs','สถานะ','']];
+function tpRosTable(rows, rate, click){
+  var amtH='ค่าขนส่ง'+(rate>0?' (×'+tpRosRateTxt(rate)+')':'');
+  var th=TPR_HEAD.map(function(c){ var arrow=(click && TPR.sort===c[0] && c[0])?(TPR.dir>0?' ▲':' ▼'):'';
+    return '<th'+(c[2]?' class="r"':'')+(click&&c[0]?' style="cursor:pointer;white-space:nowrap" onclick="tpRosSort(\''+c[0]+'\')" title="คลิกเพื่อเรียง"':' style="white-space:nowrap"')+'>'+c[1]+arrow+'</th>'; }).join('');
+  var T=tpRosTot(rows, rate);
+  var body=rows.length ? rows.map(function(x){ var st=tpRosStat(x), cut=x.per===TP_CUT;
+    return '<tr'+(x._bad?' style="background:rgba(254,202,202,.7)" title="ข้อมูลแถวนี้ผิดรูป"':cut?' style="background:rgba(254,226,226,.45)"':tpNextSand(x)?' style="background:rgba(252,231,243,.45)"':'')+'>'
+      +'<td style="white-space:nowrap">'+xsEsc(xsTh(x.wd))+(x.wt?' <span style="font-size:11px;color:var(--muted,#666)">'+xsEsc(x.wt)+'</span>':'')+'</td>'
+      +'<td style="white-space:nowrap"><b>'+xsEsc(x.plate||'')+'</b></td><td style="white-space:nowrap">'+xsEsc(x.sup||'')+'</td><td style="white-space:nowrap">'+xsEsc(x.bill||'ไม่มี')+'</td>'
+      +'<td class="r">'+xsN(x.k)+'</td><td style="white-space:nowrap">'+tpRosRd(x)+'</td><td class="r" style="white-space:nowrap">'+tpRosFk(x)+'</td>'
+      +'<td style="white-space:nowrap">'+xsEsc(x.fp||'')+'</td><td style="white-space:nowrap">'+(cut?'—':xsEsc(x.per))+'</td><td>'+st[0]+'</td></tr>'; }).join('')
+    : '<tr><td colspan="10" style="text-align:center;color:#888">ไม่มีเที่ยวตามตัวกรองนี้</td></tr>';
+  if(T.err) return '<table class="tp-t tp-ros"><thead><tr>'+th+'</tr></thead><tbody>'+body+'</tbody><tfoot><tr><th colspan="10" style="color:#b91c1c">⚠ คำนวณยอดรวมไม่ได้ — มีตัวเลขใหญ่ผิดปกติในข้อมูล ให้ตรวจไฟล์แล้วนำเข้าใหม่</th></tr></tfoot></table>';
+  var foot='<tr><th colspan="4">รวม'+(T.xt?'ที่ต้องจ่าย (ไม่นับตัดออก)':'')+' '+xsN(T.t,0)+' เที่ยว</th><th class="r">'+xsN(T.k)+'</th><th></th><th class="r">'+xsN(T.fk)+'</th><th colspan="3" style="text-align:left;white-space:nowrap">'+xsEsc(amtH)+' = '+(T.amt==null?'- (ยังไม่ได้ใส่อัตรา)':xsN(T.amt))+'</th></tr>'
+    +(T.xt?'<tr><td colspan="10" style="font-size:12px;color:#b91c1c">⚠ ตัดออก '+T.xt+' เที่ยว · คิวจ่าย '+xsN(T.xk)+' · คิวค่าบรรทุก '+xsN(T.xfk)+(T.xamt!=null?' · ค่าขนส่ง '+xsN(T.xamt):'')+' — ไม่นับในรวม</td></tr>':'')
+    +(T.bad?'<tr><td colspan="10" style="font-size:12px;color:#b91c1c;font-weight:700">⚠ มี '+T.bad+' แถวที่ตัวเลข/วันที่ผิดรูป (นับเป็น 0 / ไม่มีวันที่) — ยอดรวมอาจไม่ครบ ให้นำเข้าไฟล์ใหม่</td></tr>':'');
+  return '<table class="tp-t tp-ros"><thead><tr>'+th+'</tr></thead><tbody>'+body+'</tbody><tfoot>'+foot+'</tfoot></table>';
+}
+function tpRosNote(all, f, shown){   /* ดูงวด N: ค่าทรายจ่ายงวดนี้ แต่เป็นทรายงวดถัดไป (อยู่ในงวดถัดไป) */
+  if(!tpPerNo(f.per)) return '';
+  var shownSet=new Set(shown);
+  var a=tpRosFilter(all, Object.assign({}, f, {per:'*'})).filter(function(x){ return x.sp===f.per && tpNextSand(x) && !shownSet.has(x); });
+  if(!a.length) return '';
+  return '<div class="tp-n" style="margin-top:6px;font-size:12px;border:1px dashed #f9a8d4;padding:6px;border-radius:4px">🔜 ค่าทรายจ่ายใน'+xsEsc(f.per)+' แต่เป็นทรายของงวดถัดไป (อยู่ในตารางงวดถัดไป ไม่นับในรวมข้างบน) '
+    +a.length+' เที่ยว '+xsN(a.reduce(function(s,x){ return s+(+x.k||0); },0))+' คิว<br>'+a.map(tpTripLine).join('<br>')+'</div>';
+}
+function tpRosOpts(id, vals, all){
+  var e=document.getElementById(id); if(!e) return; var cur=e.value;
+  var keep=(cur && vals.indexOf(cur)<0) ? '<option value="'+xsEsc(cur)+'">'+xsEsc(cur)+' (ไม่มีในข้อมูลนี้)</option>' : '';
+  e.innerHTML='<option value="">'+all+'</option>'+keep+vals.map(function(v){ return '<option value="'+xsEsc(v)+'">'+xsEsc(v)+'</option>'; }).join('');
+  e.value=cur||'';
+}
+function tpRosUniq(rows, k){ var o=Object.create(null); rows.forEach(function(x){ var v=tpRosStr(x[k]); if(v) o[v]=1; }); return Object.keys(o).sort(function(a,b){ return a.localeCompare(b,'th'); }); }
+function tpRosReset(){
+  ['tpRPlate','tpRSup','tpRPay','tpRFrom','tpRTo','tpRQ'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; });
+  var p=document.getElementById('tpRPer'); if(p) p.value='**';
+  TPR.sort=null; TPR.dir=1; tpRosDraw();
+}
+function tpRosSort(k){ if(!TPR_SORT[k]) return; if(TPR.sort===k) TPR.dir=-TPR.dir; else { TPR.sort=k; TPR.dir=1; } tpRosDraw(); }
+function tpRosDraw(){
+  var el=document.getElementById('tpRos'); if(!el) return;
+  try{ tpRosDraw0(el); }catch(e){ el.innerHTML='<div class="smsg err" style="display:block">แสดงตารางรายคันไม่ได้: '+xsEsc((e&&e.message)||e)+'</div>'; }
+}
+function tpRosDraw0(el){
+  if(TPR.proj!==TP.proj){ TPR.proj=TP.proj; TPR.sort=null; TPR.dir=1; ['tpRPlate','tpRSup','tpRPay','tpRFrom','tpRTo','tpRQ'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; }); var p0=document.getElementById('tpRPer'); if(p0) p0.value='**'; }
+  var ps=document.getElementById('tpRPer'), cur=ps.value||'**', pers=TP.docs.map(function(d){ return d.per; });
+  ps.innerHTML='<option value="**">ทั้งหมด (รวมตัดออก)</option><option value="*">ทั้งหมด ไม่รวมตัดออก</option>'+pers.map(function(p){ return '<option value="'+xsEsc(p)+'">'+xsEsc(p)+'</option>'; }).join('');
+  if(cur!=='**' && cur!=='*' && pers.indexOf(cur)<0){ var ko=document.createElement('option'); ko.value=cur; ko.textContent=cur+' (ไม่มีในข้อมูลนี้)'; ps.appendChild(ko); }   /* คงงวดเดิม = ผลว่าง เหมือนไฟล์ (Codex ROS r3) */
+  ps.value=cur;
+  if(!TP.proj){ el.innerHTML='<span style="color:var(--muted)">ยังไม่มีข้อมูล</span>'; return; }
+  if(TP.loadErr){ el.innerHTML='<div class="smsg err" style="display:block">โหลดข้อมูลไม่ได้ — ยังแสดงตารางรายคันไม่ได้</div>'; return; }
+  if(!TP.proj || !TP.docs.length){ el.innerHTML='<span style="color:var(--muted)">ยังไม่มีข้อมูล</span>'; return; }
+  var all=tpRosRows(TP.docs), inPer=all.filter(function(x){ return tpRosPerOk(x, ps.value); });
+  tpRosOpts('tpRPlate', tpRosUniq(inPer,'plate'), 'ทุกคัน');
+  tpRosOpts('tpRSup', tpRosUniq(inPer,'sup'), 'ทุกท่า');
+  tpRosOpts('tpRPay', tpRosUniq(inPer,'fp'), 'ทุกคน');
+  var f=tpRosF(), rows=tpRosFilter(all, f).sort(tpRosSortFn(TPR.sort, TPR.dir)), rate=tpRate();
+  el.innerHTML='<div style="font-size:12px;color:var(--muted);margin:4px 0">แสดง '+xsN(rows.length,0)+' จาก '+xsN(all.length,0)+' แถว · คลิกหัวคอลัมน์เพื่อเรียง · ค่าขนส่งใช้อัตราในช่อง "ค่าขนส่ง (บาท/คิว)" ของรายงานรายเที่ยว</div>'
+    +tpRosBadMsg(all, true)
+    +'<div class="table-wrap" style="overflow-x:auto;max-width:100%">'+tpRosTable(rows, rate, true)+'</div>'+tpRosNote(all, f, rows);
+}
+function tpRosBadMsg(all, html){   /* ข้อมูลผิดรูปทั้งโครงการ (ไม่ขึ้นกับตัวกรอง) */
+  var t=[]; if(all.badDoc) t.push('ตารางรายเที่ยว '+all.badDoc+' งวด เก็บผิดรูป (ไม่มีรายการแถว) ไม่ได้แสดง'); if(all.bad) t.push('มี '+all.bad+' แถวผิดรูปในข้อมูลที่นำเข้า (แถวที่แสดงได้ = แถบแดงเข้ม)');
+  if(!t.length) return ''; var m='⚠ '+t.join(' · ')+' — ยอดอาจไม่ครบ ให้นำเข้าไฟล์ใหม่';
+  return html ? '<div class="smsg err" style="display:block;margin:4px 0">'+xsEsc(m)+'</div>' : m;
+}
+function tpRosRateTxt(r){ return String(+r); }   /* อัตราที่ใช้คำนวณจริง ไม่ปัด (Codex ROS r5) */
+function tpRosUsed(D){   /* ข้อความ "ไฟล์ใช้ค่าตอนกดปุ่ม" */
+  var h=TPR_HEAD.filter(function(c){ return c[0]===D.srt; })[0];
+  return 'ใช้ค่าตอนกดปุ่ม — '+tpRosDesc(D.f, D.q)+' · เรียง '+(h?h[1]+(D.dir>0?' น้อย→มาก':' มาก→น้อย'):'ตั้งต้น (วันรับ→ทะเบียน→วันชั่ง)')+' · อัตราค่าขนส่ง '+(D.rate>0?tpRosRateTxt(D.rate)+' บาท/คิว':'ไม่ได้ใส่');
+}
+function tpRosDesc(f, q){
+  var a=[f.per==='**'?'ทุกงวด (รวมตัดออก)':f.per==='*'?'ทุกงวด ไม่รวมตัดออก':f.per];
+  if(f.plate) a.push('ทะเบียน '+f.plate); if(f.sup) a.push('ท่า '+f.sup); if(f.fp) a.push('ผู้รับเงิน '+f.fp);
+  if(f.from||f.to) a.push('หน้างานรับ '+(f.from?xsTh(f.from):'…')+' – '+(f.to?xsTh(f.to):'…'));
+  if(q==null) q=tpRosVal('tpRQ').trim(); if(q) a.push('ค้นหา "'+q+'"');
+  return a.join(' · ');
+}
+/* พิมพ์ / Excel: โหลดข้อมูลล่าสุดก่อน แล้วใช้ตัวกรองเดียวกับหน้าจอ */
+function tpRosFresh(){
+  var proj=TP.proj; if(!proj || !TP.docs.length) return Promise.reject(new Error('ยังไม่มีข้อมูล'));
+  var req=++TPR.req, f=tpRosF(), q=tpRosVal('tpRQ').trim(), srt=TPR.sort, dir=TPR.dir, rate=tpRate();   /* ตัวกรอง/การเรียง/อัตรา ณ ตอนกด (Codex ROS r1 กลาง 1) */
+  return tpLoadProj(proj).then(function(docs){
+    if(req!==TPR.req){ var se=new Error('stale'); se.stale=true; throw se; }   /* กดซ้ำ = ทิ้งผลครั้งก่อนเงียบ ๆ ใช้ครั้งล่าสุด */
+    if(TP.proj!==proj || TP.docs!==docs || tpRosVal('tpProj')!==proj) throw new Error('มีการโหลดข้อมูลใหม่หรือเปลี่ยนโครงการระหว่างนี้ — กดใหม่อีกครั้ง');   /* ผลโหลดเก่า/ซ้อน ไม่ใช้ (Codex ROS r1 ร้ายแรง 1) */
+    var all=tpRosRows(docs);
+    var D={proj:proj, f:f, q:q, all:all, rows:tpRosFilter(all, f).sort(tpRosSortFn(srt, dir)), rate:rate, srt:srt, dir:dir};
+    var now=JSON.stringify([tpRosF(), tpRosVal('tpRQ').trim(), TPR.sort, TPR.dir, tpRate()]);
+    D.changed=(now!==JSON.stringify([f, q, srt, dir, rate]));
+    tpDrawStored(); tpDrawRep();
+    return D;
+  });
+}
+function tpRosPrint(){
+  if(!TP.proj || !TP.docs.length){ uiAlert('ยังไม่มีข้อมูลให้พิมพ์'); return; }
+  var w=window.open('','_blank'); if(!w){ uiAlert('เบราว์เซอร์บล็อกหน้าต่างใหม่ — อนุญาต pop-up แล้วกดอีกครั้ง'); return; }
+  try{ w.document.body.innerHTML='<p style="font-family:sans-serif;padding:24px">กำลังโหลดข้อมูลล่าสุด…</p>'; }catch(e){}
+  tpRosFresh().then(function(D){
+    if(w.closed) return;
+    var c=xsPtCfg(D.proj), short=(c && c.rep && c.rep.short) || D.proj;
+    w.document.open(); w.document.write('<!doctype html><html lang="th"><head><meta charset="utf-8"><title>'+xsEsc('รายเที่ยว (รายคัน) '+short)+'</title><style>'
+      +'body{font-family:Sarabun,"TH Sarabun New",Tahoma,sans-serif;font-size:13px;color:#111;margin:14px}h2{margin:0 0 2px;font-size:19px}'
+      +'.sub{color:#555;font-size:12px;margin-bottom:6px}table.tp-t{border-collapse:collapse;width:100%}.tp-t th,.tp-t td{border:1px solid #bbb;padding:2px 5px;vertical-align:top}.tp-t thead th{background:#eee}.tp-t tfoot th{background:#f6f6f6}'
+      +'.r{text-align:right}.tp-n{margin-top:8px;font-size:12px}.bar{margin-bottom:10px}@page{size:A4 landscape;margin:10mm}@media print{.bar{display:none}tr{break-inside:avoid}thead{display:table-header-group}}'
+      +'*{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head><body><div class="bar"><button onclick="window.print()">🖨️ พิมพ์ / บันทึก PDF</button></div>'
+      +'<h2>รายเที่ยว (รายคัน) โครงการ'+xsEsc(short)+'</h2><div class="sub">'+xsEsc(tpRosDesc(D.f, D.q))+'<br>ค่าขนส่ง = คิวค่าบรรทุก × '+(D.rate>0?tpRosRateTxt(D.rate)+' บาท/คิว':'(ยังไม่ได้ใส่อัตรา)')+'</div>'+(tpRosBadMsg(D.all)?'<div class="sub" style="color:#b91c1c;font-weight:700">'+xsEsc(tpRosBadMsg(D.all))+'</div>':'')
+      +tpRosTable(D.rows, D.rate, false)+tpRosNote(D.all, D.f, D.rows)
+      +'<div class="sub" style="margin-top:12px">พิมพ์ '+xsEsc(xsTh(todayYMD()))+' โดย '+xsEsc(xsWho())+'</div></body></html>');
+    w.document.close();
+    if(D.changed) toast('ℹ️ หน้าพิมพ์'+tpRosUsed(D));
+  }).catch(function(e){ try{ w.close(); }catch(x){} if(e && e.stale) return; uiAlert('โหลดข้อมูลไม่ได้: '+(e.message||e)); });
+}
+function tpRosXlsx(){
+  if(!TP.proj || !TP.docs.length){ uiAlert('ยังไม่มีข้อมูล'); return; }
+  if(typeof XLSX==='undefined'){ uiAlert('ยังโหลดตัวทำ Excel ไม่เสร็จ — ลองใหม่อีกครั้ง'); return; }
+  tpRosFresh().then(function(D){
+    var c=xsPtCfg(D.proj), short=(c && c.rep && c.rep.short) || D.proj, T=tpRosTot(D.rows, D.rate);
+    var aoa=[['รายเที่ยว (รายคัน) โครงการ'+short], [tpRosDesc(D.f, D.q)], [],
+      ['ลำดับ','วันชั่ง','เวลาชั่ง','ทะเบียน','ประเภทรถ','ท่าทราย','บิลท่า','คิวจ่าย','หน้างานรับ','สถานะรับ','คิวค่าบรรทุก','ผู้รับเงินค่าขนส่ง','งวด','จ่ายค่าทรายในงวด','จ่ายค่าขนส่งในงวด','สถานะ','หมายเหตุ']];
+    D.rows.forEach(function(x){ var cut=x.per===TP_CUT;
+      var nn=tpRosQty(x.n);
+      aoa.push([(isFinite(nn) && nn>0 && nn%1===0) ? nn : '', x.wd?xsTh(x.wd):'', tpRosStr(x.wt), tpRosStr(x.plate), tpRosStr(x.vt), tpRosStr(x.sup), tpRosStr(x.bill||'ไม่มี'), xsR2(x.k), x.rd?xsTh(x.rd):'ไม่มี', tpRosStr(x.rs),
+        xsR2(x.fk), tpRosStr(x.fp), cut?'ตัดออก':x.per, tpRosStr(x.sp), tpRosStr(x.fper), (x._bad?'⚠ ข้อมูลผิดรูป · ':'')+(cut?'⚠ ตัดออก':tpRosStr(x.fs))+(!cut&&tpNextSand(x)?' · ทรายของ'+x.per+' (ค่าทรายจ่าย'+x.sp+')':''),
+        [x.sn,x.note].map(tpRosStr).filter(function(v){ return v.trim(); }).join(' · ')]); });
+    aoa.push([]);
+    if(T.err){ uiAlert('คำนวณยอดรวมไม่ได้ — มีตัวเลขใหญ่ผิดปกติในข้อมูล ให้ตรวจไฟล์แล้วนำเข้าใหม่'); return; }
+    aoa.push(['รวม (ไม่นับตัดออก)','','','','','', T.t+' เที่ยว', T.k, '', '', T.fk]);
+    aoa.push(['ค่าขนส่ง'+(D.rate>0?' (คิวค่าบรรทุก × '+D.rate+')':' (ยังไม่ได้ใส่อัตรา)'),'','','','','','', '', '', '', T.amt==null?'':T.amt]);
+    if(T.xt) aoa.push(['ตัดออก (ไม่นับในรวม)','','','','','', T.xt+' เที่ยว', T.xk, '', '', T.xfk, T.xamt!=null?'ค่าขนส่ง '+T.xamt:'']);
+    if(T.bad) aoa.push(['⚠ มี '+T.bad+' แถวที่ตัวเลข/วันที่ผิดรูป (นับเป็น 0) — ยอดรวมอาจไม่ครบ']);
+    if(tpRosBadMsg(D.all)) aoa.push([tpRosBadMsg(D.all)]);
+    var ws=XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols']=[{wch:6},{wch:11},{wch:7},{wch:10},{wch:9},{wch:12},{wch:12},{wch:9},{wch:11},{wch:10},{wch:11},{wch:26},{wch:8},{wch:10},{wch:10},{wch:22},{wch:40}];
+    var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'รายเที่ยว');
+    var nm=('รายเที่ยว_'+short+'_'+(D.f.per==='**'?'ทั้งหมด':D.f.per==='*'?'ทั้งหมดไม่รวมตัดออก':D.f.per)+(D.f.plate?'_'+D.f.plate:'')+(D.f.sup?'_'+D.f.sup:'')).replace(/[\\\/:*?"<>|\[\]\s]+/g,'_').slice(0,120)+'.xlsx';
+    XLSX.writeFile(wb, nm); toast(D.changed ? 'ℹ️ ดาวน์โหลด '+nm+' — '+tpRosUsed(D) : '✅ ดาวน์โหลด '+nm);
+  }).catch(function(e){ if(e && e.stale) return; uiAlert('ทำไฟล์ Excel ไม่ได้: '+(e.message||e)); });
 }
 </script>
 <style id="sb-css">
