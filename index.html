@@ -7954,16 +7954,28 @@ async function deletePayment(docNo){
     }
     return cuts;
   }
-  /* วาดเอกสารที่ความกว้าง A4 (ไม่ใช่จอมือถือ) ทีละหน้า · ตัดหน้าตรงรอยต่อแถว/กล่อง ไม่ตัดผ่านแถว กล่อง หรือบรรทัด
-     เฟรมที่ใช้วาดปิดสคริปต์ (sandbox) เอกสารจึงไม่ทำงานซ้ำ */
-  async function pvPdf(html, title){
-    await pvLibs();
+  /* เอาสคริปต์ / on… / javascript: ออกจากเอกสารก่อนวาด → เอกสารไม่ทำงานซ้ำ
+     (เดิมใช้ sandbox แต่ Safari บน iPhone ไม่ยิง onload ในเฟรมที่ปิดสคริปต์ → html2canvas ค้าง "กำลังทำ PDF" — 5 ธ.ค.69) */
+  function pvClean(html){
+    var doc=new DOMParser().parseFromString(String(html||''),'text/html');
+    Array.prototype.forEach.call(doc.querySelectorAll('script,noscript,template,iframe,frame,object,embed,base,meta[http-equiv]'), function(e){ e.remove(); });
+    Array.prototype.forEach.call(doc.querySelectorAll('*'), function(e){
+      for(var i=e.attributes.length-1;i>=0;i--){ var n=e.attributes[i].name, v=e.attributes[i].value;
+        if(/^on/i.test(n) || (/^(href|src|srcset|action|formaction|xlink:href)$/i.test(n) && /^\s*javascript:/i.test(v))) e.removeAttribute(n); }
+    });
+    return '<!doctype html>'+doc.documentElement.outerHTML;
+  }
+  /* วาดเอกสารที่ความกว้าง A4 (ไม่ใช่จอมือถือ) ทีละหน้า · ตัดหน้าตรงรอยต่อแถว/กล่อง ไม่ตัดผ่านแถว กล่อง หรือบรรทัด */
+  async function pvPdf(html, title, prog){
+    prog=prog||function(){};
+    prog('โหลดตัวทำ PDF…');
+    await pvWait(pvLibs(), 20000, 'โหลดตัวทำ PDF ไม่ทัน — เช็กอินเทอร์เน็ตแล้วลองใหม่');
+    prog('กำลังจัดหน้า…');
     var W=794, hf=document.createElement('iframe');
-    hf.setAttribute('sandbox','allow-same-origin');
     hf.style.cssText='position:fixed;left:-12000px;top:0;width:'+W+'px;height:1200px;border:0;opacity:0;pointer-events:none';
     document.body.appendChild(hf);
     try{
-      await pvWait(new Promise(function(res){ hf.onload=res; hf.srcdoc=html; }), 15000, 'เปิดเอกสารเพื่อทำ PDF ไม่สำเร็จ (ช้าเกินไป)');
+      await pvWait(new Promise(function(res){ hf.onload=res; hf.srcdoc=pvClean(html); }), 15000, 'เปิดเอกสารเพื่อทำ PDF ไม่สำเร็จ (ช้าเกินไป)');
       var d=hf.contentDocument;
       try{ await pvWait(d.fonts.ready, 5000); }catch(e){}
       await pvWait(Promise.all(Array.prototype.map.call(d.images, function(im){ return im.complete?1:new Promise(function(r){ im.onload=im.onerror=r; }); })), 8000);
@@ -7983,7 +7995,9 @@ async function deletePayment(docNo){
       for(var k=0;k<cuts.length-1;k++){
         var a=cuts[k], b=cuts[k+1]; if(b<=a) continue;   /* วาดทุกช่วง แม้สูงแค่ 1 จุด (ไม่ให้เนื้อหาหาย) */
         /* วาดทีละหน้า: ภาพแต่ละหน้าไม่เกิน ~1,600×2,300 จุด (iPhone รับได้) */
-        var cv=await window.html2canvas(d.body,{x:0,y:a,width:W,height:b-a,windowWidth:W,windowHeight:H,scrollX:0,scrollY:0,scale:2,backgroundColor:'#ffffff',useCORS:true,logging:false});
+        prog('กำลังทำ PDF หน้า '+(n+1)+'/'+(cuts.length-1)+'…');
+        /* กันค้างตลอดไป: หน้าละไม่เกิน 30 วินาที ไม่งั้นแจ้งผิดพลาด (ปุ่มกลับมากดใหม่ได้) */
+        var cv=await pvWait(window.html2canvas(d.body,{x:0,y:a,width:W,height:b-a,windowWidth:W,windowHeight:H,scrollX:0,scrollY:0,scale:2,backgroundColor:'#ffffff',useCORS:true,logging:false}), 30000, 'วาดหน้า '+(n+1)+' ไม่เสร็จ (ช้าเกินไป) — ปิดเอกสารแล้วลองใหม่');
         if(n++) pdf.addPage();
         pdf.addImage(cv.toDataURL('image/jpeg',0.92),'JPEG',M,M,cw,(b-a)*cw/W);
         cv.width=cv.height=0;
@@ -8051,7 +8065,7 @@ async function deletePayment(docNo){
       var snap=buf, t=ov.querySelector('#pvTitle').textContent;
       pdfBusy=true; pdfFile=null; pb.disabled=true; pb.textContent='⏳ กำลังทำ PDF…';
       try{
-        var f=await pvPdf(snap, t);
+        var f=await pvPdf(snap, t, function(m){ if(!fake.closed) pb.textContent='⏳ '+m; });
         if(fake.closed) return;
         pdfFile=f; pdfFor=snap;
         pb.textContent=(buf===snap)?'📤 แชร์ / บันทึก PDF':'📄 ทำไฟล์ PDF';
