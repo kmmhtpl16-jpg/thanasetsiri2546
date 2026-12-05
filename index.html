@@ -2144,6 +2144,17 @@ select{color-scheme:light;}
           <div class="brow" style="margin:8px 0"><button class="btn btn-gold" style="color:#fff" onclick="tpRosPrint()">🖨️ พิมพ์ / PDF</button><button class="btn btn-ghost" onclick="tpRosXlsx()">📊 ดาวน์โหลด Excel</button><button class="btn btn-ghost" onclick="tpRosReset()">ล้างตัวกรอง</button></div>
           <div id="tpRos"></div>
         </div>
+        <div class="card">
+          <div class="card-title">🧮 เทียบใบวางบิลรถร่วม</div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:6px">แนบไฟล์ใบวางบิลที่รถร่วม/นายหน้าส่งมา → จับคู่ทีละบรรทัดกับบิลชั่งท่าต้นทางและหน้างานรับในตารางรายเที่ยว · บรรทัดที่จับคู่ไม่ได้ = หักออก · จ่ายตามคิวบิลชั่งท่า · ไฟล์ไม่ถูกเก็บในระบบ</div>
+          <div class="frow" style="flex-wrap:wrap">
+            <label>ผู้รับเงิน <select id="tpBPay" class="xs-sel" onchange="tpBillDraw()"></select></label>
+            <label>งวด <select id="tpBPer" class="xs-sel" onchange="tpBillDraw()"><option value="*">ทุกงวด</option></select></label>
+            <label>ไฟล์ใบวางบิล (Excel) <input type="file" id="tpBFile" accept=".xlsx,.xls" onchange="tpBillFile(event)"></label>
+          </div>
+          <div class="brow" style="margin:8px 0"><button class="btn btn-gold" style="color:#fff" onclick="tpBillPrint()">🖨️ พิมพ์ / PDF ส่งรถร่วม</button><button class="btn btn-ghost" onclick="tpBillXlsx()">📊 ดาวน์โหลด Excel</button><button class="btn btn-ghost" onclick="tpBillReset()">ล้างไฟล์</button></div>
+          <div id="tpBOut"></div>
+        </div>
       </div>
 
       <!-- ── สมุดรายชื่อลูกค้า ── -->
@@ -14311,6 +14322,7 @@ function tpProjChanged(){
   var c=xsPtCfg(proj); document.getElementById('tpRate').value=(c && +c.freight>0) ? (+c.freight) : '';
   document.getElementById('tpStored').innerHTML='<span style="color:var(--muted)">กำลังโหลด…</span>';
   var tpRo=document.getElementById('tpRos'); if(tpRo){ if(proj) tpRo.innerHTML='<span style="color:var(--muted)">กำลังโหลด…</span>'; else tpRosDraw(); }   /* ไม่มีโครงการ = ว่าง + ล้างตัวกรอง (Codex ROS r1 กลาง 2, r2 เล็ก 1) */
+  var tpBo=document.getElementById('tpBOut'); if(tpBo) tpBo.innerHTML='<span style="color:var(--muted)">กำลังโหลด…</span>';   /* เปลี่ยนโครงการ = ไม่ให้ผลเทียบใบวางบิลของโครงการเดิมค้าง (Codex BILL r2) */
   if(!proj){ TP.seq++; TP.loadErr=''; tpDrawStored(); tpDrawRep(); return; }
   tpLoadProj(proj).then(function(){ if(TP.proj===proj){ tpDrawStored(); tpDrawRep(); } })
     .catch(function(e){ if(TP.proj===proj){ document.getElementById('tpStored').innerHTML='<div class="smsg err" style="display:block">❌ โหลดตารางรายเที่ยวไม่ได้: '+xsEsc(e.message||e)+'</div>'; tpDrawRep(); } });
@@ -14479,6 +14491,7 @@ function tpDrawRep(){
   var el=document.getElementById('tpRep'); if(!el) return;
   tpPerOpts();
   tpRosDraw();   /* ตารางรายคัน (5 ธ.ค. 69 17:10) */
+  tpBillDraw();   /* เทียบใบวางบิลรถร่วม (5 ธ.ค. 69) */
   var per=document.getElementById('tpPer').value, grp=document.getElementById('tpGrp').value;
   if(TP.loadErr){ el.innerHTML='<div class="smsg err" style="display:block">โหลดข้อมูลไม่ได้ — ยังออกรายงานไม่ได้</div>'; return; }
   if(!TP.docs.length || !per){ el.innerHTML='<span style="color:var(--muted)">ยังไม่มีข้อมูล</span>'; return; }
@@ -14895,6 +14908,244 @@ function tpRosXlsx(){
     var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'รายเที่ยว');
     var nm=('รายเที่ยว_'+short+'_'+(D.f.per==='**'?'ทั้งหมด':D.f.per==='*'?'ทั้งหมดไม่รวมตัดออก':D.f.per)+(D.f.plate?'_'+D.f.plate:'')+(D.f.sup?'_'+D.f.sup:'')).replace(/[\\\/:*?"<>|\[\]\s]+/g,'_').slice(0,120)+'.xlsx';
     XLSX.writeFile(wb, nm); toast(D.changed ? 'ℹ️ ดาวน์โหลด '+nm+' — '+tpRosUsed(D) : '✅ ดาวน์โหลด '+nm);
+  }).catch(function(e){ if(e && e.stale) return; uiAlert('ทำไฟล์ Excel ไม่ได้: '+(e.message||e)); });
+}
+/* ── เทียบใบวางบิลรถร่วม (คุณหลิงสั่ง 5 ธ.ค. 69: "จับคู่ทีละบรรทัด เพื่อแจ้งรถร่วมว่าบิลนี้จับคู่กับต้นทางจ่ายและปลายทางรับไม่ได้ เราจะหักออกจากยอดที่เขาแจ้งเบิกมา")
+   แนบไฟล์ใบวางบิลของรถร่วม (ลำดับ · วันที่ · ทะเบียน · คิว) → จับคู่ทีละบรรทัดกับตารางรายเที่ยวที่นำเข้าแล้ว (ผู้รับเงินเดียวกัน · มีบิลท่า + หน้างานรับ)
+   ตรง = จ่าย · ทะเบียน/วันที่ไม่เจอ = หักออก · จ่ายตามคิวค่าบรรทุกในตารางรายเที่ยว (คิวบิลท่า) · หน้านี้ไม่เขียนฐานข้อมูล ไฟล์ไม่ถูกเก็บ */
+var TPB={seq:0, file:'', sheet:'', P:null, proj:null};
+var TPB_DAY=1, TPB_TOL=0.30;   /* วันที่ต่างได้ไม่เกิน 1 วัน (ชั่งเย็น/ลงวันรับ) · คิวต่างได้ไม่เกิน 0.30 (เกิน 0.05 = ส้ม) */
+function tpBillNum(v){ if(typeof v==='number') return isFinite(v)?v:NaN; var s=xsXlTxt(v); return /^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/.test(s) ? parseFloat(s.replace(/,/g,'')) : NaN; }
+/* อ่านใบวางบิล: หาแถวหัวตาราง (ลำดับ + วันที่ + ทะเบียน + คิว/จำนวน) ใน 30 แถวแรก · แถวข้อมูล = ช่องลำดับเป็นเลขเต็ม · แถวรวม/ผลรวม (ลำดับไม่ใช่เลข) ข้าม */
+function tpBillParse(aoa){
+  var P={lines:[], bad:[], hdrErr:'', hdrRow:-1, skip:0};
+  var norm=function(v){ return String(v==null?'':v).replace(/\s+/g,''); }, col=null;
+  for(var i=0;i<Math.min(aoa.length,30);i++){
+    var h=(aoa[i]||[]).map(norm), c={n:-1,d:-1,p:-1,k:-1};
+    h.forEach(function(t,j){ if(c.n<0 && /^(ลำดับ|ลำดับที่|No\.?)$/i.test(t)) c.n=j; else if(c.d<0 && /^วันที่/.test(t)) c.d=j; else if(c.p<0 && /^ทะเบียน/.test(t)) c.p=j; else if(c.k<0 && /(คิว|จำนวน)/.test(t)) c.k=j; });
+    if(c.n>=0 && c.d>=0 && c.p>=0 && c.k>=0){ col=c; P.hdrRow=i; break; }
+  }
+  if(!col){ P.hdrErr='ไม่พบหัวตารางใบวางบิล (ต้องมีคอลัมน์ ลำดับ · วันที่ · ทะเบียน · จำนวน(คิว) ในแถวเดียวกัน)'; return P; }
+  var seen=Object.create(null);
+  for(var r=P.hdrRow+1;r<aoa.length;r++){
+    var a=aoa[r]||[], line=r+1, nv=a[col.n];
+    var n=tpBillNum(nv); if(!(Number.isSafeInteger(n) && n>0)) n=NaN;
+    if(!isFinite(n)){
+      if(!a.some(function(v){ return xsXlTxt(v)!==''; })) continue;   /* แถวว่าง */
+      /* แถวรวม/หัวกลุ่ม = ไม่มีทะเบียนและวันที่ · ถ้ามีทะเบียนหรือวันที่ แต่ลำดับอ่านไม่ได้ = หยุด (กันบรรทัดหายเงียบ — Codex BILL r1) */
+      if(xsXlTxt(a[col.p])!=='' || xsXlTxt(a[col.d])!=='') P.bad.push('แถว '+line+': ลำดับอ่านไม่ได้ ('+xsEsc(xsXlTxt(nv)||'ว่าง')+') แต่มีทะเบียน/วันที่ — ใส่เลขลำดับให้ครบ');
+      else P.skip++;
+      continue; }
+    var kr=tpBillNum(a[col.k]), x={line:line, n:n, d:tpRosYmd(xsXlDate(a[col.d])), p:xsXlPlate(a[col.p]), kr:kr, k:NaN}, why=[];
+    if(!x.d) why.push('วันที่อ่านไม่ได้');
+    if(!x.p) why.push('ไม่มีทะเบียน');
+    if(!(isFinite(kr) && kr>0 && kr<100)) why.push('คิวต้องเป็นตัวเลข 0–100');
+    if(seen[n]) why.push('ลำดับ '+n+' ซ้ำกับแถว '+seen[n]); else seen[n]=line;
+    if(why.length){ P.bad.push('แถว '+line+' (ลำดับ '+xsEsc(String(n))+'): '+why.join(' · ')); continue; }
+    x.k=xsR2(kr); P.lines.push(x);   /* kr = ค่าเต็มในไฟล์ (ใช้จับคู่) · k = 2 ตำแหน่งตามที่แสดงในใบวางบิล (ใช้คิดเงิน) */
+  }
+  if(P.lines.length>3000) P.bad.push('ใบวางบิลมี '+P.lines.length+' บรรทัด เกิน 3,000 บรรทัด');
+  return P;
+}
+function tpBillDays(a,b){ if(!tpRosYmd(a) || !tpRosYmd(b)) return 99; var g=Math.round((Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/864e5); return isFinite(g) ? g : 99; }
+/* จับคู่: ทะเบียนเดียวกัน · วันที่ใบวางบิล = วันชั่ง หรือ วันหน้างานรับ (ต่างได้ ≤1 วัน) · คิวต่าง ≤0.30 · เที่ยวหนึ่งจับได้บรรทัดเดียว
+   จับให้ได้มากที่สุด (เส้นทางสลับคู่ · ขั้น: คิว ≤0.02 วันตรง → ≤0.02 ต่าง 1 วัน → ≤0.05 → ≤0.30) · บรรทัดลำดับก่อนได้คู่ก่อน
+   คิวใกล้กันจนแยกไม่ได้ (เช่น 21.46 กับ 21.45 ต่อบิล 21.45) = บรรทัดหลังเป็นบรรทัดที่เกิน */
+/* หลักฐานครบ = มีบิลชั่งท่าต้นทาง (เลขบิล + วันชั่ง + คิวค่าบรรทุก) และหน้างานรับแล้ว (วันที่รับ + สถานะ รับแล้ว) · แถวผิดรูปไม่นับ (Codex BILL r2) */
+function tpBillEv(y){
+  if(y._bad) return 'ข้อมูลแถวผิดรูป';
+  if(!tpRosYmd(y.wd) || !tpRosStr(y.bill).trim() || !(+y.fk>0)) return 'ไม่มีบิลชั่งท่าต้นทาง';
+  if(!tpRosYmd(y.rd) || y.rs!=='รับแล้ว') return 'หน้างานไม่มีรายการรับ';
+  return '';
+}
+function tpBillMatch(lines, trips){
+  var byP=Object.create(null), L2T=new Array(lines.length).fill(-1), T2L=new Array(trips.length).fill(-1);
+  trips.forEach(function(y,j){ var p=tpRosStr(y.plate).replace(/\s+/g,''); (byP[p]=byP[p]||[]).push(j); });
+  var dayN=lines.map(function(){ return 0; }), evN=lines.map(function(){ return 0; }), evW=lines.map(function(){ return []; });   /* ไว้บอกเหตุผล */
+  var cand=lines.map(function(x,i){ var a=[];
+    (byP[x.p]||[]).forEach(function(j){ var y=trips[j];
+      var g=Math.min(Math.abs(tpBillDays(x.d,y.wd)), Math.abs(tpBillDays(x.d,y.rd))); if(!(g<=TPB_DAY)) return; dayN[i]++;
+      var ev=tpBillEv(y); if(ev){ evN[i]++; if(evW[i].length<2) evW[i].push('บิล '+(tpRosStr(y.bill)||'ไม่มี')+' '+ev); return; }
+      var df=Math.abs(x.kr-(+y.fk||0)); if(!(df<=TPB_TOL+1e-9)) return;
+      var st=(df<=0.02+1e-9) ? (g===0?0:1) : (df<=0.05+1e-9 ? 2+g : 4+g); a.push({j:j, g:g, df:df, st:st}); });
+    a.sort(function(p,q){ return p.st-q.st || p.df-q.df || p.j-q.j; }); return a; });
+  var order=lines.map(function(x,i){ return i; }).sort(function(a,b){ return lines[a].n-lines[b].n || a-b; });
+  for(var st=0; st<=5; st++){
+    order.forEach(function(i){ if(L2T[i]>=0) return; var seen=new Set();
+      var aug=function(u){ for(var c=0;c<cand[u].length;c++){ var e=cand[u][c]; if(e.st>st || seen.has(e.j)) continue; seen.add(e.j);
+          if(T2L[e.j]<0 || aug(T2L[e.j])){ L2T[u]=e.j; T2L[e.j]=u; return true; } } return false; };
+      aug(i); });
+  }
+  var res=lines.map(function(x,i){ var j=L2T[i], y=(j<0)?null:trips[j];
+    if(!y){ var same=(byP[x.p]||[]).length, why0;
+      if(!same) why0='ไม่มีเที่ยวของทะเบียน '+x.p+' ในตารางรายเที่ยวของผู้รับเงินนี้';
+      else if(!dayN[i]) why0='ไม่มีบิลชั่งท่าต้นทาง/รายการรับหน้างานของ '+x.p+' วันที่ '+xsTh(x.d)+' (±'+TPB_DAY+' วัน)';
+      else if(evN[i]===dayN[i]) why0='เที่ยวของ '+x.p+' ช่วงวันนั้นหลักฐานไม่ครบ ('+evW[i].join(' · ')+')';
+      else if(!cand[i].length) why0='มีเที่ยวของ '+x.p+' ช่วงวันนั้น '+dayN[i]+' เที่ยว แต่คิวต่างจากบิลท่าเกิน '+TPB_TOL.toFixed(2)+' คิวทุกเที่ยว';
+      else why0='เที่ยวของ '+x.p+' ช่วงวันนั้นที่หลักฐานครบและคิวใกล้กัน จับคู่กับบรรทัดอื่นในใบวางบิลครบแล้ว · ใกล้เคียง: '
+        +cand[i].slice(0,2).map(function(e){ var o=lines[T2L[e.j]], t=trips[e.j]; return 'บิล '+(t.bill||'ไม่มี')+' '+xsN(+t.fk||0)+' คิว จับคู่กับลำดับ '+o.n+' ('+xsN(o.k)+' คิว) แล้ว'; }).join(' · ');
+      return {x:x, y:null, cls:'bad', res:'จับคู่ไม่ได้ — หักออก', why:why0}; }
+    var df=xsR2(x.k-(+y.fk||0)), why=[], cls='ok', r='ตรง';
+    if(Math.abs(df)>0.05){ cls='warn'; r='ตรง (คิวต่าง)'; why.push('ใบวางบิล '+xsN(x.k)+' คิว · บิลท่า '+xsN(+y.fk||0)+' คิว (ต่าง '+(df>0?'+':'')+xsN(df)+') — จ่ายตามบิลท่า'); }
+    if(x.d!==y.wd){ if(cls==='ok'){ cls='date'; r='ตรง (วันที่ต่าง)'; } why.push(x.d===y.rd ? 'ใบวางบิลลงวันที่หน้างานรับ (ชั่ง '+xsTh(y.wd)+')' : 'ใบวางบิลลงวันที่ '+xsTh(x.d)+' · ชั่ง '+xsTh(y.wd)+(y.rd?' · หน้างานรับ '+xsTh(y.rd):'')); }
+    return {x:x, y:y, cls:cls, res:r, why:why.join(' · '), df:df}; });
+  var miss=trips.filter(function(y,j){ return T2L[j]<0; });
+  return {res:res, miss:miss};
+}
+/* เที่ยวที่ใช้เทียบ: ผู้รับเงินที่เลือก · ไม่นับตัดออก · ตามงวดที่เลือก */
+function tpBillTrips(all, fp, per){ return all.filter(function(y){ return y.per!==TP_CUT && tpRosStr(y.fp)===fp && (per==='*' || y.per===per); }); }
+function tpBillSum(M, rate){
+  var S={n:M.res.length, k:0, okN:0, okK:0, payK:0, badN:0, badK:0, warnN:0, dateN:0, missN:M.miss.length, missK:0};
+  M.res.forEach(function(r){ S.k+=r.x.k; if(r.y){ S.okN++; S.okK+=r.x.k; S.payK+=(+r.y.fk||0); if(r.cls==='warn') S.warnN++; if(r.cls==='date') S.dateN++; } else { S.badN++; S.badK+=r.x.k; } });
+  M.miss.forEach(function(y){ S.missK+=(+y.fk||0); });
+  ['k','okK','payK','badK','missK'].forEach(function(f){ S[f]=xsR2(S[f]); });
+  S.rate=rate; S.amtK=rate>0?xsR2(S.k*rate):null; S.amtBad=rate>0?xsR2(S.badK*rate):null; S.amtPay=rate>0?xsR2(S.payK*rate):null;
+  S.adjK=xsR2(S.payK-(S.k-S.badK)); S.amtAdj=rate>0?xsR2(S.amtPay-(S.amtK-S.amtBad)):null;   /* ยอดวางบิล − หักออก + ปรับตามคิวบิลท่า = ยอดจ่าย (Codex BILL r3) */
+  S.err=[S.k,S.payK,S.badK,S.amtK||0,S.amtPay||0].some(function(v){ return !isFinite(v) || Math.abs(v)>=1e13; });
+  return S;
+}
+var TPB_BG={ok:'rgba(220,252,231,.55)', date:'rgba(254,249,195,.7)', warn:'rgba(255,237,213,.85)', bad:'rgba(254,202,202,.8)'};
+function tpBillSumHtml(S, fp){
+  if(S.err) return '<div class="smsg err" style="display:block">⚠ คำนวณยอดรวมไม่ได้ — มีตัวเลขใหญ่ผิดปกติ</div>';
+  var A=function(v){ return v==null?'-':xsN(v); };
+  return (S.n && S.badN*2>S.n ? '<div class="smsg err" style="display:block;margin:4px 0">⚠ จับคู่ไม่ได้เกินครึ่ง ('+S.badN+' จาก '+S.n+' บรรทัด) — ตรวจว่าเลือกผู้รับเงิน งวด และโครงการถูกต้อง ก่อนส่งรายงานนี้</div>' : '')
+    +'<table class="tp-t" style="max-width:760px"><thead><tr><th>รายการ</th><th class="r">เที่ยว</th><th class="r">คิว</th><th class="r">ค่าขนส่ง'+(S.rate>0?' (×'+tpRosRateTxt(S.rate)+')':'')+'</th></tr></thead><tbody>'
+    +'<tr><td>ยอดที่ '+xsEsc(fp)+' วางบิลมา</td><td class="r">'+xsN(S.n,0)+'</td><td class="r">'+xsN(S.k)+'</td><td class="r">'+A(S.amtK)+'</td></tr>'
+    +'<tr style="background:'+TPB_BG.bad+'"><td><b>หักออก — จับคู่บิลท่าต้นทาง/หน้างานรับไม่ได้</b></td><td class="r"><b>'+xsN(S.badN,0)+'</b></td><td class="r"><b>'+xsN(S.badK)+'</b></td><td class="r"><b>'+A(S.amtBad)+'</b></td></tr>'
+    +'<tr><td>ปรับตามคิวบิลชั่งท่า (บรรทัดที่จับคู่ได้ คิวใบวางบิลต่างจากบิลท่า)</td><td class="r"></td><td class="r">'+(S.adjK>0?'+':'')+xsN(S.adjK)+'</td><td class="r">'+(S.amtAdj==null?'-':(S.amtAdj>0?'+':'')+xsN(S.amtAdj))+'</td></tr>'
+    +'<tr style="background:'+TPB_BG.ok+'"><td><b>ยอดที่จ่าย</b> (จับคู่ได้ · คิวตามบิลชั่งท่าต้นทาง)</td><td class="r"><b>'+xsN(S.okN,0)+'</b></td><td class="r"><b>'+xsN(S.payK)+'</b></td><td class="r"><b>'+A(S.amtPay)+'</b></td></tr>'
+    +'</tbody></table><div style="font-size:12px;color:var(--muted);margin-top:4px">คิวของบรรทัดที่จับคู่ได้ตามใบวางบิล '+xsN(S.okK)+' · ตามบิลท่า '+xsN(S.payK)+' (ต่าง '+xsN(xsR2(S.okK-S.payK))+' จากการปัดเศษ/คิวต่าง)'
+    +(S.dateN?' · วันที่ต่าง '+S.dateN+' บรรทัด (ไม่หัก)':'')+(S.warnN?' · คิวต่างเกิน 0.05 '+S.warnN+' บรรทัด (จ่ายตามบิลท่า)':'')
+    +(S.missN?' · <b style="color:#c2410c">เที่ยวของเราที่ไม่อยู่ในใบวางบิล '+S.missN+' เที่ยว '+xsN(S.missK)+' คิว</b>':'')+'</div>';
+}
+function tpBillTable(M){
+  var th='<tr><th>ลำดับ</th><th>วันที่</th><th>ทะเบียน</th><th class="r">คิว (ใบวางบิล)</th><th>ผลตรวจ</th><th>ท่าต้นทาง</th><th>บิลชั่งท่า</th><th>วันชั่ง</th><th class="r">คิวบิลท่า</th><th>หน้างานรับ</th><th>งวด</th><th>หมายเหตุ</th></tr>';
+  var body=M.res.map(function(r){ var x=r.x, y=r.y;
+    return '<tr style="background:'+TPB_BG[r.cls]+'"><td>'+x.n+'</td><td style="white-space:nowrap">'+xsEsc(xsTh(x.d))+'</td><td style="white-space:nowrap"><b>'+xsEsc(x.p)+'</b></td><td class="r">'+xsN(x.k)+'</td>'
+      +'<td style="white-space:nowrap"><b>'+xsEsc(r.res)+'</b></td><td>'+xsEsc(y?y.sup:'—')+'</td><td style="white-space:nowrap">'+xsEsc(y?(y.bill||'ไม่มี'):'ไม่มี')+'</td><td style="white-space:nowrap">'+xsEsc(y?xsTh(y.wd):'—')+(y&&y.wt?' <span style="font-size:11px;color:#666">'+xsEsc(y.wt)+'</span>':'')+'</td>'
+      +'<td class="r">'+(y?xsN(+y.fk||0):'—')+'</td><td style="white-space:nowrap">'+(y?tpRosRd(y):'<span style="color:#b91c1c">ไม่มีในรายการรับ</span>')+'</td><td style="white-space:nowrap">'+xsEsc(y?y.per:'—')+'</td>'
+      +'<td style="font-size:12px;min-width:200px">'+xsEsc(r.why||'')+'</td></tr>'; }).join('');
+  return '<table class="tp-t tp-ros"><thead>'+th+'</thead><tbody>'+(body||'<tr><td colspan="12" style="text-align:center;color:#888">ไม่มีบรรทัด</td></tr>')+'</tbody></table>';
+}
+function tpBillMissHtml(M){
+  if(!M.miss.length) return '';
+  return '<div class="tp-n" style="margin-top:8px;font-size:12px;border:1px dashed #fdba74;padding:6px;border-radius:4px"><b>เที่ยวของเราที่ไม่อยู่ในใบวางบิล</b> (ใบวางบิลอาจยังไม่ครบ หรือเลือกงวดกว้างเกิน) '+M.miss.length+' เที่ยว<br>'
+    +M.miss.slice(0,200).map(function(y){ return xsEsc(xsTh(y.wd)+' · '+y.plate+' · '+y.sup+' บิล '+(y.bill||'ไม่มี')+' · '+xsN(+y.fk||0)+' คิว · หน้างานรับ '+(y.rd?xsTh(y.rd):'ไม่มี')+' · '+y.per); }).join('<br>')+(M.miss.length>200?'<br>…อีก '+(M.miss.length-200)+' เที่ยว':'')+'</div>';
+}
+function tpBillFile(ev){
+  var f=ev.target.files&&ev.target.files[0]; if(!f) return;
+  var seq=++TPB.seq, proj=TP.proj; TPB.P=null; TPB.file=''; TPB.sheet=''; TPB.others=[]; TPB.proj=proj;
+  var el=document.getElementById('tpBOut'); if(!el) return; el.innerHTML='<span style="color:var(--muted)">กำลังอ่านไฟล์…</span>';
+  if(!/\.xlsx?$/i.test(f.name||'')){ el.innerHTML='<div class="smsg err" style="display:block">❌ รับเฉพาะไฟล์ Excel (.xlsx / .xls) — ไฟล์ '+xsEsc(f.name||'')+' ไม่ใช่</div>'; ev.target.value=''; return; }
+  if(typeof XLSX==='undefined'){ el.innerHTML='<div class="smsg err" style="display:block">ยังโหลดตัวอ่าน Excel ไม่เสร็จ — ลองใหม่อีกครั้ง</div>'; return; }
+  var fr=new FileReader();
+  fr.onload=function(e){ if(seq!==TPB.seq || TP.proj!==proj) return;
+    try{
+      var wb=XLSX.read(new Uint8Array(e.target.result),{type:'array'}), ok=[];
+      var full=[];   /* แผ่นที่มีข้อมูล (ไม่ว่าง) ทุกแผ่น */
+      wb.SheetNames.forEach(function(nm){ var aoa=XLSX.utils.sheet_to_json(wb.Sheets[nm],{header:1,defval:'',raw:true});
+        if(aoa.some(function(r){ return (r||[]).some(function(v){ return xsXlTxt(v)!==''; }); })) full.push(nm);
+        var P=tpBillParse(aoa); if(!P.hdrErr && (P.lines.length || P.bad.length)) ok.push({nm:nm, P:P}); });
+      if(!ok.length){ el.innerHTML='<div class="smsg err" style="display:block">❌ '+xsEsc(tpBillParse([]).hdrErr)+'</div>'; return; }
+      /* หลายแผ่นมีหัวตาราง = ใช้แผ่นแรก และแจ้งชื่อแผ่นอื่นให้เห็น (Codex BILL r1) */
+      TPB.P=ok[0].P; TPB.sheet=ok[0].nm; TPB.others=full.filter(function(nm){ return nm!==ok[0].nm; });   /* ทุกแผ่นที่มีข้อมูลแต่ไม่ได้ตรวจ (Codex BILL r3) */ TPB.file=f.name; tpBillDraw();
+    }catch(err){ el.innerHTML='<div class="smsg err" style="display:block">❌ อ่านไฟล์ไม่ได้: '+xsEsc(err.message||err)+'</div>'; }
+  };
+  fr.onerror=function(){ if(seq===TPB.seq) el.innerHTML='<div class="smsg err" style="display:block">❌ อ่านไฟล์ไม่ได้</div>'; };
+  fr.readAsArrayBuffer(f);
+}
+function tpBillReset(){ TPB.seq++; TPB.P=null; TPB.file=''; TPB.sheet=''; TPB.others=[]; TPB.proj=null; var fi=document.getElementById('tpBFile'); if(fi) fi.value=''; tpBillDraw(); }
+function tpBillF(){ return {fp:tpRosVal('tpBPay'), per:tpRosVal('tpBPer')||'*'}; }
+function tpBillOpts(all){
+  var pe=document.getElementById('tpBPer'), pa=document.getElementById('tpBPay'); if(!pe || !pa) return;
+  var cp=pe.value||'*', pers=TP.docs.map(function(d){ return d.per; }).filter(function(p){ return p!==TP_CUT; });
+  pe.innerHTML='<option value="*">ทุกงวด</option>'+pers.map(function(p){ return '<option value="'+xsEsc(p)+'">'+xsEsc(p)+'</option>'; }).join('');
+  pe.value=(cp==='*' || pers.indexOf(cp)>=0) ? cp : '*';
+  var cur=pa.value, fps=tpRosUniq(all.filter(function(y){ return y.per!==TP_CUT; }),'fp');
+  pa.innerHTML='<option value="">— เลือกผู้รับเงิน —</option>'+fps.map(function(v){ return '<option value="'+xsEsc(v)+'">'+xsEsc(v)+'</option>'; }).join('');
+  pa.value=(cur && fps.indexOf(cur)>=0) ? cur : '';
+}
+function tpBillDraw(){
+  var el=document.getElementById('tpBOut'); if(!el) return;
+  try{ tpBillDraw0(el); }catch(e){ el.innerHTML='<div class="smsg err" style="display:block">แสดงผลเทียบไม่ได้: '+xsEsc((e&&e.message)||e)+'</div>'; }
+}
+function tpBillDraw0(el){
+  if(TPB.proj && TPB.proj!==TP.proj){ TPB.seq++; TPB.P=null; TPB.file=''; TPB.sheet=''; TPB.others=[]; TPB.proj=null; var fi=document.getElementById('tpBFile'); if(fi) fi.value=''; }   /* เปลี่ยนโครงการ = ล้างไฟล์ */
+  var all=(TP.proj && !TP.loadErr) ? tpRosRows(TP.docs) : []; tpBillOpts(all);
+  if(!TP.proj || TP.loadErr || !TP.docs.length){ el.innerHTML='<span style="color:var(--muted)">ยังไม่มีตารางรายเที่ยวของโครงการนี้</span>'; return; }
+  var f=tpBillF(), P=TPB.P;
+  if(!P){ el.innerHTML='<span style="color:var(--muted)">เลือกผู้รับเงิน แล้วแนบไฟล์ใบวางบิลที่รถร่วมส่งมา (Excel: ลำดับ · วันที่ · ทะเบียน · จำนวน(คิว))</span>'; return; }
+  var head='<div style="font-size:12px;color:var(--muted);margin:4px 0">ไฟล์ '+xsEsc(TPB.file)+' · แผ่น '+xsEsc(TPB.sheet)+' · '+xsN(P.lines.length,0)+' บรรทัด'+(P.skip?' · ข้ามแถวรวม (ไม่มีทะเบียน/วันที่) '+P.skip+' แถว':'')+'</div>'
+    +((TPB.others||[]).length?'<div class="smsg warn" style="display:block;margin:4px 0">⚠ ไฟล์นี้มีหลายแผ่นที่มีข้อมูล — ตรวจเฉพาะแผ่น "'+xsEsc(TPB.sheet)+'" · ไม่ได้ตรวจ: '+TPB.others.map(xsEsc).join(', ')+' (ถ้าใบวางบิลอยู่หลายแผ่น ให้รวมเป็นแผ่นเดียว หรือแยกไฟล์แล้วแนบทีละไฟล์)</div>':'');
+  if(P.bad.length){ el.innerHTML=head+'<div class="smsg err" style="display:block">❌ ใบวางบิลมีบรรทัดที่อ่านไม่ได้ '+P.bad.length+' บรรทัด — แก้ไฟล์แล้วแนบใหม่<br>'+P.bad.slice(0,15).join('<br>')+(P.bad.length>15?'<br>…อีก '+(P.bad.length-15):'')+'</div>'; return; }
+  if(!f.fp){ el.innerHTML=head+'<div class="smsg" style="display:block">เลือกผู้รับเงินที่ส่งใบวางบิลนี้ก่อน</div>'; return; }
+  var M=tpBillMatch(P.lines, tpBillTrips(all, f.fp, f.per)), S=tpBillSum(M, tpRate());
+  el.innerHTML=head+(tpRosBadMsg(all)?tpRosBadMsg(all, true)+'<div class="smsg err" style="display:block;margin:4px 0">ปิดพิมพ์/Excel ของการ์ดนี้จนกว่าจะนำเข้าตารางรายเที่ยวใหม่</div>':'')+tpBillSumHtml(S, f.fp)
+    +'<div style="font-size:12px;margin:8px 0 4px">สี: <span style="background:'+TPB_BG.ok+';padding:1px 6px">ตรง</span> <span style="background:'+TPB_BG.date+';padding:1px 6px">วันที่ต่าง (ไม่หัก)</span> <span style="background:'+TPB_BG.warn+';padding:1px 6px">คิวต่าง (จ่ายตามบิลท่า)</span> <span style="background:'+TPB_BG.bad+';padding:1px 6px">หักออก</span></div>'
+    +'<div class="table-wrap" style="overflow-x:auto;max-width:100%">'+tpBillTable(M)+'</div>'+tpBillMissHtml(M);
+}
+/* พิมพ์ / Excel: โหลดตารางรายเที่ยวล่าสุดก่อน แล้วเทียบใหม่ด้วยค่าตอนกด */
+function tpBillFresh(){
+  var P=TPB.P, f=tpBillF(), proj=TP.proj, rate=tpRate(), file=TPB.file, sheet=TPB.sheet, others=(TPB.others||[]).slice();
+  if(!proj || !P) return Promise.reject(new Error('ยังไม่ได้แนบใบวางบิล'));
+  if(TPB.proj!==proj) return Promise.reject(new Error('ใบวางบิลแนบไว้กับโครงการอื่น — แนบไฟล์ใหม่ในโครงการนี้'));
+  if(P.bad.length) return Promise.reject(new Error('ใบวางบิลมีบรรทัดที่อ่านไม่ได้ — แก้ไฟล์ก่อน'));
+  if(!f.fp) return Promise.reject(new Error('เลือกผู้รับเงินก่อน'));
+  var req=++TPR.req;
+  return tpLoadProj(proj).then(function(docs){
+    if(req!==TPR.req){ var se=new Error('stale'); se.stale=true; throw se; }
+    if(TP.proj!==proj || TPB.P!==P || TPB.proj!==proj) throw new Error('มีการเปลี่ยนโครงการหรือไฟล์ระหว่างนี้ — กดใหม่อีกครั้ง');
+    var all=tpRosRows(docs);
+    if(tpRosBadMsg(all)) throw new Error('ตารางรายเที่ยวมีข้อมูลผิดรูป — นำเข้าไฟล์ใหม่ก่อนออกรายงานส่งรถร่วม');
+    var M=tpBillMatch(P.lines, tpBillTrips(all, f.fp, f.per));
+    tpDrawStored(); tpDrawRep();
+    return {proj:proj, f:f, rate:rate, file:file, sheet:sheet, others:others, all:all, M:M, S:tpBillSum(M, rate)};
+  });
+}
+function tpBillTitle(D){ var c=xsPtCfg(D.proj), short=(c && c.rep && c.rep.short) || D.proj; return {short:short, sub:'ผู้รับเงิน '+D.f.fp+' · '+(D.f.per==='*'?'ทุกงวด':D.f.per)+' · ไฟล์ใบวางบิล '+D.file+' แผ่น '+D.sheet+(D.others.length?' (ไฟล์มีแผ่นอื่นที่ไม่ได้ตรวจ: '+D.others.join(', ')+')':'')}; }
+function tpBillPrint(){
+  if(!TPB.P){ uiAlert('แนบไฟล์ใบวางบิลก่อน'); return; }
+  var w=window.open('','_blank'); if(!w){ uiAlert('เบราว์เซอร์บล็อกหน้าต่างใหม่ — อนุญาต pop-up แล้วกดอีกครั้ง'); return; }
+  try{ w.document.body.innerHTML='<p style="font-family:sans-serif;padding:24px">กำลังโหลดข้อมูลล่าสุด…</p>'; }catch(e){}
+  tpBillFresh().then(function(D){
+    if(w.closed) return; var T=tpBillTitle(D);
+    if(D.S.err){ try{ w.close(); }catch(x){} uiAlert('คำนวณยอดรวมไม่ได้ — มีตัวเลขใหญ่ผิดปกติ'); return; }
+    w.document.open(); w.document.write('<!doctype html><html lang="th"><head><meta charset="utf-8"><title>'+xsEsc('ผลตรวจใบวางบิล '+D.f.fp+' '+T.short)+'</title><style>'
+      +'body{font-family:Sarabun,"TH Sarabun New",Tahoma,sans-serif;font-size:13px;color:#111;margin:14px}h2{margin:0 0 2px;font-size:19px}'
+      +'.sub{color:#555;font-size:12px;margin-bottom:6px}table.tp-t{border-collapse:collapse;width:100%;margin-bottom:8px}.tp-t th,.tp-t td{border:1px solid #bbb;padding:2px 5px;vertical-align:top}.tp-t thead th{background:#eee}'
+      +'.r{text-align:right}.bar{margin-bottom:10px}@page{size:A4 landscape;margin:10mm}@media print{.bar{display:none}tr{break-inside:avoid}thead{display:table-header-group}}'
+      +'*{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head><body><div class="bar"><button onclick="window.print()">🖨️ พิมพ์ / บันทึก PDF</button></div>'
+      +'<h2>ผลตรวจใบวางบิลค่าขนส่ง — '+xsEsc(D.f.fp)+' · โครงการ'+xsEsc(T.short)+'</h2><div class="sub">'+xsEsc(T.sub)+'<br>ตรวจทุกบรรทัดกับบิลชั่งของท่าต้นทางและรายการรับทรายของหน้างาน · บรรทัดที่จับคู่ไม่ได้ = หักออก · จ่ายตามคิวบิลชั่งท่าต้นทาง</div>'
+      +(tpRosBadMsg(D.all)?'<div class="sub" style="color:#b91c1c;font-weight:700">'+xsEsc(tpRosBadMsg(D.all))+'</div>':'')
+      +tpBillSumHtml(D.S, D.f.fp).replace(/color:var\(--muted\)/g,'color:#555')+tpBillTable(D.M)+tpBillMissHtml(D.M)
+      +'<div class="sub" style="margin-top:12px">ตรวจโดย หจก.ธนเศรษฐ์ศิริ 2546 · พิมพ์ '+xsEsc(xsTh(todayYMD()))+' โดย '+xsEsc(xsWho())+'</div></body></html>');
+    w.document.close();
+  }).catch(function(e){ try{ w.close(); }catch(x){} if(e && e.stale) return; uiAlert('โหลดข้อมูลไม่ได้: '+(e.message||e)); });
+}
+function tpBillXlsx(){
+  if(!TPB.P){ uiAlert('แนบไฟล์ใบวางบิลก่อน'); return; }
+  if(typeof XLSX==='undefined'){ uiAlert('ยังโหลดตัวทำ Excel ไม่เสร็จ — ลองใหม่อีกครั้ง'); return; }
+  tpBillFresh().then(function(D){
+    var T=tpBillTitle(D), S=D.S;
+    if(S.err){ uiAlert('คำนวณยอดรวมไม่ได้ — มีตัวเลขใหญ่ผิดปกติ'); return; }
+    var rt=S.rate>0?' (×'+S.rate+')':'';
+    var aoa=[['ผลตรวจใบวางบิลค่าขนส่ง — '+D.f.fp+' · โครงการ'+T.short], [T.sub], ['บรรทัดที่จับคู่บิลชั่งท่าต้นทาง/รายการรับหน้างานไม่ได้ = หักออก · จ่ายตามคิวบิลชั่งท่าต้นทาง'], [],
+      ['รายการ','เที่ยว','คิว','ค่าขนส่ง'+rt],
+      ['ยอดที่วางบิลมา', S.n, S.k, S.amtK==null?'':S.amtK],
+      ['หักออก — จับคู่ไม่ได้', S.badN, S.badK, S.amtBad==null?'':S.amtBad],
+      ['ปรับตามคิวบิลชั่งท่า (คิวใบวางบิลต่างจากบิลท่า)', '', S.adjK, S.amtAdj==null?'':S.amtAdj],
+      ['ยอดที่จ่าย (คิวตามบิลชั่งท่า)', S.okN, S.payK, S.amtPay==null?'':S.amtPay], [],
+      ['ลำดับ','วันที่ (ใบวางบิล)','ทะเบียน','คิว (ใบวางบิล)','ผลตรวจ','ท่าต้นทาง','บิลชั่งท่า','วันชั่ง','เวลาชั่ง','คิวบิลท่า','ต่าง (ใบวางบิล − บิลท่า)','หน้างานรับ','สถานะหน้างาน','งวด','หมายเหตุ']];
+    D.M.res.forEach(function(r){ var x=r.x, y=r.y;
+      aoa.push([x.n, xsTh(x.d), x.p, x.k, r.res, y?y.sup:'', y?(y.bill||'ไม่มี'):'ไม่มี', y?xsTh(y.wd):'', y?tpRosStr(y.wt):'', y?xsR2(+y.fk||0):'', y?r.df:'', y&&y.rd?xsTh(y.rd):'ไม่มี', y?tpRosStr(y.rs):'ไม่มีในรายการรับ', y?y.per:'', r.why||'']); });
+    if(D.M.miss.length){ aoa.push([]); aoa.push(['เที่ยวของเราที่ไม่อยู่ในใบวางบิล '+D.M.miss.length+' เที่ยว']);
+      D.M.miss.forEach(function(y){ aoa.push(['', '', tpRosStr(y.plate), '', '', tpRosStr(y.sup), tpRosStr(y.bill||'ไม่มี'), xsTh(y.wd), tpRosStr(y.wt), xsR2(+y.fk||0), '', y.rd?xsTh(y.rd):'ไม่มี', tpRosStr(y.rs), y.per, '']); }); }
+    if(tpRosBadMsg(D.all)) aoa.push([tpRosBadMsg(D.all)]);
+    var ws=XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols']=[{wch:30},{wch:12},{wch:10},{wch:10},{wch:18},{wch:11},{wch:13},{wch:11},{wch:7},{wch:9},{wch:10},{wch:11},{wch:12},{wch:8},{wch:60}];
+    var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'ผลตรวจใบวางบิล');
+    var nm=('ผลตรวจใบวางบิล_'+D.f.fp+'_'+T.short+'_'+(D.f.per==='*'?'ทุกงวด':D.f.per)).replace(/[\\\/:*?"<>|\[\]\s]+/g,'_').slice(0,120)+'.xlsx';
+    XLSX.writeFile(wb, nm); toast('✅ ดาวน์โหลด '+nm);
   }).catch(function(e){ if(e && e.stale) return; uiAlert('ทำไฟล์ Excel ไม่ได้: '+(e.message||e)); });
 }
 </script>
