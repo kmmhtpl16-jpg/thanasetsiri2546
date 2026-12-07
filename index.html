@@ -1189,6 +1189,7 @@ select{color-scheme:light;}
             <div><label class="vr-lb" for="fa-amt">จำนวนเงิน (บาท)</label><input type="number" inputmode="decimal" min="0" step="1" class="vr-in fa-amt" id="fa-amt" placeholder="0"></div>
             <div><label class="vr-lb">จ่ายเป็น</label><div class="vr-seg" id="fa-method"><button type="button" data-v="cash" class="on" onclick="vrSeg('fa-method',this)">💵 เงินสด</button><button type="button" data-v="transfer" onclick="vrSeg('fa-method',this)">🏦 โอน</button></div></div>
             <div class="fa-note"><label class="vr-lb" for="fa-note">หมายเหตุ <span class="vr-mut">(ไม่บังคับ เช่น ทะเบียน / ชื่อคนขับ / ค่าอะไร)</span></label><input type="text" class="vr-in" id="fa-note" placeholder="เช่น 81-5080 คนขับเบิกค่าข้าว"></div>
+            <div class="fa-slip"><label class="vr-lb" for="fa-slip">สลิปโอน <span class="vr-mut">(ไม่บังคับ · เลือกได้หลายรูป · แนบเพิ่มทีหลังได้ในประวัติ)</span></label><input type="file" accept="image/*" multiple class="vr-in" id="fa-slip" onchange="faSlipLbl()"><div id="fa-slip-lbl" class="fa-n"></div></div>
           </div>
           <div class="vr-actions"><button type="button" class="vr-save" id="fa-save" onclick="faSave()">💾 บันทึกการเบิก</button><div id="fa-msg" class="smsg vr-msg"></div></div>
         </div>
@@ -1199,7 +1200,7 @@ select{color-scheme:light;}
         <div class="card vr-card">
           <div class="vr-head"><div class="vr-title">📋 ประวัติการเบิก</div>
             <div class="vr-seg vr-sm fa-flt" id="fa-flt"><button type="button" data-v="open" class="on" onclick="faFilter(this)">ยังไม่หัก</button><button type="button" data-v="all" onclick="faFilter(this)">ทั้งหมด</button></div></div>
-          <div class="table-wrap"><table class="fa-t"><thead><tr><th>วันที่</th><th>เจ้าของรถ</th><th class="r">จำนวนเงิน</th><th>จ่ายเป็น</th><th>หมายเหตุ</th><th>สถานะ</th><th></th></tr></thead><tbody id="fa-tbody"></tbody></table></div>
+          <div class="table-wrap"><table class="fa-t"><thead><tr><th>วันที่</th><th>เจ้าของรถ</th><th class="r">จำนวนเงิน</th><th>จ่ายเป็น</th><th>หมายเหตุ</th><th>สลิป</th><th>สถานะ</th><th></th></tr></thead><tbody id="fa-tbody"></tbody></table></div>
         </div>
       </div>
 
@@ -7857,11 +7858,19 @@ function faSave(){
   if(!(amt>0)){ setMsg('fa-msg','❌ ใส่จำนวนเงิน','err'); document.getElementById('fa-amt').focus(); return; }
   var b=document.getElementById('fa-save'); b.disabled=true;
   var rec={date:date,owner:owner,amount:amt,remaining:amt,method:method,note:note,status:'open',deductions:[],createdAt:new Date().toISOString(),createdBy:(typeof curEmail!=='undefined'?curEmail:'')};
-  db.collection('freight_advances').add(rec).then(function(){
-    setMsg('fa-msg','✅ บันทึกเบิก '+owner+' '+amt.toLocaleString('th-TH')+' บาท ('+(method==='cash'?'เงินสด':'โอน')+') — จะหักในใบจ่ายรอบถัดไป','ok');
+  var files=faSlipFiles(); if(files===null){ b.disabled=false; return; }
+  if(files.length) setMsg('fa-msg','⏳ กำลังย่อสลิป '+files.length+' รูป…','');
+  faSlipShrinkAll(files).then(function(imgs){
+    var ref=db.collection('freight_advances').doc(), batch=db.batch();
+    rec.slips=faSlipPut(batch,ref.id,imgs);
+    batch.set(ref,rec);
+    return batch.commit();
+  }).then(function(){
+    var fi=document.getElementById('fa-slip'); if(fi) fi.value=''; faSlipLbl();
+    setMsg('fa-msg','✅ บันทึกเบิก '+owner+' '+amt.toLocaleString('th-TH')+' บาท ('+(method==='cash'?'เงินสด':'โอน')+')'+((rec.slips||[]).length?' · สลิป '+rec.slips.length+' รูป':'')+' — จะหักในใบจ่ายรอบถัดไป','ok');
     document.getElementById('fa-amt').value=''; document.getElementById('fa-note').value='';
     if(faCb) faCb.set(''); 
-  }).catch(function(e){ setMsg('fa-msg','❌ '+e.message+(String(e.message).indexOf('ermission')>=0?' (ต้องเพิ่มสิทธิ์ freight_advances ใน Firebase rules)':''),'err'); })
+  }).catch(function(e){ var m=(e&&e.message)||String(e); setMsg('fa-msg','❌ ยังไม่ได้บันทึก: '+m+(m.indexOf('ermission')>=0?' (ต้องเพิ่มสิทธิ์ใน Firebase rules)':''),'err'); })
     .then(function(){ b.disabled=false; });
 }
 function faFilter(b){ vrSeg('fa-flt',b); faFlt=b.dataset.v; faDraw(); }
@@ -7881,14 +7890,111 @@ function faDraw(){
     var st=done?'<span class="fa-st ok">✓ หักแล้ว'+(ded?' · '+vrEsc(ded):'')+'</span>':part?'<span class="fa-st part">หักบางส่วน · เหลือ '+m(rem)+'</span>':'<span class="fa-st open">รอหัก</span>';
     var canDel=!(a.deductions||[]).length;
     return '<tr><td data-l="วันที่">'+vrBE(a.date)+'</td><td data-l="เจ้าของรถ"><b>'+vrEsc(a.owner)+'</b></td><td class="r" data-l="จำนวนเงิน"><b>'+m(a.amount)+'</b></td>'
-      +'<td data-l="จ่ายเป็น">'+(a.method==='transfer'?'🏦 โอน':'💵 เงินสด')+'</td><td data-l="หมายเหตุ" class="fa-n">'+vrEsc(a.note||'')+'</td><td data-l="สถานะ">'+st+'</td>'
+      +'<td data-l="จ่ายเป็น">'+(a.method==='transfer'?'🏦 โอน':'💵 เงินสด')+'</td><td data-l="หมายเหตุ" class="fa-n">'+vrEsc(a.note||'')+'</td><td data-l="สลิป">'+faSlipCell(a)+'</td><td data-l="สถานะ">'+st+'</td>'
       +'<td class="r">'+(canDel?'<button type="button" class="vr-rb vr-del" data-id="'+a._id+'" onclick="faDel(this.dataset.id)" title="ลบรายการนี้ (บันทึกผิด)">🗑️</button>':'')+'</td></tr>';
-  }).join(''):'<tr class="vr-empty"><td colspan="7">'+(faFlt==='open'?'ไม่มีรายการรอหัก':'ยังไม่มีการเบิก')+'</td></tr>';
+  }).join(''):'<tr class="vr-empty"><td colspan="8">'+(faFlt==='open'?'ไม่มีรายการรอหัก':'ยังไม่มีการเบิก')+'</td></tr>';
 }
 async function faDel(id){
   var a=frAdv.filter(function(x){ return x._id===id; })[0]; if(!a) return;
   if(!(await uiConfirm('ลบรายการเบิก '+a.owner+' '+(+a.amount).toLocaleString('th-TH')+' บาท (วันที่ '+vrBE(a.date)+') ?'))) return;
-  db.collection('freight_advances').doc(id).delete().then(function(){ toast('🗑️ ลบรายการเบิกแล้ว',2000); }).catch(function(e){ toast('❌ '+e.message,4000); });
+  var ref=db.collection('freight_advances').doc(id);
+  db.runTransaction(function(tx){ return tx.get(ref).then(function(d){
+    if(!d.exists) throw new Error('รายการนี้ถูกลบไปแล้ว');
+    var cur=d.data(); if((cur.deductions||[]).length) throw new Error('รายการนี้ถูกหักในใบจ่ายแล้ว ลบไม่ได้');
+    faSlipIds(cur,id).forEach(function(sid){ tx.delete(db.collection('os_slips_blob').doc(sid)); });
+    tx.delete(ref);
+  }); }).then(function(){ toast('🗑️ ลบรายการเบิกแล้ว',2000); }).catch(function(e){ toast('❌ '+((e&&e.message)||e),4000); });
+}
+/* ── สลิปเบิกล่วงหน้า (7 ธ.ค.69) — รูปอยู่ os_slips_blob/{fa_<idเบิก>_<สุ่ม>} · เบิกเก็บ slips:[{id,at}] ── */
+var FA_SLIP_MAX=6, FA_SLIP_TOTAL=12, FA_SLIP_BYTES=900000;
+// รหัสสลิปต้องขึ้นต้นด้วย fa_<idเบิกนี้>_ เท่านั้น (กันลบรูปของรายการอื่น)
+function faSlipIds(a,advId){ advId=advId||(a&&a._id)||''; if(!/^[A-Za-z0-9]{1,40}$/.test(advId)) return [];
+  var pre='fa_'+advId+'_';
+  return ((a&&a.slips)||[]).map(function(x){ return x&&x.id; }).filter(function(id){ return typeof id==='string'&&id.indexOf(pre)===0&&/^[a-z0-9]{6,12}$/.test(id.slice(pre.length)); }); }
+function faSlipFiles(){
+  var fi=document.getElementById('fa-slip'), f=[].slice.call((fi&&fi.files)||[]);
+  if(f.length>FA_SLIP_MAX){ setMsg('fa-msg','❌ แนบได้ครั้งละไม่เกิน '+FA_SLIP_MAX+' รูป','err'); return null; }
+  return f;
+}
+function faSlipLbl(){ var fi=document.getElementById('fa-slip'), l=document.getElementById('fa-slip-lbl'); if(!l) return; var n=(fi&&fi.files&&fi.files.length)||0; l.textContent=n?('📎 เลือกแล้ว '+n+' รูป'):''; }
+// ย่อทีละรูป · รอไม่เกิน 30 วิ/รูป (กันค้าง) · ใหญ่เกิน ~900KB = ไม่บันทึก (เอกสาร Firestore จำกัด 1MB)
+async function faSlipShrinkAll(files){ var out=[];
+  for(var i=0;i<files.length;i++){
+    var no=i+1, tm=null, r;
+    try{ r=await Promise.race([prSlipShrink(files[i]),new Promise(function(_,rej){ tm=setTimeout(function(){ rej(new Error('ย่อรูปที่ '+no+' ไม่สำเร็จ (ช้าเกิน)')); },30000); })]); }
+    finally{ clearTimeout(tm); }
+    if(!r||typeof r.img!=='string'||r.img.length>FA_SLIP_BYTES) throw new Error('รูปที่ '+(i+1)+' ใหญ่เกินไป ลองแคปหน้าจอสลิปแทน');
+    out.push(r);
+  } return out; }
+function faSlipPut(w,advId,imgs){   // w = batch หรือ transaction (มี .set เหมือนกัน)
+  var now=new Date().toISOString();
+  return imgs.map(function(r){
+    var id='fa_'+advId+'_'+(Math.random().toString(36).slice(2,10)+'00000000').slice(0,8);
+    w.set(db.collection('os_slips_blob').doc(id),{img:r.img,at:now,adv:advId});
+    return {id:id,at:now};
+  });
+}
+function faSlipCell(a){
+  var n=faSlipIds(a).length;
+  return (n?'<button type="button" class="vr-rb" data-id="'+vrEsc(a._id)+'" onclick="faSlipView(this.dataset.id)" title="ดูสลิป">🧾 '+n+'</button> ':'')
+    +'<button type="button" class="vr-rb" data-id="'+vrEsc(a._id)+'" onclick="faSlipAdd(this.dataset.id)" title="แนบสลิปเพิ่ม">📎</button>';
+}
+function faSlipAdd(id){
+  var a=frAdv.filter(function(x){ return x._id===id; })[0]; if(!a) return;
+  var old=document.getElementById('faSlipInp'); if(old) old.remove();
+  var inp=document.createElement('input'); inp.type='file'; inp.accept='image/*'; inp.multiple=true; inp.id='faSlipInp';
+  inp.style.cssText='position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;';
+  document.body.appendChild(inp);
+  inp.onchange=async function(){
+    var files=[].slice.call(inp.files||[]); if(!files.length) return;
+    if(files.length>FA_SLIP_MAX){ toast('❌ แนบได้ครั้งละไม่เกิน '+FA_SLIP_MAX+' รูป',4000); return; }
+    toast('⏳ กำลังย่อและบันทึกสลิป '+files.length+' รูป…');
+    try{
+      var imgs=await faSlipShrinkAll(files), ref=db.collection('freight_advances').doc(id), n=0;
+      await db.runTransaction(function(tx){ return tx.get(ref).then(function(d){
+        if(!d.exists) throw new Error('รายการนี้ถูกลบไปแล้ว');
+        var cur=d.data(), have=((cur.slips||[]).filter(function(x){ return x&&typeof x.id==='string'; }));
+        if(have.length+imgs.length>FA_SLIP_TOTAL) throw new Error('รายการนี้มีสลิปครบ '+FA_SLIP_TOTAL+' รูปแล้ว');
+        var add=faSlipPut(tx,id,imgs); n=add.length;
+        tx.update(ref,{slips:have.concat(add)});
+      }); });
+      toast('✅ แนบสลิป '+n+' รูปแล้ว',2500);
+    }catch(e){ toast('❌ ยังไม่ได้แนบ: '+((e&&e.message)||e),5000); }
+  };
+  inp.click();
+}
+function faSlipView(id){
+  var a=frAdv.filter(function(x){ return x._id===id; })[0]; if(!a) return;
+  var ids=faSlipIds(a,id); if(!ids.length) return;
+  var ov=document.createElement('div'); ov.className='fa-slip-ov';
+  ov.innerHTML='<div class="fa-slip-box"><div class="fa-slip-hd"><b></b><button type="button" class="vr-rb">✕ ปิด</button></div><div class="fa-slip-list"></div></div>';
+  ov.querySelector('b').textContent='สลิป · '+(a.owner||'')+' · '+(+a.amount||0).toLocaleString('th-TH')+' บาท · '+vrBE(a.date);
+  ov.querySelector('.fa-slip-hd button').onclick=function(){ ov.remove(); };
+  ov.onclick=function(e){ if(e.target===ov) ov.remove(); };
+  document.body.appendChild(ov);
+  var list=ov.querySelector('.fa-slip-list');
+  ids.forEach(function(sid){
+    var w=document.createElement('div'); w.className='fa-slip-it'; w.textContent='⏳ กำลังโหลด…'; list.appendChild(w);
+    function addDel(){
+      var del=document.createElement('button'); del.type='button'; del.className='vr-rb vr-del'; del.textContent='🗑️ ลบสลิปนี้';
+      del.onclick=async function(){
+        if(!(await uiConfirm('ลบสลิปรูปนี้? (ยอดเบิกไม่เปลี่ยน)'))) return;
+        var ref=db.collection('freight_advances').doc(id);
+        db.runTransaction(function(tx){ return tx.get(ref).then(function(d){
+          if(!d.exists) throw new Error('รายการนี้ถูกลบไปแล้ว');
+          var keep=(d.data().slips||[]).filter(function(x){ return !(x&&x.id===sid); });
+          tx.update(ref,{slips:keep}); tx.delete(db.collection('os_slips_blob').doc(sid));
+        }); }).then(function(){ w.remove(); toast('🗑️ ลบสลิปแล้ว',2000); if(!list.children.length) ov.remove(); }).catch(function(e){ toast('❌ '+((e&&e.message)||e),4000); });
+      };
+      w.appendChild(del);
+    }
+    db.collection('os_slips_blob').doc(sid).get().then(function(d){
+      var img=d.exists&&d.data().img;
+      if(typeof img!=='string'||!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(img)){ w.textContent=d.exists?'❌ เปิดรูปนี้ไม่ได้':'❌ ไม่พบรูปนี้แล้ว'; }
+      else { w.textContent=''; var im=document.createElement('img'); im.src=img; im.alt='สลิป'; w.appendChild(im); }
+      addDel();
+    }).catch(function(e){ w.textContent='❌ โหลดไม่ได้ (ลองปิดแล้วเปิดใหม่): '+((e&&e.message)||e); });
+  });
 }
 /* หักเบิกล่วงหน้าจากยอดที่เหลือ (เก่าก่อน) — ไม่พอหัก ยกไปรอบหน้า */
 function faAlloc(owner,avail){
@@ -16607,6 +16713,12 @@ html.mb .fp-card{padding:12px}
 .vr-seg.vr-sm.fa-flt{max-width:240px}
 .fa-t td{vertical-align:middle}
 .fa-n{color:#5f6b76;font-size:13px}
+.fa-slip input[type=file]{padding:8px}
+.fa-slip-ov{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px}
+.fa-slip-box{background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:92vh;overflow:auto;padding:12px}
+.fa-slip-hd{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.fa-slip-it{border:1px solid #e3e8ec;border-radius:10px;padding:8px;margin-bottom:10px;text-align:center}
+.fa-slip-it img{max-width:100%;height:auto;display:block;margin:0 auto 8px}
 .fa-st{font-size:12.5px;border-radius:6px;padding:2px 8px;white-space:nowrap}
 .fa-st.open{background:#fdf3e7;color:#8a5a12}
 .fa-st.part{background:#eaf2fb;color:#1f5f99}
