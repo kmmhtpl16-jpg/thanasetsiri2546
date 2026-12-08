@@ -18186,6 +18186,21 @@ html.mb #tp4.own-full #mbOwn{margin-bottom:14px;}
 .frx-gn.ok{background:#1b7f3b}.frx-gn.now{background:#d98a00}
 .frx-gt{flex:1;min-width:0}
 .frx-gbtn{margin-top:4px;border:1px solid #1b7f3b;color:#1b7f3b;background:#fff;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:700;font-family:inherit;min-height:36px}
+/* r29 ฟอร์มใส่เจ้าของรถ/บัญชีในการ์ด */
+.frx-addf{background:#fffbea;border:2px solid #d98a00;border-radius:14px;padding:12px;margin-top:10px}
+.frx-afh{font-weight:700;font-size:15px;margin-bottom:2px}
+.frx-aflb{display:block;font-size:13px;color:#556;font-weight:700;margin-top:10px}
+.frx-afin{display:block;width:100%;box-sizing:border-box;border:1px solid #c5cbc6;border-radius:8px;padding:10px;background:#fff;font-size:16px;margin-top:3px;font-family:inherit}
+.frx-afhint{font-size:12px;color:#667;margin-top:3px}
+.frx-afsegs{display:flex;gap:6px;margin-top:4px}
+.frx-afseg{flex:1;border:1px solid #c5cbc6;border-radius:8px;padding:10px;background:#fff;font-size:15px;font-family:inherit;min-height:44px;color:inherit}
+.frx-afseg.on{background:#1b7f3b;color:#fff;border-color:#1b7f3b;font-weight:700}
+.frx-afpics{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+.frx-afpic{border:2px dashed #c9cdc4;border-radius:12px;background:#fff;padding:10px 6px;text-align:center;font-size:13px;font-family:inherit;color:inherit;min-height:84px;width:100%;box-sizing:border-box}
+.frx-afpic b{display:block;font-size:26px}
+.frx-afpic.done{border:2px solid #1b7f3b;background:#f1f9f3}
+.frx-afpic img{display:block;max-width:100%;max-height:110px;margin:0 auto 4px;border-radius:6px}
+.frx-addf .frx-btns .btn-green{flex:1}
 </style>
 <script id="frx-js">
 /* ══════════════════════════════════════════════════════════════════
@@ -18684,7 +18699,7 @@ function frxVehKey(plate){ if(!plate) return ''; if(vehData[plate]) return plate
 function frxVehKeysOf(plates, VD){ var vk={}, add=function(k){ if(k && k.indexOf('/')<0) vk[k]=1; }, ks=Object.keys(VD||{});
   plates.forEach(function(pl){ var np=normPlate(pl); add(pl); add(np); ks.forEach(function(k){ if(normPlate(k)===np) add(k); }); }); return Object.keys(vk).sort(); }
 function frxVehSig(v){ return v ? JSON.stringify([v.canonical||'', v.ownerName||'', v.ownerFrom||'', v.ownerHist||[], v.active!==false]) : 'none'; }
-function frxAcctMiss(p){ return (!p || !p.acctNo || !p.bank || !p.acctName) ? 'ยังไม่มีข้อมูลบัญชีครบ (ธนาคาร/เลขบัญชี/ชื่อบัญชี) — ตั้งในเมนู จัดการทะเบียนรถ › ข้อมูลผู้รับเงิน (หรือกดปุ่ม 🏦 ตั้งบัญชี)' : ''; }
+function frxAcctMiss(p){ return (!p || !p.acctNo || !p.bank || !p.acctName) ? 'ยังไม่มีข้อมูลบัญชีครบ (ธนาคาร/เลขบัญชี/ชื่อบัญชี) — กดปุ่มใส่ข้อมูลบนการ์ดนี้ (หรือเมนู จัดการทะเบียนรถ › ข้อมูลผู้รับเงิน)' : ''; }
 function frxRowKey(r){ return String(r.bill||('n'+r.n))+'|'+normPlate(r.plate||'')+'|'+String(r.rd||''); }
 function frxCalcProj(tag, per){
   var T=FRX.trips[tag.project]; if(!T) return null;
@@ -18711,7 +18726,7 @@ function frxCalcProj(tag, per){
     var advSum=frxR2(adv.reduce(function(s,x){ return s+x.amount; },0));
     var plates=Object.keys(G.plates).sort();
     var memo=frxMemo({short:tag.short, range:rng?frxRange(rng.a, rng.b):'', plates:plates, max:tag.memoMax});
-    var miss=!G.owner ? 'ทะเบียนนี้ยังไม่มีเจ้าของในทะเบียนรถ' : !type ? 'ยังไม่ได้ตั้ง บุคคล/นิติบุคคล ของผู้รับคนนี้' : !(rate>0) ? 'แท็กนี้ยังไม่ได้ตั้งราคา '+(type==='company'?'นิติบุคคล':'บุคคล') : frxAcctMiss(p);
+    var miss=!G.owner ? FRX_MISS_OWN : !type ? FRX_MISS_TYPE : !(rate>0) ? 'แท็กนี้ยังไม่ได้ตั้งราคา '+(type==='company'?'นิติบุคคล':'บุคคล') : frxAcctMiss(p);
     return {id:id, kind:'project', tag:tag.id, per:per, owner:G.owner||G.key, pid:pid, payee:p, type:type, kiu:kiu, n:G.n, rate:rate, gross:gross, wht:wht, whtRate:whtOn?FRX_WHT:0,
             adv:adv, advSum:advSum, net:frxR2(avail-advSum), plates:plates, memo:memo, miss:miss, rows:G.rows, range:rng, docId:tpDocId(tag.project, per), docAt:doc.at||'', docTok:doc.tok||'', vehKeys:vehKeys, vehSig:vehSig, vehPlates:vehPlates, src:T.src||'old', advTok:(FRX.tags[tag.id]||{}).advTok||'', payTok:(FRX.tags[tag.id]||{}).payTok||''};
   });
@@ -18788,18 +18803,21 @@ function frxPayDraw(){
   var isPaid=S.st==='paid', n=isPaid?paidList.length:wait.length;
   var tot=frxR2(isPaid ? paidList.reduce(function(s,po){ return s+(+(po.calc||{}).net||0); },0) : wait.reduce(function(s,c){ return s+(c.miss?0:c.net); },0));
   if(FRX.att && !wait.some(function(c){ return c.id===FRX.att.id; })) FRX.att=null;   /* การ์ดที่แนบสลิปไว้ หายจากรอจ่าย (จ่ายแล้ว/เปลี่ยนแท็ก) = ทิ้งสลิปที่ค้าง */
+  if(FRX.addf && !FRX.addBusy && (isPaid || !wait.some(function(c){ return frxNeedInfo(c) && frxAddKey(c)===FRX.addf.key; }))) FRX.addf=null;   /* r29: การ์ดที่เปิดฟอร์มไว้ ครบแล้ว/หายไป = ปิดฟอร์ม */
   var guide=adm && !isPaid ? frxGuideHtml(wait) : '';
+  var ae=document.activeElement, aid=(ae && ae.id && box.contains(ae) && /^frx-af-/.test(ae.id)) ? ae.id : '', ass=null; try{ if(aid) ass=[ae.selectionStart, ae.selectionEnd]; }catch(x){}
   box.innerHTML=head+guide+note+(n?'<div class="frx-sum">'+n+' ผู้รับ · รวมยอดโอน <b>'+frxM(tot)+'</b> บาท</div>':'<div class="vr-mut" style="padding:14px 0">'+(isPaid?'ยังไม่มีรายการที่จ่ายแล้ว':'ไม่มีรายการรอจ่าย')+'</div>')
     +(isPaid ? paidList.map(function(po){ return frxPaidCardHtml(po, byId[po._id]); }).join('') : wait.map(function(c){ return frxCardHtml(c, null); }).join(''))+frxTagCfgBox();
+  if(aid){ var ne=document.getElementById(aid); if(ne && !ne.disabled){ try{ ne.focus({preventScroll:true}); if(ass && ass[0]!=null) ne.setSelectionRange(ass[0], ass[1]); }catch(x){} } }   /* r29: วาดใหม่ระหว่างพิมพ์ = ไม่หลุดช่อง */
 }
 /* กล่องขั้นตอน (เจ้าของ · r27) — 1 ตั้งบัญชี · 2 โอนในแอปธนาคารทีละราย · 3 แนบสลิป + ยืนยัน */
 function frxGuideHtml(wait){
-  var noAcct=wait.filter(function(c){ return c.miss && c.miss===frxAcctMiss(c.payee); }).map(function(c){ return c.owner; });
+  var need=wait.filter(frxNeedInfo), noAcct=need.map(function(c){ return c.owner; });   /* r29: นับทั้ง ไม่มีเจ้าของ / ไม่มีประเภท / ไม่มีบัญชี */
   var st=function(cls, num, title, sub, extra){ return '<div class="frx-gst"><div class="frx-gn '+cls+'">'+num+'</div><div class="frx-gt"><b>'+title+'</b><div class="vr-mut">'+sub+'</div>'+(extra||'')+'</div></div>'; };
   return '<div class="frx-guide"><div class="frx-gh">📋 ขั้นตอนจ่ายรถร่วม</div>'
-    +(noAcct.length ? st('now','1','ตั้งบัญชีผู้รับเงิน','ยังไม่มีบัญชี '+noAcct.length+' คน ('+frxE(noAcct.slice(0,3).join(', ')+(noAcct.length>3?' …':''))+')',
-        '<button type="button" class="frx-gbtn" data-o="'+frxE(noAcct[0])+'" onclick="frxReqFromCard(this.dataset.o)">🏦 ตั้งบัญชี</button>')
-      : st('ok','✓','ตั้งบัญชีผู้รับเงิน','ครบทุกคนแล้ว'))
+    +(noAcct.length ? st('now','1','ใส่ข้อมูลเจ้าของรถ / บัญชี','ยังไม่ครบ '+noAcct.length+' ราย ('+frxE(noAcct.slice(0,3).join(', ')+(noAcct.length>3?' …':''))+')',
+        '<button type="button" class="frx-gbtn" data-k="'+frxE(frxAddKey(need[0]))+'" onclick="frxAddOpen(this.dataset.k)">✏️ ใส่ข้อมูลรายแรก</button>')
+      : st('ok','✓','ใส่ข้อมูลเจ้าของรถ / บัญชี','ครบทุกคนแล้ว'))
     +st(noAcct.length?'':'now','2','โอนในแอปธนาคาร ทีละราย','กด 📋 คัดลอกเลขบัญชี / ยอด / บันทึกช่วยจำ บนการ์ด')
     +st('','3','แนบสลิปท้ายการ์ด แล้วกด ✅ ยืนยัน','รอขึ้น ✅ บันทึกจ่ายแล้ว ก่อนเริ่มรายถัดไป · ห้ามโอนซ้ำ')
     +'</div>';
@@ -18844,7 +18862,8 @@ function frxCardHtml(c, paid){
       +(adm && paid.slip?'<div><button class="vr-rb" data-id="'+frxE(paid._id)+'" onclick="frxSlipShow(this.dataset.id)">🧾 ดูสลิป</button></div>':'')+'</div>';
   } else if(c.miss){
     foot='<div class="frx-warn" style="margin-top:8px">⚠️ '+frxE(c.miss)+'</div>'
-      +(adm && frxAcctMiss(c.payee) && c.miss===frxAcctMiss(c.payee) ? '<button type="button" class="btn frx-setacct" data-o="'+frxE(c.owner)+'" onclick="frxReqFromCard(this.dataset.o)">🏦 ตั้งบัญชี '+frxE(c.owner)+'</button>' : '');
+      +(adm && frxNeedInfo(c) ? (FRX.addf && FRX.addf.key===frxAddKey(c) ? frxAddHtml(c)
+          : '<button type="button" class="btn frx-setacct" data-k="'+frxE(frxAddKey(c))+'" onclick="frxAddOpen(this.dataset.k)">'+(c.miss===FRX_MISS_OWN ? '＋ เพิ่มเจ้าของรถ + บัญชี' : '🏦 ใส่ข้อมูลบัญชี '+frxE(c.owner))+'</button>') : '');
   } else {
     foot=(c.kind==='project'?'<div class="frx-btns"><button type="button" class="btn btn-ghost" data-id="'+frxE(c.id)+'" onclick="frxStatement(this.dataset.id)">📄 ใบรวมรายการ</button></div>':'')
       +(adm ? frxSlipBox(c) : '<div class="frx-btns"><span class="vr-mut">🔒 ปุ่มโอนแล้ว — เฉพาะเจ้าของ</span></div>');
@@ -18899,6 +18918,142 @@ function frxFindCard(id){
   return list.filter(function(c){ return c.id===id; })[0]||null;
 }
 function frxReqFromCard(owner){ frSetType('vehicles'); setTimeout(function(){ frxPayeesDraw(); frxPayeeEdit(owner); },50); }
+
+/* ── r29 (คุณหลิงขอ 8 ธ.ค. 69): การ์ดที่ขาด เจ้าของรถ / บุคคล-นิติบุคคล / บัญชี → กรอกในการ์ดได้เลย (เจ้าของเท่านั้น)
+   + แนบสำเนาบัตร / หน้าสมุดบัญชี (ไม่บังคับทั้งคู่) เก็บใน fr_pslip/pd_id_<pid>, pd_bk_<pid> (เจ้าของอ่านได้คนเดียว · ไม่ฟังทั้งคอลเลกชัน) ── */
+var FRX_MISS_OWN='ทะเบียนนี้ยังไม่มีเจ้าของในทะเบียนรถ', FRX_MISS_TYPE='ยังไม่ได้ตั้ง บุคคล/นิติบุคคล ของผู้รับคนนี้';
+var FRX_IMG_RE=/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/;
+function frxNeedInfo(c){ return !!(c && c.miss && (c.miss===FRX_MISS_OWN || c.miss===FRX_MISS_TYPE || c.miss===frxAcctMiss(c.payee))); }
+function frxAddKey(c){ return c.id+'|'+(c.miss===FRX_MISS_OWN ? String(c.owner||'') : ''); }   /* การ์ดไม่มีเจ้าของ ใช้ id เดียวกันทุกคัน → ต่อท้ายด้วยทะเบียน */
+function frxFindAddCard(key){
+  var tag=frxTag(FRX.sel.tag); if(!tag) return null;
+  var list=tag.kind==='project' ? ((frxCalcProj(tag, FRX.sel.per)||{}).cards||[]) : frxCalcPort();
+  return list.filter(function(c){ return !FRX.payouts[c.id] && frxAddKey(c)===key; })[0]||null;
+}
+function frxAddOpen(key){
+  if(!frxAdm() || FRX.addBusy) return; var c=frxFindAddCard(key); if(!c || !frxNeedInfo(c)) return;
+  var noOwn=c.miss===FRX_MISS_OWN, own=noOwn ? '' : c.owner, p=own ? (FRX.payees[frxPayeeId(own)]||{}) : {};
+  FRX.addf={key:key, noOwn:noOwn, plate:noOwn ? normPlate(c.plates[0]||'').toUpperCase() : '', name:own, type:p.type||'', bank:p.bank||'', acctNo:p.acctNo||'', acctName:p.acctName||'', idImg:'', bkImg:'', seq:{idImg:0, bkImg:0}, fill:'', picFor:{idImg:'', bkImg:''}};
+  frxPayDraw();
+  setTimeout(function(){ var e=document.getElementById('frx-af'); if(e && e.scrollIntoView) e.scrollIntoView({behavior:'smooth', block:'nearest'}); }, 30);
+}
+function frxAddSnap(f){ return JSON.stringify([f.name, f.type, f.bank, f.acctNo, f.acctName, f.idImg, f.bkImg, f.picFor]); }
+function frxAddClose(){ if(FRX.addBusy) return; FRX.addf=null; frxPayDraw(); }
+function frxAddSet(k, v){ var f=FRX.addf; if(!f || FRX.addBusy || ['name','type','bank','acctNo','acctName'].indexOf(k)<0) return; f[k]=String(v==null?'':v); if(k==='type') frxPayDraw(); }
+/* เลือกชื่อเจ้าของที่มีอยู่แล้ว = ดึงประเภท/บัญชีเดิมมาให้ (เฉพาะช่องที่ยังว่าง) */
+function frxAddName(v){
+  var f=FRX.addf; if(!f || !f.noOwn || FRX.addBusy) return; f.name=String(v||'');
+  var n=f.name.trim().replace(/\s+/g,' '), p=n ? FRX.payees[frxPayeeId(n)] : null, ch=false;
+  if(f.fill && f.fill!==n){   /* r29b (Codex): เปลี่ยนชื่อหลังดึงข้อมูลคนเดิมมา = ล้างค่าที่ดึงมา (กันบันทึกบัญชีคนเก่าให้คนใหม่) */
+    f.type=''; f.bank=''; f.acctNo=''; f.acctName='';   /* r29c (Codex): ล้างทั้งหมด แม้แก้บางช่องไปแล้ว — ให้กรอก/ดึงใหม่ของคนนี้ */
+    f.fill=''; ch=true; }
+  if(p){ if(!f.type && p.type) f.type=p.type;
+    if(!f.acctNo && !f.bank && !f.acctName && p.acctNo){ f.bank=p.bank||''; f.acctNo=p.acctNo||''; f.acctName=p.acctName||''; }
+    f.fill=n; ch=true; }
+  if(ch) frxPayDraw();
+}
+function frxAddPic(k){
+  var f=FRX.addf; if(!frxAdm() || !f || FRX.addBusy || (k!=='idImg' && k!=='bkImg')) return;
+  var seq=++f.seq[k];
+  var inp=document.createElement('input'); inp.type='file'; inp.accept='image/*'; inp.style.cssText='position:fixed;left:-9999px;top:0;opacity:0';
+  document.body.appendChild(inp);
+  inp.onchange=async function(){
+    var fl=(inp.files||[])[0]; inp.remove(); if(!fl) return;
+    var who=String(f.name||'').trim().replace(/\s+/g,' ');   /* r29e (Codex): จำชื่อตอนเลือกรูป ไม่ใช่ตอนย่อเสร็จ */
+    toast('⏳ กำลังย่อรูป…'); var r;
+    try{ r=(await faSlipShrinkAll([fl]))[0]; }catch(e){ var g=FRX.addf; if(g===f && g.seq[k]===seq) uiAlert('อ่านรูปไม่ได้: '+((e&&e.message)||e)); return; }
+    var g=FRX.addf; if(g!==f || g.seq[k]!==seq || FRX.addBusy) return;   /* r29c: ฟอร์มเดิมเท่านั้น (ปิด/เปิดใหม่ = คนละฟอร์ม) */   /* ปิดฟอร์ม/เลือกรูปใหม่ระหว่างย่อ = ทิ้ง */
+    if(!r || typeof r.img!=='string' || !FRX_IMG_RE.test(r.img)){ uiAlert('รูปนี้ใช้ไม่ได้ ลองถ่ายใหม่'); return; }
+    g[k]=r.img; g.picFor[k]=who; frxPayDraw();
+  };
+  inp.click();
+}
+function frxAddPicDel(k){ var f=FRX.addf; if(!f || FRX.addBusy || (k!=='idImg' && k!=='bkImg')) return; f.seq[k]++; f[k]=''; frxPayDraw(); }
+function frxAddHtml(c){
+  var f=FRX.addf, busy=!!FRX.addBusy, dis=busy?' disabled':'';
+  var inp=function(id, k, lbl, extra){ return '<label class="frx-aflb" for="'+id+'">'+lbl+'</label><input id="'+id+'" class="frx-afin" value="'+frxE(f[k])+'"'+dis+' oninput="frxAddSet(\''+k+'\',this.value)"'+(extra||'')+'>'; };
+  var seg=['person','company'].map(function(t){ return '<button type="button" class="frx-afseg'+(f.type===t?' on':'')+'" data-t="'+t+'"'+dis+' onclick="frxAddSet(\'type\',this.dataset.t)">'+(t==='company'?'นิติบุคคล':'บุคคล')+'</button>'; }).join('');
+  var pic=function(k, lbl){ var img=f[k];
+    return img ? '<div class="frx-afpic done"><img src="'+frxE(img)+'" alt=""><div>✓ '+lbl+'</div><button type="button" class="vr-rb" data-k="'+k+'"'+dis+' onclick="frxAddPicDel(this.dataset.k)">ลบรูป</button></div>'
+               : '<button type="button" class="frx-afpic" data-k="'+k+'"'+dis+' onclick="frxAddPic(this.dataset.k)"><b>📷</b>'+lbl+'</button>'; };
+  return '<div class="frx-addf" id="frx-af">'
+    +'<div class="frx-afh">'+(f.noOwn ? 'เพิ่มเจ้าของรถ '+frxE(f.plate) : 'ข้อมูลผู้รับเงิน — '+frxE(c.owner))+'</div>'
+    +(f.noOwn ? inp('frx-af-name','name','ชื่อเจ้าของรถ',' maxlength="100" list="frx-af-owners" autocomplete="off" onchange="frxAddName(this.value)"')
+        +'<datalist id="frx-af-owners">'+frxOwners().map(function(o){ return '<option value="'+frxE(o)+'">'; }).join('')+'</datalist>'
+        +'<div class="frx-afhint">พิมพ์แล้วเลือกชื่อเจ้าของที่มีอยู่ (กันชื่อซ้ำ) · เลือกคนเดิม บัญชีเดิมขึ้นให้เอง</div>' : '')
+    +'<span class="frx-aflb">ประเภท</span><div class="frx-afsegs">'+seg+'</div>'
+    +inp('frx-af-bank','bank','ธนาคาร',' maxlength="60" list="frx-af-banks" autocomplete="off"')
+    +'<datalist id="frx-af-banks">'+FRX_BANKS.map(function(b){ return '<option value="'+frxE(b)+'">'; }).join('')+'</datalist>'
+    +inp('frx-af-acct','acctNo','เลขบัญชี (ตัวเลขล้วน)',' maxlength="24" inputmode="numeric" autocomplete="off"')
+    +inp('frx-af-aname','acctName','ชื่อบัญชี',' maxlength="100" autocomplete="off"')
+    +'<span class="frx-aflb">📎 เอกสาร (ถ่ายรูปได้เลย · ไม่บังคับ)</span><div class="frx-afpics">'+pic('idImg','สำเนาบัตร')+pic('bkImg','หน้าสมุดบัญชี')+'</div>'
+    +'<div class="frx-afhint">รูปเห็นเฉพาะเจ้าของ · พนักงานไม่เห็น · แนบใหม่ = แทนรูปเดิม</div>'
+    +'<div class="frx-btns"><button type="button" class="btn btn-ghost"'+dis+' onclick="frxAddClose()">ยกเลิก</button>'
+    +'<button type="button" class="btn btn-green" id="frx-af-save"'+dis+' onclick="frxAddSave()">'+(busy?'⏳ กำลังบันทึก…':'💾 บันทึก')+'</button></div></div>';
+}
+async function frxAddSave(){
+  var f=FRX.addf; if(!frxAdm() || !f || FRX.addBusy) return;
+  var c=frxFindAddCard(f.key), snap0=frxAddSnap(f);   /* r29d (Codex): ค่าในฟอร์มตอนกดบันทึก — ระหว่างถามยืนยันห้ามเปลี่ยน */
+  if(!c || !frxNeedInfo(c) || (f.noOwn!==(c.miss===FRX_MISS_OWN))){ uiAlert('การ์ดนี้เปลี่ยนไปแล้ว — ดูการ์ดล่าสุดแล้วกรอกใหม่'); FRX.addf=null; frxPayDraw(); return; }
+  var name=f.noOwn ? String(f.name||'').trim().replace(/\s+/g,' ') : c.owner;
+  var v={type:f.type, bank:String(f.bank||'').trim().slice(0,60), acctNo:String(f.acctNo||'').replace(/[\s\-]/g,''), acctName:String(f.acctName||'').trim().slice(0,100)};
+  if(!name){ uiAlert('ใส่ชื่อเจ้าของรถ'); return; }
+  if(name.length>100 || name.indexOf('❓')>=0 || /[\/<>]/.test(name)){ uiAlert('ชื่อเจ้าของรถไม่ถูกต้อง'); return; }
+  if(v.type!=='person' && v.type!=='company'){ uiAlert('เลือก บุคคล หรือ นิติบุคคล'); return; }
+  if(v.acctNo && !/^\d{6,20}$/.test(v.acctNo)){ uiAlert('เลขบัญชีต้องเป็นตัวเลข 6–20 หลัก'); return; }
+  if(v.acctNo && (!v.bank || !v.acctName)){ uiAlert('ใส่ธนาคารและชื่อบัญชีให้ครบ'); return; }
+  if(!v.acctNo && (v.bank || v.acctName)){ uiAlert('ใส่เลขบัญชี'); return; }
+  if(!v.acctNo && (FRX.payees[frxPayeeId(name)]||{}).acctNo){ uiAlert(name+' มีบัญชีอยู่แล้ว — ฟอร์มนี้ลบบัญชีไม่ได้ ใส่บัญชีให้ครบ (ถ้าจะลบ ไปที่ จัดการทะเบียนรถ › ข้อมูลผู้รับเงิน)'); return; }
+  ['idImg','bkImg'].forEach(function(k){ if(f[k] && !FRX_IMG_RE.test(f[k])) f[k]=''; });
+  var badPic=['idImg','bkImg'].filter(function(k){ return f[k] && f.noOwn && f.picFor[k]!==name; });   /* r29d: รูปแนบตอนชื่ออื่น = ไม่บันทึกปนชื่อใหม่ */
+  if(badPic.length){ uiAlert('รูป'+(badPic[0]==='idImg'?'สำเนาบัตร':'หน้าสมุดบัญชี')+' แนบไว้ตอนชื่อ "'+(f.picFor[badPic[0]]||'-')+'" แต่ตอนนี้ชื่อ "'+name+'" — ลบรูปแล้วแนบใหม่ของคนนี้'); return; }
+  var pid=frxPayeeId(name), seen=FRX.payees[pid]||{}, vkey='', vexist=false;
+  if(f.noOwn){
+    var plate=f.plate; if(!plate || plate.indexOf('/')>=0){ uiAlert('ทะเบียนไม่ถูกต้อง'); return; }
+    var hit=(typeof vrFind==='function') ? vrFind(plate) : null; vkey=plate;
+    if(hit && hit.same){
+      var hv=hit.v||{};
+      if(hv.ours || String(hv.canonical||hv.ownerName||'').trim()){ uiAlert('ทะเบียน '+hit.plate+' มีในทะเบียนรถแล้ว ('+(hv.ours?'รถบริษัท':(hv.canonical||hv.ownerName))+') — แก้ที่หน้า จัดการทะเบียนรถ'); return; }
+      vkey=hit.plate; vexist=true;
+    } else if(hit && !(await uiConfirm('มีทะเบียนคล้ายกันในระบบ: '+hit.plate+' ('+((hit.v||{}).canonical||(hit.v||{}).ownerName||'-')+')\nพิมพ์ทะเบียนในตารางรายเที่ยวผิดหรือเปล่า?\n\nยืนยันว่า '+plate+' เป็นรถอีกคัน?'))) return;
+    if(frxOwners().indexOf(name)<0 && !(await uiConfirm('"'+name+'" เป็นชื่อเจ้าของรถใหม่ (ยังไม่มีในระบบ)\nถ้าเป็นคนเดิม ให้เลือกชื่อจากรายการ (กันชื่อซ้ำ)\n\nข้อมูลที่จะบันทึกกับชื่อนี้: '+(v.type==='company'?'นิติบุคคล':'บุคคล')+(v.acctNo?' · '+v.bank+' '+v.acctNo+' '+v.acctName:' · (ยังไม่มีบัญชี)')+'\n\nยืนยันเพิ่มชื่อใหม่?'))) return;
+  }
+  var acChg=v.acctNo && seen.acctNo && (v.acctNo!==seen.acctNo || v.bank!==(seen.bank||'') || v.acctName!==(seen.acctName||'')), tyChg=seen.type && seen.type!==v.type;   /* r29b (Codex): เปลี่ยนธนาคาร/ชื่อบัญชี/ประเภท ของคนเดิม = ถามด้วย */
+  if((acChg || tyChg) && !(await uiConfirm('แก้ข้อมูลผู้รับเงินที่มีอยู่แล้วของ '+name
+      +(tyChg?'\nประเภท: '+(seen.type==='company'?'นิติบุคคล':'บุคคล')+' → '+(v.type==='company'?'นิติบุคคล':'บุคคล'):'')
+      +(acChg?'\nบัญชีเดิม: '+(seen.bank||'')+' '+seen.acctNo+' '+(seen.acctName||'')+'\nบัญชีใหม่: '+v.bank+' '+v.acctNo+' '+v.acctName+'\n(การ์ดจ่ายจะขึ้นป้ายแดง 30 วัน)':'')
+      +'\n\nมีผลกับทุกการ์ดของคนนี้ · ยืนยัน?'))) return;
+  if(FRX.addBusy || FRX.addf!==f) return;
+  if(frxAddSnap(f)!==snap0){ uiAlert('ข้อมูลในฟอร์มเปลี่ยนระหว่างยืนยัน — ตรวจแล้วกดบันทึกอีกครั้ง'); return; }
+  /* r29f (Codex): สรุปทุกครั้งก่อนบันทึก (ชื่อ + บัญชี + รูป คู่กัน) แล้วตรวจการ์ดซ้ำหลังตอบ */
+  if(!(await uiConfirm('บันทึกข้อมูลนี้?\n'+(f.noOwn?'ทะเบียน '+f.plate+' → ':'')+'เจ้าของรถ: '+name+'\nประเภท: '+(v.type==='company'?'นิติบุคคล':'บุคคล')
+      +'\nบัญชี: '+(v.acctNo?v.bank+' '+v.acctNo+' '+v.acctName:'(ไม่เปลี่ยน/ยังไม่มี)')+'\nรูป: '+([f.idImg?'สำเนาบัตร':'', f.bkImg?'หน้าสมุดบัญชี':''].filter(Boolean).join(' + ')||'ไม่มี')))) return;
+  if(FRX.addBusy || FRX.addf!==f) return;
+  if(frxAddSnap(f)!==snap0){ uiAlert('ข้อมูลในฟอร์มเปลี่ยนระหว่างยืนยัน — ตรวจแล้วกดบันทึกอีกครั้ง'); return; }
+  var c2=frxFindAddCard(f.key); if(!c2 || !frxNeedInfo(c2) || f.noOwn!==(c2.miss===FRX_MISS_OWN) || (!f.noOwn && c2.owner!==name) || FRX.payouts[c2.id]){ uiAlert('การ์ดนี้เปลี่ยนไประหว่างยืนยัน — ดูการ์ดล่าสุดแล้วกรอกใหม่'); FRX.addf=null; frxPayDraw(); return; }
+  var R=frxPayeeRefs(name), now=frxNow(), vref=f.noOwn ? db.collection('vehicles').doc(vkey) : null;
+  var vd=vkey.replace(/-/g,''), alt=f.noOwn ? [vd, vd.replace(/^(.*\D)?(\d*?)(\d{4})$/, function(m,a,b,c){ return (a||'')+(b?b+'-':'')+c; })].filter(function(x,i,a){ return x && x!==vkey && x.indexOf('/')<0 && a.indexOf(x)===i; }) : [];   /* r29c (Codex): ทะเบียนแบบมี/ไม่มีขีด ที่อีกเครื่องอาจเพิ่งสร้าง */
+  var pv={type:v.type}; if(v.acctNo){ pv.bank=v.bank; pv.acctNo=v.acctNo; pv.acctName=v.acctName; }
+  var sig=function(p){ p=p||{}; return JSON.stringify([p.type||'', p.bank||'', p.acctNo||'', p.acctName||'']); }, seenSig=sig(seen);
+  var pics={idImg:f.idImg, bkImg:f.bkImg}, docs=[['idImg','pd_id_','id'],['bkImg','pd_bk_','book']].filter(function(d){ return !!pics[d[0]]; });
+  FRX.addBusy=true; frxPayDraw();
+  return db.runTransaction(function(tx){
+    return Promise.all([vref ? tx.get(vref) : Promise.resolve(null), tx.get(R.pub), tx.get(R.priv)].concat(alt.map(function(k){ return tx.get(db.collection('vehicles').doc(k)); }))).then(function(s){
+      s.slice(3).forEach(function(x, i){ if(x && x.exists) throw new Error('มีทะเบียน '+alt[i]+' ในทะเบียนรถแล้ว (เขียนต่างแบบ) — ดูการ์ดล่าสุด หรือแก้ที่หน้า จัดการทะเบียนรถ'); });
+      if(vref && s[0].exists){ var d=s[0].data()||{}; if(!vexist || d.ours || String(d.canonical||d.ownerName||'').trim()) throw new Error('ทะเบียน '+vkey+' เพิ่งมีคนเพิ่มเจ้าของไปแล้ว — ดูการ์ดล่าสุด'); }
+      if(vref && !s[0].exists && vexist) throw new Error('ทะเบียน '+vkey+' ถูกลบระหว่างกรอก — ดูการ์ดล่าสุด');
+      var cur=s[1].exists ? s[1].data() : {};
+      if(sig(cur)!==seenSig) throw new Error('ข้อมูลบัญชีของ '+name+' เพิ่งถูกแก้จากที่อื่น — ดูข้อมูลล่าสุดแล้วกรอกใหม่');
+      if(vref){ if(s[0].exists) tx.update(vref, {ownerName:name, canonical:name, active:true}); else tx.set(vref, {ownerName:name, canonical:name, active:true, kind:'truck', ours:false}); }
+      frxPayeeApply(tx, R, cur, s[2].exists ? s[2].data() : {}, name, pv, now);
+      docs.forEach(function(d){ tx.set(db.collection('fr_pslip').doc(d[1]+pid), {kind:'payeeDoc', doc:d[2], owner:name, payeeId:pid, img:pics[d[0]], at:now, by:frxWho()}); });
+    });
+  }).then(function(){
+    FRX.addBusy=false; FRX.addf=null;
+    toast('✅ '+(f.noOwn ? f.plate+' → ' : '')+name+' · บันทึกแล้ว'+(docs.length?' (แนบรูป '+docs.length+')':''), 2500);
+    frxPayDraw();
+  }).catch(function(e){ FRX.addBusy=false; frxPayDraw(); uiAlert('บันทึกไม่สำเร็จ: '+((e&&e.message)||e)); });
+}
 
 /* ใบรวมรายการ (ส่งให้รถดูก่อนจ่าย — ไม่บังคับยืนยัน) */
 function frxStatement(id){
