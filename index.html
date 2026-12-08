@@ -18209,7 +18209,7 @@ var FRX={pickSeq:0, tags:{}, tagsOk:false, payees:{}, priv:{}, reqs:[], payouts:
 function frxAdm(){ return typeof curRole!=='undefined' && curRole==='admin'; }
 function frxE(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 function frxR2(x){ x=+x||0; return Math.round((x+(x>=0?1:-1)*1e-9)*100)/100; }   /* กันเลขทศนิยมคอมพิวเตอร์ปัดผิดที่ครึ่งสตางค์ */
-var FRX_WHT=0.01;   /* หัก ณ ที่จ่ายนิติบุคคล 1% ตายตัว (เจ้าของกำหนด) */
+var FRX_WHT=0.01, FRX_WHT_MIN=1000;   /* r28 (คุณหลิง 8 ธ.ค. 69): โครงการหัก 1% ทุกคน (บุคคล+นิติบุคคล) เมื่อค่าขนส่งรอบนั้นถึง 1,000 บาท = กฎเดียวกับใบจ่ายท่าสังคม (_frWhtOn) */   /* หัก ณ ที่จ่ายนิติบุคคล 1% ตายตัว (เจ้าของกำหนด) */
 function frxM(x){ return (+x||0).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2}); }
 function frxNow(){ return new Date().toISOString(); }
 function frxWho(){ return (typeof curEmail!=='undefined' && curEmail) || (typeof auth!=='undefined' && auth.currentUser && auth.currentUser.email) || '-'; }
@@ -18702,7 +18702,8 @@ function frxCalcProj(tag, per){
   var cards=order.map(function(k){
     var G=g[k], pid=G.owner?frxPayeeId(G.owner):'', p=pid?FRX.payees[pid]:null, type=p&&p.type, kiu=Math.round(G.kiu*1000)/1000;
     var rate=type ? +((tag.rate||{})[type]) : 0, gross=rate>0 ? frxR2(G.kiu*rate) : 0;
-    var wht=(type==='company') ? frxR2(gross*FRX_WHT) : 0;
+    var whtOn=gross>=FRX_WHT_MIN;
+    var wht=whtOn ? frxR2(gross*FRX_WHT) : 0;
     var avail=frxR2(gross-wht), left=avail, adv=[];
     var id=tag.id+'_'+tpPerKey(per)+'_'+(pid||'x'), po=FRX.payouts[id];
     if(po && po.calc) adv=(po.calc.adv||[]).map(function(a){ var r=FRX.padv.filter(function(x){ return x._id===a.id; })[0]||{}; return {id:a.id, date:r.date||'', per:r.per||'', amount:+a.amount||0, full:true}; });   /* จ่ายแล้ว = ใช้ยอดเบิกที่หักไปจริงตอนจ่าย */
@@ -18711,7 +18712,7 @@ function frxCalcProj(tag, per){
     var plates=Object.keys(G.plates).sort();
     var memo=frxMemo({short:tag.short, range:rng?frxRange(rng.a, rng.b):'', plates:plates, max:tag.memoMax});
     var miss=!G.owner ? 'ทะเบียนนี้ยังไม่มีเจ้าของในทะเบียนรถ' : !type ? 'ยังไม่ได้ตั้ง บุคคล/นิติบุคคล ของผู้รับคนนี้' : !(rate>0) ? 'แท็กนี้ยังไม่ได้ตั้งราคา '+(type==='company'?'นิติบุคคล':'บุคคล') : frxAcctMiss(p);
-    return {id:id, kind:'project', tag:tag.id, per:per, owner:G.owner||G.key, pid:pid, payee:p, type:type, kiu:kiu, n:G.n, rate:rate, gross:gross, wht:wht, whtRate:type==='company'?FRX_WHT:0,
+    return {id:id, kind:'project', tag:tag.id, per:per, owner:G.owner||G.key, pid:pid, payee:p, type:type, kiu:kiu, n:G.n, rate:rate, gross:gross, wht:wht, whtRate:whtOn?FRX_WHT:0,
             adv:adv, advSum:advSum, net:frxR2(avail-advSum), plates:plates, memo:memo, miss:miss, rows:G.rows, range:rng, docId:tpDocId(tag.project, per), docAt:doc.at||'', docTok:doc.tok||'', vehKeys:vehKeys, vehSig:vehSig, vehPlates:vehPlates, src:T.src||'old', advTok:(FRX.tags[tag.id]||{}).advTok||'', payTok:(FRX.tags[tag.id]||{}).payTok||''};
   });
   /* เที่ยวที่เคยจ่ายแล้วในการ์ดชื่ออื่น (เช่น แก้เจ้าของรถย้อนหลัง) = การ์ดนี้ห้ามจ่าย ต้องตรวจก่อน */
@@ -18826,7 +18827,7 @@ function frxCardHtml(c, paid){
   var bd='<details class="frx-bd"><summary>ที่มายอด</summary>';
   if(c.kind==='project'){
     bd+='<div class="frx-r"><span>'+xsN(c.kiu)+' คิว × '+frxM(c.rate)+' บาท ('+c.n+' เที่ยว)</span><span>'+frxM(c.gross)+'</span></div>'
-      +(c.wht>0?'<div class="frx-r"><span>หัก ณ ที่จ่าย '+frxR2(c.whtRate*100)+'%</span><span>−'+frxM(c.wht)+'</span></div>':'<div class="frx-r vr-mut"><span>ไม่หัก ณ ที่จ่าย ('+(c.type==='company'?'นิติบุคคล':'บุคคล')+')</span><span></span></div>')
+      +(c.wht>0?'<div class="frx-r"><span>หัก ณ ที่จ่าย '+frxR2(c.whtRate*100)+'%</span><span>−'+frxM(c.wht)+'</span></div>':'<div class="frx-r vr-mut"><span>ไม่หัก ณ ที่จ่าย (ค่าขนส่งต่ำกว่า 1,000 บาท)</span><span></span></div>')
       +c.adv.map(function(a){ return '<div class="frx-r"><span>หักเบิกล่วงหน้า '+frxE(vrBE(a.date))+(a.full?'':' (บางส่วน)')+'</span><span>−'+frxM(a.amount)+'</span></div>'; }).join('');
   } else {
     bd+='<div class="frx-r"><span>ค่าเที่ยว '+c.n+' เที่ยว · '+fmt3(c.kiu)+' คิว (ใบจ่าย '+frxE(c.docNo)+')</span><span>'+frxM(c.gross)+'</span></div>'
@@ -19258,7 +19259,7 @@ function frxTagCfgBox(){
   if(!frxAdm()) return '';
   var list=Object.keys(FRX.tags).filter(function(id){ return id!==FRX_PORT; }).map(function(id){ return frxTag(id); }).filter(Boolean);   /* ท่าสังคมมีแถวตายตัวแล้ว (เอกสารแท็กท่าสังคมมีแค่ตัวล็อกจ่าย) */
   return '<details class="frx-cfg"><summary>⚙️ ตั้งค่าแท็กงาน</summary>'
-    +'<div class="vr-mut" style="margin:6px 0">ท่าสังคม = คิดจากใบชั่ง + เรตค่าเที่ยวเดิม · โครงการ = คิวค่าบรรทุก × ราคา (บุคคล / นิติบุคคล) · หัก ณ ที่จ่ายเฉพาะนิติบุคคล</div>'
+    +'<div class="vr-mut" style="margin:6px 0">ท่าสังคม = คิดจากใบชั่ง + เรตค่าเที่ยวเดิม · โครงการ = คิวค่าบรรทุก × ราคา (บุคคล / นิติบุคคล) · หัก ณ ที่จ่าย 1% ทุกคน เมื่อค่าขนส่งรอบนั้นถึง 1,000 บาท (เหมือนท่าสังคม)</div>'
     +'<div class="table-wrap"><table><thead><tr><th>แท็ก</th><th>ชื่อสั้น</th><th>โครงการ</th><th class="r">บุคคล</th><th class="r">นิติบุคคล</th><th class="r">หัก %</th><th class="r">ยาวสุด</th><th></th></tr></thead><tbody>'
     +'<tr><td>ท่าสังคม</td><td>'+frxE(frxTag(FRX_PORT).short)+'</td><td class="vr-mut">ใบชั่ง</td><td class="r">เรตเดิม</td><td class="r">เรตเดิม</td><td class="r">ตามใบจ่าย</td><td class="r">'+frxTag(FRX_PORT).memoMax+'</td><td></td></tr>'
     +list.map(function(t){ return '<tr><td>'+frxE(t.name)+(t.active===false?' (ปิด)':'')+'</td><td>'+frxE(t.short)+'</td><td>'+frxE(t.project)+'</td><td class="r">'+frxM((t.rate||{}).person)+'</td><td class="r">'+frxM((t.rate||{}).company)+'</td><td class="r">1</td><td class="r">'+(+t.memoMax||40)+'</td><td><button class="vr-rb" data-id="'+frxE(t.id)+'" onclick="frxTagEdit(this.dataset.id)">✏️</button></td></tr>'; }).join('')
@@ -19274,7 +19275,7 @@ function frxTagEdit(id){
       +'<label>ชื่อสั้น (ใช้ในบันทึกช่วยจำ) <input id="frx-tg-short" maxlength="20" value="'+frxE(t?t.short:'')+'" placeholder="เช่น น้ำก่ำ"></label>'
       +'<label>บุคคล บาท/คิว <input id="frx-tg-rp" type="number" step="0.01" min="0" value="'+(t?(t.rate||{}).person:'')+'"></label>'
       +'<label>นิติบุคคล บาท/คิว <input id="frx-tg-rc" type="number" step="0.01" min="0" value="'+(t?(t.rate||{}).company:'')+'"></label>'
-      +'<label>หัก ณ ที่จ่าย นิติบุคคล <input value="1% (ตายตัว)" disabled></label>'
+      +'<label>หัก ณ ที่จ่าย <input value="1% ทุกคน เมื่อถึง 1,000 บาท (ตายตัว)" disabled></label>'
       +'<label>บันทึกช่วยจำยาวสุด (ตัวอักษร) <input id="frx-tg-max" type="number" step="1" min="20" max="140" value="'+(t?(+t.memoMax||40):40)+'"></label>'
       +(t?'<label>สถานะ <select id="frx-tg-act"><option value="1">ใช้งาน</option><option value="0"'+(t.active===false?' selected':'')+'>ปิด</option></select></label>':'')
       +'</div><div class="frx-btns"><button class="btn btn-ghost" onclick="document.getElementById(\'frx-tag-form\').innerHTML=\'\'">ยกเลิก</button><button class="btn btn-green" data-id="'+frxE(id||'')+'" onclick="frxTagSave(this.dataset.id)">💾 บันทึกแท็ก</button></div></div>';
