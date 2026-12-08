@@ -18721,6 +18721,7 @@ function frxVehKeysOf(plates, VD){ var vk={}, add=function(k){ if(k && k.indexOf
 function frxVehSig(v){ return v ? JSON.stringify([v.canonical||'', v.ownerName||'', v.ownerFrom||'', v.ownerHist||[], v.active!==false]) : 'none'; }
 function frxAcctMiss(p){ return (!p || !p.acctNo || !p.bank || !p.acctName) ? 'ยังไม่มีข้อมูลบัญชีครบ (ธนาคาร/เลขบัญชี/ชื่อบัญชี) — กดปุ่มใส่ข้อมูลบนการ์ดนี้ (หรือเมนู จัดการทะเบียนรถ › ข้อมูลผู้รับเงิน)' : ''; }
 function frxRowKey(r){ return String(r.bill||('n'+r.n))+'|'+normPlate(r.plate||'')+'|'+String(r.rd||''); }
+/* ── r31 (คุณหลิง 8 ธ.ค. 69): นับจ่าย/เพดานเบิก = ต้นทาง+หน้างานครบจากไฟล์ · ช่องติ๊กบิลรถเดิม (frxTickSet/xstick_) ไม่ใช้แล้ว ไม่มีปุ่ม ── */
 /* ── r30 กติกา 3 ทาง (คุณหลิงเลือก 8 ธ.ค. 69): เที่ยวจ่าย/นับเพดานเบิกได้เมื่อครบ 🧾 บิลรถ + 🏗️ ต้นทาง + 📍 หน้างาน
    🧾 บิลรถ = เจ้าของติ๊กเอง (เก็บแยกที่ fr_ptrips/xstick_<รหัสโครงการ> ไม่หายตอนนำเข้า Excel ใหม่)
    🏗️ ต้นทาง = แถวมีเลขบิลท่าจริง + วันชั่ง + ชื่อท่า · 📍 หน้างาน = มีวันที่หน้างานรับ และสถานะรับว่าง/รับแล้ว (จากไฟล์ที่นำเข้า)
@@ -18729,8 +18730,8 @@ function frxTid(r){ return tpProjKey(String(r.bill||('n'+r.n))+'|'+normPlate(r.p
 function frxTickId(proj){ return 'xstick_'+tpProjKey(proj); }
 function frxSrcOk(r){ return !!r && tpRealBill(r.bill) && !!r.wd && !!String(r.sup||'').trim(); }
 function frxSiteOk(r){ var s=String((r&&r.rs)||'').trim(); return !!r && !!r.rd && (!s || /^รับแล้ว/.test(s)); }
-function frxTri(proj, r){ var K=FRX.ticks[proj], b=!!(K && K.t && K.t[frxTid(r)]), s=frxSrcOk(r), d=frxSiteOk(r); return {b:b, s:s, d:d, ok:b&&s&&d}; }
-function frxTriMiss(t){ return [!t.b?'บิลรถ':'', !t.s?'ต้นทาง':'', !t.d?'หน้างาน':''].filter(Boolean); }
+function frxTri(proj, r){ var K=FRX.ticks[proj], b=!!(K && K.t && K.t[frxTid(r)]), s=frxSrcOk(r), d=frxSiteOk(r); return {b:b, s:s, d:d, ok:s&&d}; }   /* r31 (คุณหลิง 8 ธ.ค. 69): ข้อมูลในไฟล์ครบ (ต้นทาง+หน้างาน) = ขึ้นยอดเลย ไม่ต้องติ๊กบิลรถ */
+function frxTriMiss(t){ return [!t.s?'ต้นทาง':'', !t.d?'หน้างาน':''].filter(Boolean); }
 function frxStab(x){ return JSON.stringify(x, function(k,v){ return (v && typeof v==='object' && !Array.isArray(v)) ? Object.keys(v).sort().reduce(function(o,kk){ o[kk]=v[kk]; return o; },{}) : v; }); }   /* r30i: เทียบแบบไม่ขึ้นกับลำดับ key */
 function frxAllDocs(proj){ var T=FRX.trips[proj]; return T ? T.docs.map(function(d){ return {id:tpDocId(proj, d.per), at:d.at||'', tok:d.tok||''}; }).sort(function(a,b){ return a.id<b.id?-1:a.id>b.id?1:0; }) : []; }
 function frxAbsentIds(proj){ var T=FRX.trips[proj]; if(!T) return []; var have={}, mx=0; T.docs.forEach(function(d){ have[tpDocId(proj, d.per)]=1; var n=tpPerNo(d.per); if(n>mx) mx=n; });
@@ -18835,8 +18836,8 @@ function frxCalcProj(tag, per){
 /* เพดานเบิกล่วงหน้า (ภาพ G): เที่ยวข้อมูลครบที่ยังไม่จ่ายของเจ้าของคนนี้ (ทุกงวด) คิดเป็นยอดสุทธิหลังหัก ณ ที่จ่าย − เบิกที่ยังไม่หักหมด */
 function frxAdvCap(tagId, owner){
   var tag=frxTag(tagId); if(!tag || tag.kind!=='project') return null;
-  var T=FRX.trips[tag.project], K=FRX.ticks[tag.project];
-  if(!T || T.err || T.stale || !K || !K.ok || K.stale || !FRX.ok.payouts || !FRX.ok.payees || !FRX.ok.padv) return {wait:true};
+  var T=FRX.trips[tag.project];
+  if(!T || T.err || T.stale || !FRX.ok.payouts || !FRX.ok.payees || !FRX.ok.padv) return {wait:true};
   var PL=frxPool(tag), kiu=0, n=0, wn=0, wk=0, byCard={}, nDash=0;
   PL.list.forEach(function(x){ if(x.paid || x.own!==owner) return; if(x.dup) return; if(x.tri.ok){ kiu+=(+x.r.fk||0); n++; byCard[x.tgt||'-']=(byCard[x.tgt||'-']||0)+(+x.r.fk||0); if(!x.tgt) nDash++; } else { wn++; wk+=(+x.r.fk||0); } });
   var p=FRX.payees[frxPayeeId(owner)], type=p&&p.type, rate=type ? +((tag.rate||{})[type]) : 0;
@@ -18881,9 +18882,6 @@ function frxPayDraw(){
     if(!T){ box.innerHTML=head+'<div class="vr-mut" style="padding:10px 0">กำลังโหลดรายเที่ยว…</div>'+frxTagCfgBox(); frxLoadTrips(tag.project).then(frxPayDraw).catch(function(e){ if(!(e&&e.cancel)) FRX.trips[tag.project]={docs:[], err:(e&&e.message)||String(e)}; frxPayDraw(); }); return; }
     if(T.stale && !T.err){ box.innerHTML=head+'<div class="frx-warn" style="margin-top:8px">⛔ หลุดการเชื่อมต่อ — รายเที่ยวอาจไม่ล่าสุด ห้ามโอนจนกว่าต่อเน็ตได้</div>'+frxTagCfgBox(); return; }
     if(T.err) note='<div class="smsg err" style="display:block">❌ โหลดรายเที่ยวไม่ได้: '+frxE(T.err)+' <button type="button" class="vr-rb" onclick="frxTripsRetry()">🔄 ลองใหม่</button></div>';
-    frxLoadTicks(tag.project); var K=FRX.ticks[tag.project];   /* r30: ติ๊กบิลรถ ต้องโหลดจากเซิร์ฟเวอร์ก่อน ไม่งั้นไม่แสดงการ์ด */
-    if(!K){ box.innerHTML=head+'<div class="vr-mut" style="padding:10px 0">กำลังโหลดช่องติ๊กบิลรถ…</div>'+frxTagCfgBox(); return; }
-    if(!K.ok || K.stale){ box.innerHTML=head+(K.err?'<div class="smsg err" style="display:block">❌ โหลดช่องติ๊กบิลรถไม่ได้: '+frxE(K.err)+' <button type="button" class="vr-rb" data-p="'+frxE(tag.project)+'" onclick="frxTicksRetry(this.dataset.p)">🔄 ลองใหม่</button></div>':'')+'<div class="frx-warn" style="margin-top:8px">⛔ ยังไม่รู้สถานะติ๊กบิลรถล่าสุด (หลุดเน็ต/โหลดไม่ได้) — ห้ามโอนจนกว่าโหลดได้</div>'+frxTagCfgBox(); return; }
     var pers=T.docs.map(function(d){ return d.per; }).filter(function(p){ return p!==TP_CUT; });
     Object.keys(FRX.payouts).forEach(function(k){ var po=FRX.payouts[k]; if(po && po.tag===tag.id && po.per && pers.indexOf(po.per)<0) pers.push(po.per); });   /* งวดที่จ่ายแล้วแต่ตารางต้นทางหาย */
     pers.sort(tpPerSort);
@@ -19307,9 +19305,7 @@ async function frxPaidSave(id, shr, btn, snap, refFrom){
           (v.rows||[]).forEach(function(r){ if(!r || r.per!==v.per || !(tpPerNo(v.per)>0)) return; var q=frxTid(r); seenT[q]=(seenT[q]||0)+1; if(frxSrcOk(r) && frxSiteOk(r)) okRow[frxRowKey(r)]=1; }); });
         if((c.tids||[]).some(function(t){ return seenT[t]!==1; })) throw new Error('มีเที่ยวเลขบิล+ทะเบียนซ้ำ/หายในตาราง — โหลดหน้าใหม่');
         aRefs.forEach(function(r,i){ var x=s[X0+xdocs.length+1+i]; if(x && x.exists) throw new Error('มีงวดรายเที่ยวใหม่เพิ่งนำเข้า — โหลดหน้าใหม่'); });
-        var tk=s[X0+xdocs.length], tv=tk&&tk.exists?tk.data():null; if(!tv || tv.project!==prj) throw new Error('ไม่พบช่องติ๊กบิลรถ — โหลดหน้าใหม่');
         (c.rowKeys||[]).forEach(function(k,i){ if(!okRow[k]) throw new Error('เที่ยวในการ์ดเพิ่งเปลี่ยน (ต้นทาง/หน้างาน) — โหลดหน้าใหม่'); });
-        (c.tids||[]).forEach(function(t){ if(!(tv.t||{})[t]) throw new Error('มีเที่ยวถูกเอาติ๊กบิลรถออกระหว่างยืนยัน — โหลดหน้าใหม่'); });
       }
       (c.adv||[]).forEach(function(a){ var cur=byId[a.id]; if(!cur) throw new Error('ไม่พบรายการเบิก'); var rem=faRemain(cur), ref=db.collection('fr_padv').doc(a.id);
         if(rem+0.001<a.amount) throw new Error('ยอดเบิกเปลี่ยนไปแล้ว — โหลดหน้าใหม่');
@@ -19744,7 +19740,7 @@ async function frxPexpMigrate(){
 function frxWaitBox(n){ return '<div class="frx-wbox"><b>ข้อมูลไม่ครบ</b><div class="frx-wr"><b>'+n+' บิล</b><span>(ยกไปรอจ่ายงวดถัดไป)</span></div></div>'; }
 function frxTriSel(v){ FRX.sel.tri=v; frxPayDraw(); }
 function frxTriHtml(tag, per, trips){
-  var adm=frxAdm(), f=FRX.sel.tri||'all', ok=trips.filter(function(x){ return x.tri.ok; }), w=trips.filter(function(x){ return !x.tri.ok; });
+  var adm=frxAdm(), f=(FRX.sel.tri==='b'?'all':FRX.sel.tri)||'all', ok=trips.filter(function(x){ return x.tri.ok; }), w=trips.filter(function(x){ return !x.tri.ok; });
   var nx=w.filter(function(x){ return x.dup; }).length, nb=w.filter(function(x){ return !x.tri.b; }).length, ns=w.filter(function(x){ return !x.tri.s; }).length, nd=w.filter(function(x){ return !x.tri.d; }).length;
   var chip=function(v, l, warn){ return '<button type="button" class="frx-chip'+(f===v?' on':'')+(warn?' frx-chw':'')+'" data-v="'+v+'" onclick="frxTriSel(this.dataset.v)">'+l+'</button>'; };
   var shown=trips.filter(function(x){ return f==='all' ? true : f==='ok' ? x.tri.ok : f==='x' ? !!x.dup : f==='b' ? !x.tri.b : f==='s' ? !x.tri.s : !x.tri.d; })
@@ -19755,15 +19751,15 @@ function frxTriHtml(tag, per, trips){
   var rows=shown.slice(0, lim).map(function(x){ var r=x.r, m=frxTriMiss(x.tri);
     return '<div class="frx-trip"><div class="frx-tr1"><span><b>'+frxE(r.plate||'')+'</b> · '+frxE(vrBE(r.rd))+' · '+frxE((r.sup||'')+' '+(r.bill||''))+'</span><span class="frx-tk-k">'+xsN(+r.fk||0)+'</span></div>'
       +'<div class="vr-mut" style="font-size:12px">'+frxE(x.own||'ยังไม่มีเจ้าของ')+(r.per!==per?' · ยกมาจาก'+frxE(r.per):'')+'</div>'
-      +'<div class="frx-tks">'+tk(x.tri.b, '🧾 บิลรถ', frxTid(r), adm && tpRealBill(r.bill) && !x.dup)+tk(x.tri.s, '🏗️ ต้นทาง')+tk(x.tri.d, '📍 หน้างาน')+'</div>'
+      +'<div class="frx-tks">'+tk(x.tri.s, '🏗️ ต้นทาง')+tk(x.tri.d, '📍 หน้างาน')+'</div>'
       +(x.dup?'<div style="margin-top:5px"><span class="frx-tst">⛔ เลขบิล+ทะเบียนซ้ำกับอีกแถว — แก้ไฟล์แล้วนำเข้าใหม่</span></div>':'')
       +(m.length?'<div style="margin-top:5px"><span class="frx-tst">⏳ รอ'+m.join(' + ')+(x.tgt?' → ยกไปงวดถัดไปเอง':' → รอนำเข้างวดถัดไป')+'</span></div>':'')+'</div>'; }).join('');
-  return '<details class="frx-tri"'+(FRX.triOpen?' open':'')+' ontoggle="FRX.triOpen=this.open"><summary>🧾 ตรวจ 3 ทาง · '+frxE(per)+' <span class="vr-mut">(ข้อมูลครบ '+ok.length+' · ตะกร้ารอ '+w.length+')</span></summary>'
+  return '<details class="frx-tri"'+(FRX.triOpen?' open':'')+' ontoggle="FRX.triOpen=this.open"><summary>🔎 เช็กข้อมูลเที่ยว · '+frxE(per)+' <span class="vr-mut">(ข้อมูลครบ '+ok.length+' · ตะกร้ารอ '+w.length+')</span></summary>'
     +'<div class="frx-tsum"><div class="frx-tbx g"><b>'+ok.length+'</b>ข้อมูลครบ พร้อมจ่าย</div><div class="frx-tbx o"><b>'+w.length+'</b>ตะกร้ารอ</div></div>'
-    +'<div>'+chip('all','ทั้งหมด ('+trips.length+')')+chip('ok','ครบแล้ว ('+ok.length+')')+chip('b','⏳ รอบิลรถ ('+nb+')', nb>0)+chip('s','⏳ รอต้นทาง ('+ns+')', ns>0)+chip('d','⏳ รอหน้างาน ('+nd+')', nd>0)+(nx?chip('x','⛔ บิลซ้ำ ('+nx+')', true):'')+'</div>'
+    +'<div>'+chip('all','ทั้งหมด ('+trips.length+')')+chip('ok','ครบแล้ว ('+ok.length+')')+chip('s','⏳ รอต้นทาง ('+ns+')', ns>0)+chip('d','⏳ รอหน้างาน ('+nd+')', nd>0)+(nx?chip('x','⛔ บิลซ้ำ ('+nx+')', true):'')+'</div>'
     +(rows||'<div class="vr-mut" style="padding:8px 0">ไม่มีเที่ยวในกลุ่มนี้</div>')
     +(more?'<button type="button" class="vr-rb" onclick="FRX.triLim=(FRX.triLim||60)+200;frxPayDraw()">ดูเพิ่ม ('+(shown.length-lim)+')</button>':'')
-    +'<div class="vr-mut" style="margin-top:8px;font-size:12px">🏗️ ต้นทาง (มีบิลท่า + วันชั่ง) และ 📍 หน้างาน (มีวันที่รับ) ติ๊กเองจากไฟล์ที่นำเข้า · 🧾 บิลรถ แตะติ๊กเมื่อได้รูปบิลจากรถ · ครบ 3 ช่องถึงขึ้นยอดการ์ด · จ่ายแล้วล็อก</div></details>';
+    +'<div class="vr-mut" style="margin-top:8px;font-size:12px">🏗️ ต้นทาง (มีท่า + เลขบิลท่า + วันชั่ง) และ 📍 หน้างาน (มีวันที่รับ และสถานะว่างหรือ "รับแล้ว") ติ๊กเองจากไฟล์ที่นำเข้า · ครบ 2 ช่อง = ขึ้นยอดการ์ดเลย · ไม่ครบ = ตะกร้ารอ ยกไปงวดถัดไปเอง · จ่ายแล้วล็อก</div></details>';
 }
 /* เพดานเบิก: แสดงในฟอร์มเบิก + กันบันทึกเกิน */
 function frxCapCur(){
@@ -19775,7 +19771,7 @@ function frxCapCur(){
 function frxCapShow(){
   var box=document.getElementById('fa-cap'); if(!box) return; var C=frxCapCur();
   if(!C || !C.owner){ box.innerHTML=''; box.style.display='none'; return; }
-  box.style.display=''; frxLoadTrips(C.tag.project).then(function(){ var e=document.getElementById('fa-cap'); if(e && e.dataset.w==='1') frxCapShow(); }).catch(function(){}); frxLoadTicks(C.tag.project);
+  box.style.display=''; frxLoadTrips(C.tag.project).then(function(){ var e=document.getElementById('fa-cap'); if(e && e.dataset.w==='1') frxCapShow(); }).catch(function(){});
   var K=frxAdvCap(C.tag.id, C.owner), amt=parseFloat((document.getElementById('fa-amt')||{}).value)||0;
   if(!K || K.wait){ box.dataset.w='1'; box.innerHTML='<div class="vr-mut">กำลังโหลดยอดเที่ยวที่ข้อมูลครบ…</div>'; return; }
   box.dataset.w='';
@@ -19826,7 +19822,6 @@ async function frxCapCommit(rec, ref, imgs){
     var a=s[0].exists?s[0].data():{}, b=s[1].exists?s[1].data():{}, pe=s[2].exists?s[2].data():{};
     if((a.advTok||'')!==(tg0.advTok||'') || (a.payTok||'')!==(tg0.payTok||'')) throw new Error('มีการเบิก/จ่ายของงานนี้เพิ่งบันทึก (อาจจากอีกเครื่อง) — รอสักครู่ ดูยอดเบิกได้อีก แล้วกดบันทึกใหม่');
     if(+((a.rate||{})[pe0.type])!==+((tg0.rate||{})[pe0.type]) || (pe.type||'')!==(pe0.type||'')) throw new Error('ราคาแท็ก/ประเภทผู้รับเพิ่งเปลี่ยน — โหลดหน้าใหม่');
-    if((b.tok||'')!==tk0) throw new Error('ช่องติ๊กบิลรถเพิ่งเปลี่ยน — รอสักครู่ ดูยอดเบิกได้อีก แล้วกดบันทึกใหม่');
     D.forEach(function(d,i){ var x=s[3+i], v=x&&x.exists?x.data():null; if(!v || (v.at||'')!==d.at || (v.tok||'')!==d.tok) throw new Error('ตารางรายเที่ยวเพิ่งเปลี่ยน — โหลดหน้าใหม่'); });
     vk.forEach(function(k,i){ var x=s[3+D.length+i]; if(frxVehSig(x&&x.exists?x.data():null)!==vs[i]) throw new Error('ทะเบียนรถ/เจ้าของรถเพิ่งเปลี่ยน — โหลดหน้าใหม่'); });
     AB.forEach(function(id,i){ var x=s[3+D.length+vk.length+i]; if(x && x.exists) throw new Error('มีงวดรายเที่ยวใหม่เพิ่งนำเข้า — โหลดหน้าใหม่'); });
