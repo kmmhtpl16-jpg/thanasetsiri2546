@@ -169,19 +169,29 @@
     if (me.role === 'driver') return [['home', 'หน้าหลัก'], ['fuel', 'เติมน้ำมัน'], ['mine', 'ยอดของฉัน']];
     return window.RCOwner.tabs();   // เจ้าของ/แอดมิน (B4)
   }
+  // เจ้าของ/แอดมิน → หน้าจอแบบแอปเดิม (owner.html) · ?tab=set|jr = เปิดหน้าจัดการของระบบใหม่ที่หน้าเดิมไม่มี (มาจากปุ่มในหน้าเดิม)
+  var WANT = (/[?&]tab=(set|jr)(?:&|$)/.exec(location.search) || [])[1] || '';
+  function legacyGo() {
+    var at = 0; try { at = +sessionStorage.getItem('rc.legacyBack') || 0; } catch (e) {}
+    if (Date.now() - at < 60000) return false;   // หน้าเดิมเพิ่งเด้งกลับมา (เข้าไม่ได้) → ใช้หน้าใหม่ กันวนไปมา
+    if (/[?&]legacy=0(?:&|$)/.test(location.search)) return false;   // ธงในลิงก์ (ไม่พึ่ง sessionStorage)
+    location.replace('owner.html'); return true;
+  }
   function startApp() {
     var me = RC.me;
+    if (me.role !== 'driver' && !WANT && !EARN && legacyGo()) return;
     detachTabs();   // เริ่มใหม่ (เช่น บทบาทเปลี่ยน) = ปิดแท็บเดิมก่อน
     show('loginView', false); show('appView', true);
     $('meName').textContent = me.name || '';
     $('meAvatar').textContent = (me.name || '?').trim().charAt(0);
-    tab = tabsFor(me)[0][0];
+    tab = (WANT && me.role !== 'driver' && tabsFor(me).some(function (x) { return x[0] === WANT; })) ? WANT : tabsFor(me)[0][0];
     listen();   // ล้างข้อมูลเดิม + เริ่มอ่านของคนปัจจุบัน ก่อนวาดหน้าจอ
     buildTabs(); go(tab); paintQueue(RC.queueState()); paintNet();
     if (EARN) earnRun();   // C7: เปิดมาจากหน้าเงินเดือน
   }
   function buildTabs() {
     var t = $('tabs'); t.textContent = '';
+    if (WANT && RC.me.role !== 'driver') t.appendChild(el('button', { cls: 'tab', role: 'tab', 'aria-selected': 'false', on: { click: function () { location.replace('owner.html'); } } }, ['← หน้าหลัก']));
     tabsFor(RC.me).forEach(function (x) {
       t.appendChild(el('button', { cls: 'tab', role: 'tab', 'aria-selected': x[0] === tab ? 'true' : 'false', on: { click: function () { go(x[0]); } } }, [x[1]]));
     });

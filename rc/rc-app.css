@@ -28,7 +28,7 @@
 .rc-lb-img { position:absolute; left:50%; top:50%; max-width:none; transform-origin:center center; }
 .rc-geo a { color:inherit; }
 .rc-thumb img { width:100%; height:100%; object-fit:cover; display:block; }
-.rc-thumb.rc-big img { object-fit:contain; transition:transform .15s; }
+.rc-thumb.rc-big img { object-fit:contain; }   /* ไม่มี transition: วาดการ์ดใหม่ (เช่นกดแก้พิกัด) แล้วรูปไม่หมุนให้เห็น (คุณหลิง 9 ธ.ค. 69) */
 .rc-x { position:absolute; top:2px; right:2px; width:26px; height:26px; border-radius:50%; border:0; background:rgba(0,0,0,.65); color:#fff; font-size:18px; line-height:26px; padding:0; }
 .rc-photos { margin:10px 0; }
 .rc-live { border:2px solid var(--brand, #e07a3a); }
@@ -57,3 +57,13 @@
   body.rc-printing .rc-table th, body.rc-printing .rc-table td { border-bottom:1px solid #999; color:#000; }
 }
 @media print { body.rc-printing #v-month > :not(.rc-slip) { display:none !important; } body.rc-printing .wrap > :not(#v-month) { display:none !important; } }
+/* 9 ธ.ค. 69 การ์ดงานแบบแอปเดิม (rc-owner-jobs.js row) · รูปเริ่ม|ปิด คู่กันแนวนอน · วันเวลา/ระยะตัวชัด */
+.rc-side { display:flex; flex-direction:column; align-items:flex-end; gap:7px; flex:none; max-width:42%; }
+.rc-side .btn.sm { white-space:nowrap; }
+.rc-jpan { flex-basis:100%; width:100%; min-width:0; }
+.rc-when { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; margin-top:6px; font-size:15px; font-weight:600; color:var(--ink); }
+.rc-pair { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:4px; }
+.rc-pair > * { min-width:0; }
+.rc-pair .rc-thumbs { flex-direction:column; flex-wrap:nowrap; gap:6px; margin:4px 0 0; }
+.rc-pair .rc-thumb.rc-big { width:100%; }
+.rc-pnone { display:grid; place-items:center; aspect-ratio:4/3; border:1px dashed var(--line); border-radius:12px; color:var(--ink3); font-size:13px; margin-top:4px; }

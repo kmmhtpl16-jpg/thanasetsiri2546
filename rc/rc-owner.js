@@ -73,7 +73,7 @@
     var box = el('div', { cls: 'rc-thumbs' }), items = group || [];
     (paths || []).forEach(function (p) {
       var it = { p: p, u: null }, im = el('img', { alt: 'รูปงาน' }), a = el('div', { cls: 'rc-thumb rc-big' }, [im]);
-      it.im = im; im.addEventListener('load', function () { if (im._deg) thumbRot(im, im._deg); }); degOf(p).then(function (d) { thumbRot(im, d); });
+      it.im = im; im.addEventListener('load', function () { if (im._deg) thumbRot(im, im._deg); }); if (typeof DEG[p] === 'number') thumbRot(im, DEG[p]); else degOf(p).then(function (d) { thumbRot(im, d); });   // องศาที่รู้แล้วใส่ทันที ไม่รอรอบถัดไป
       items.push(it);
       RC.photoUrl(p).then(function (u) { it.u = u; im.src = u; a.addEventListener('click', function () { lightbox(items, items.indexOf(it)); }); }, function () { a.appendChild(el('span', { cls: 'rc-muted', text: 'เปิดไม่ได้' })); });
       box.appendChild(a);
@@ -177,7 +177,7 @@
       if (pricePending(j.id)) return O.toast('งานนี้มีรายการรอระบบยืนยันอยู่ — รอสักครู่');
       var b = { job_id: j.id }; b[d.w + '_lat'] = p.lat; b[d.w + '_lng'] = p.lng;
       var o; try { o = RC.send('job-edit', b, 'แก้พิกัด' + (d.w === 'end' ? 'ปลายทาง ' : 'ต้นทาง ') + empName(j.emp_id) + ' ' + thDate(j.job_date)); } catch (e) { return O.toast(e.message); }
-      delete GEO.d[j.id]; O.geo = null; O.toast('เข้าคิวแก้พิกัดแล้ว — รอระบบยืนยัน');
+      delete GEO.d[j.id]; O.geo = null; if (window.RCOwnerJobs) window.RCOwnerJobs.closed(j.id); O.toast('เข้าคิวแก้พิกัดแล้ว — รอระบบยืนยัน');
       o.done.then(function () { O.toast('แก้พิกัดแล้ว'); }, function () {});
       rerender();
     });
@@ -220,32 +220,12 @@
       if (d.wait !== '') { if (!dec(d.wait, 100000)) return O.toast('ค่ารอคิวผิดรูป'); b.wait_pay_st = Math.round(parseFloat(d.wait) * 100); }
       if (pricePending(j.id)) return O.toast('งานนี้ส่งราคาไปแล้ว รอระบบยืนยัน');
       try { RC.send('job-price', b, 'ใส่ราคา ' + empName(j.emp_id) + ' ' + thDate(j.job_date)); } catch (e) { return O.toast(e.message || 'บันทึกไม่ได้'); }
-      delete O.drafts[j.id]; O.open = null; O.formOpen = false; O.toast('เข้าคิวส่งราคาแล้ว — รอระบบยืนยัน (ดูจุดสถานะมุมขวาบน)'); rerender();
+      delete O.drafts[j.id]; O.open = null; O.formOpen = false; if (window.RCOwnerJobs) window.RCOwnerJobs.closed(j.id); O.toast('เข้าคิวส่งราคาแล้ว — รอระบบยืนยัน (ดูจุดสถานะมุมขวาบน)'); rerender();
     } } }));
     return c;
   }
   function pricePending(id) { return RC.pending().some(function (p) { return p.body && p.body.job_id === id; }); }   // คำสั่งใดของงานนี้ค้างอยู่ = ห้ามส่งราคาซ้อน
-  function jobCard(j, withPrice) {
-    if (withPrice && pricePending(j.id)) return el('div', { cls: 'card pad', style: 'margin-top:10px' }, [el('b', { text: empName(j.emp_id) }), el('div', { text: jobWhat(j) }), el('div', { cls: 'rc-muted', text: 'มีรายการของงานนี้รอระบบยืนยัน (เช่น ราคาที่เพิ่งส่ง)' })]);
-    var c = el('div', { cls: 'card pad', style: 'margin-top:10px' }, [
-      el('div', { cls: 'rc-row' }, [el('div', {}, [el('b', { text: empName(j.emp_id) }), el('div', { text: jobWhat(j) }), el('div', { cls: 'rc-muted', text: thDate(j.job_date) + (kmText(j) ? ' · ' + kmText(j) : '') + (j.stops_pay_st ? ' · ค่าจุดแวะ ' + baht(j.stops_pay_st) : '') + (j.bill_no ? ' · บิล ' + j.bill_no : '') })]), el('div', { cls: 'num', text: money(j) })])
-    ]);
-    if (j.note) c.appendChild(el('div', { cls: 'rc-muted', text: 'หมายเหตุ: ' + j.note }));
-    var open = O.open === j.id;
-    c.appendChild(el('button', { cls: 'btn sm', type: 'button', text: open ? 'ซ่อน' : (withPrice ? 'ดูรูป / ใส่ราคา' : 'ดูรูป'), on: { click: function () { O.open = open ? null : j.id; O.formOpen = !open && withPrice; rerender(); } } }));
-    if (open) {
-      var grp = [];
-      c.appendChild(el('div', { cls: 'hint', text: 'รูปตอนเริ่ม' })); c.appendChild(photoStrip(j.photos_start, grp));
-      c.appendChild(el('div', { cls: 'hint', text: 'รูปตอนปิด' })); c.appendChild(photoStrip(j.photos_end, grp));
-      if (isOwner() && j.status === 'done') {
-        var gOpen = O.geo === j.id;
-        c.appendChild(el('button', { cls: 'btn sm ghost', type: 'button', style: 'margin-top:6px', text: gOpen ? 'ปิดแก้พิกัด' : '📍 แก้พิกัด', on: { click: function () { O.geo = gOpen ? null : j.id; rerender(); } } }));
-        if (gOpen) c.appendChild(geoPanel(j));
-      }
-      if (withPrice && isOwner()) c.appendChild(priceForm(j));
-    }
-    return c;
-  }
+  // การ์ดงาน = แบบแอปเดิม ใช้ร่วมทุกแท็บ → RCOwnerJobs.row (rc-owner-jobs.js · คุณหลิงขอ 9 ธ.ค. 69 "ต้องการหน้าจอแบบเดิม")
   var RENDER = {};
   RENDER.wait = function () {
     var v = O.hosts.wait; v.textContent = '';
@@ -253,14 +233,14 @@
     if (O.waiting === null) { v.appendChild(el('p', { cls: 'hint', text: 'กำลังโหลด…' })); return; }
     v.appendChild(el('h3', { text: 'รอใส่ราคา (' + O.waiting.length + ' งาน)' }));
     if (!O.waiting.length) v.appendChild(el('p', { cls: 'hint', text: 'ไม่มีงานรอใส่ราคา 🎉' }));
-    O.waiting.forEach(function (j) { v.appendChild(jobCard(j, true)); });
+    var box = el('div', { cls: 'card' }); O.waiting.forEach(function (j) { box.appendChild(window.RCOwnerJobs.row(j, 'wait')); }); if (O.waiting.length) v.appendChild(box);
   };
   RENDER.today = function () {
     var v = O.hosts.today; v.textContent = '';
     if (O.today === null) { v.appendChild(el('p', { cls: 'hint', text: 'กำลังโหลด…' })); return; }
     var live = O.today.filter(function (j) { return j.status === 'active' && !j.void; });
     v.appendChild(el('h3', { text: 'วันนี้ ' + thDate(bkkToday()) + ' · ' + O.today.length + ' งาน' + (live.length ? ' · กำลังวิ่ง ' + live.length : '') }));
-    O.today.forEach(function (j) { v.appendChild(jobCard(j, false)); });
+    var box = el('div', { cls: 'card' }); O.today.forEach(function (j) { box.appendChild(window.RCOwnerJobs.row(j, 'today')); }); if (O.today.length) v.appendChild(box);
     if (!O.today.length) v.appendChild(el('p', { cls: 'hint', text: 'ยังไม่มีงานวันนี้' }));
   };
 
@@ -531,7 +511,8 @@
   // ระยะทาง (B5d · แบบ kmOf/kmText เดิม): มีระยะตามถนน = ใช้ระยะถนน · ไม่มี = เส้นตรงพร้อมป้าย "(เส้นตรง)" · ตัวกลางล้างระยะถนนเมื่อพิกัดเปลี่ยน
   function kmOf(j) { return j && j.road_km_t != null ? j.road_km_t / 10 : (j && j.km_t ? j.km_t / 10 : 0); }
   function kmText(j) { if (!j) return ''; if (j.road_km_t != null) return (j.road_km_t / 10).toFixed(1) + ' กม.'; return j.km_t ? (j.km_t / 10).toFixed(1) + ' กม. (เส้นตรง)' : ''; }
-  window.RCOwnerKit = { kmOf: kmOf, kmText: kmText, el: el, O: O, RENDER: RENDER, priceForm: priceForm, photoStrip: photoStrip, empName: empName, plate: plate, jobWhat: jobWhat, money: money, thDate: thDate, baht: baht, bkkToday: bkkToday, isOwner: isOwner };
+  window.RCOwnerKit = { kmOf: kmOf, kmText: kmText, el: el, O: O, RENDER: RENDER, priceForm: priceForm, photoStrip: photoStrip, empName: empName, plate: plate, jobWhat: jobWhat, money: money, thDate: thDate, baht: baht, bkkToday: bkkToday, isOwner: isOwner,
+    lightbox: lightbox, degOf: degOf, geoPanel: geoPanel, placeName: placeName, ptOf: ptOf, parseLL: parseLL, mapsUrl: mapsUrl, loadPlaces: loadPlaces, GEO: GEO, pricePending: pricePending, rerender: rerender };
 
   window.RCOwner = {
     tabs: function () { return isOwner() ? [['wait', 'รอใส่ราคา'], ['today', 'วันนี้'], ['jobs', 'งานทั้งหมด'], ['ofuel', 'ค่าน้ำมัน'], ['rates', 'สมุดราคางาน'], ['month', 'สรุปสิ้นเดือน'], ['jr', 'เทียบบิลจิราวัฒน์'], ['set', 'ตั้งค่า']] : [['today', 'วันนี้'], ['jobs', 'งานทั้งหมด'], ['ofuel', 'ค่าน้ำมัน'], ['month', 'สรุปสิ้นเดือน'], ['jr', 'เทียบบิลจิราวัฒน์'], ['set', 'ตั้งค่า']]; },

@@ -9,7 +9,7 @@
   var C = { settings: null, cal: null, abs: null, rates: null, mats: null, freeze: null, unsub: [], busy: false, open: {}, rdraft: null, fzArm: false };
   function start() {
     stop(); var db = RC.db();
-    var on = function (doc, key, pick) { C.unsub.push(db.collection('rc_config').doc(doc).onSnapshot(function (s) { C[key] = s.exists ? pick(s.data()) : pick({}); if (!O.formOpen && !C.busy) { if (O.hosts.set) RENDER.set(); if (O.hosts.rates) RENDER.rates(); } }, function () {})); };
+    var on = function (doc, key, pick) { C.unsub.push(db.collection('rc_config').doc(doc).onSnapshot(function (s) { C[key] = s.exists ? pick(s.data()) : pick({}); if (!O.formOpen && !C.busy) { if (O.hosts.set) RENDER.set(); if (O.hosts.rates) RENDER.rates(); if (O.hosts.wait && RENDER.wait) RENDER.wait(); } }, function () {})); };   // รอใส่ราคา: ปุ่มราคาตามระยะต้องใช้ค่าตั้ง (โหลดทีหลังงานได้)
     on('settings', 'settings', function (d) { return d.values || {}; });
     on('calendar', 'cal', function (d) { return { holidays: d.holidays || [], work: d.work || [] }; });
     on('absences', 'abs', function (d) { return d.items || []; });

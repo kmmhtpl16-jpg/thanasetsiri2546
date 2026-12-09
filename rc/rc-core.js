@@ -325,7 +325,7 @@
     return auth.currentUser.getIdToken().then(function (t) { return post('/api/rc/' + cmd, b, t); }, function () { return { ok: false, code: 'offline', error: 'ไม่มีอินเทอร์เน็ต' }; });
   };
   // ดูรูปที่อัปแล้ว: อ่านผ่าน Storage REST พร้อมบัตร (กฎ Storage ตรวจสิทธิ์ทุกครั้ง) → blob URL ในเครื่อง · ไม่ใช้ลิงก์ token ถาวร (แบบข้อ 5)
-  var PATH_OK = /^[0-9a-f-]{36}\/\d{4}-\d{2}\/\d{13}-[a-z0-9]{6}\.(jpg|webp|png)$/, urlCache = {}, photoFlight = {};
+  var PATH_OK = /^[0-9a-f-]{36}\/\d{4}-\d{2}\/\d{13}-(?:[a-z0-9]{6}(?:-swap)?|fixbill)\.(jpg|webp|png)$/, urlCache = {}, photoFlight = {};
   // cache ผูกกับรุ่นตัวตน (GEN) และอายุ 10 นาที — หมดอายุ/เปลี่ยนตัวตน = revoke แล้วขอใหม่ผ่านกฎ Storage อีกครั้ง
   RC.photoUrl = function (path) {
     if (!PATH_OK.test(String(path || ''))) return Promise.reject(new Error('path รูปผิดรูป'));
@@ -594,6 +594,7 @@
   };
   // ทิ้งรายการที่ล้ม (ผู้ใช้กด) — รายการที่อ้างถึงทุกชั้นถูกทิ้งด้วย
   RC.dropFailed = function (opId) {
+    for (var hop = 0; remap[opId] && hop < 20; hop++) opId = remap[opId];   // รายการที่ส่งใหม่ด้วยรหัสใหม่ (รูปอัปซ้ำ) = ทิ้งตัวปัจจุบัน
     var gone = {}; gone[opId] = 1;
     var changed = true;
     while (changed) { changed = false; Q.forEach(function (it) { if (gone[it.opId]) return; if (it.after && gone[it.after]) { gone[it.opId] = 1; changed = true; return; } scanRefs(it.body, function (op) { if (gone[op] && !gone[it.opId]) { gone[it.opId] = 1; changed = true; } }); }); }
