@@ -108,17 +108,27 @@
     if (K.isOwner()) {
       if (M.loading && !M.earn) { v.appendChild(el('p', { cls: 'hint', text: 'กำลังดึงยอดจากระบบกลาง…' })); return; }
       if (!M.earn || M.earn.error) { v.appendChild(el('p', { cls: 'hint', text: 'ดึงยอดไม่ได้: ' + ((M.earn && M.earn.error) || '') })); return; }
-      var rows = shown(), tot = { n: 0, p: 0, a: 0, d: 0, t: 0 };
-      var t = el('table', { cls: 'rc-table' });
-      t.appendChild(el('thead', {}, [el('tr', {}, [th('พนักงาน'), th('งาน', 'r'), th('ค่าเที่ยว', 'r'), th('เบี้ยเลี้ยง', 'r'), th('ลา', 'r'), th('หัก', 'r'), th('รวม', 'r'), th('', 'rc-no-print')])]));
+      var rows = shown(), tot = { n: 0, p: 0, a: 0, t: 0, ni: 0 };
+      // วันออกงาน/คืน นับจากงานที่มีราคาแล้วของเดือนนี้ (แบบแอปเดิม) · ยอดเงินมาจากตัวกลางเท่านั้น
+      var dayN = {}, nightN = {}, jobsOk = !!M.jobs && !M.jobsErr;
+      (M.jobs || []).forEach(function (j) { if (!j.priced) return; (dayN[j.emp_id] = dayN[j.emp_id] || {})[j.job_date] = 1; nightN[j.emp_id] = (nightN[j.emp_id] || 0) + (Number(j.nights) || 0); });
+      var t = el('table', { cls: 'rc-table rc-mon' });
+      t.appendChild(el('thead', {}, [el('tr', {}, [th('พนักงาน'), th('งาน', 'r'), th('วันออกงาน', 'r'), th('คืน', 'r'), th('วันลา', 'r'), th('เบี้ยเลี้ยง', 'r'), th('ค่าเที่ยว', 'r'), th('รวมจ่าย', 'r')])]));
       var tb = el('tbody');
       rows.forEach(function (x) {
-        tot.n += x.jobCount; tot.p += x.jobPay; tot.a += x.allowance; tot.d += x.deduct; tot.t += x.total;
-        tb.appendChild(el('tr', {}, [td(x.nickname || x.name), td(String(x.jobCount), 'r num'), td(bahtN(x.jobPay), 'r num'), td(bahtN(x.allowance), 'r num'), td(String(x.leaveDays), 'r num'), td(bahtN(x.deduct), 'r num'), td(bahtN(x.total), 'r num b'),
-          el('td', { cls: 'rc-no-print' }, [el('button', { cls: 'btn sm', type: 'button', text: 'ใบสรุป', on: { click: function () { M.slip = x.rcEmpId; RENDER.month(); window.scrollTo(0, 0); } } })])]));
+        var allowNet = x.allowance - x.deduct, ni = nightN[x.rcEmpId] || 0;
+        tot.n += x.jobCount; tot.p += x.jobPay; tot.a += allowNet; tot.t += x.total; tot.ni += ni;
+        tb.appendChild(el('tr', {}, [el('td', {}, [el('div', { text: x.nickname || x.name }), el('button', { cls: 'btn sm rc-no-print', type: 'button', text: 'ใบสรุป', on: { click: function () { M.slip = x.rcEmpId; RENDER.month(); window.scrollTo(0, 0); } } })]),
+          td(String(x.jobCount), 'r num'), td(jobsOk ? String(Object.keys(dayN[x.rcEmpId] || {}).length) : '–', 'r num'), td(jobsOk ? String(ni) : '–', 'r num'), td(String(x.leaveDays), 'r num'),
+          td(bahtN(allowNet), 'r num'), td(bahtN(x.jobPay), 'r num'), td(bahtN(x.total), 'r num b')]));
       });
       t.appendChild(tb);
-      t.appendChild(el('tfoot', {}, [el('tr', {}, [td('รวม'), td(String(tot.n), 'r num'), td(bahtN(tot.p), 'r num'), td(bahtN(tot.a), 'r num'), td(''), td(bahtN(tot.d), 'r num'), td(bahtN(tot.t), 'r num b'), td('', 'rc-no-print')])]));
+      t.appendChild(el('tfoot', {}, [el('tr', {}, [td('รวมทั้งหมด'), td(String(tot.n), 'r num'), td(''), td(jobsOk ? String(tot.ni) : '–', 'r num'), td(''), td(bahtN(tot.a), 'r num'), td(bahtN(tot.p), 'r num'), td(bahtN(tot.t), 'r num b')])]));
+      var tile = function (k, val, sub, hero) { return el('div', { cls: 'tile' + (hero ? ' hero' : '') }, [el('div', { cls: 'k', text: k }), el('div', { cls: 'v', text: val }), el('div', { cls: 's', text: sub })]); };
+      v.appendChild(el('div', { cls: 'tiles', style: 'margin:8px 0' }, [
+        tile('ต้นทุนคนขับรวม', bahtN(tot.t), 'เบี้ยเลี้ยง + ค่าเที่ยว · ' + M.ym, true),
+        tile('ค่าเที่ยว', bahtN(tot.p), tot.n + ' งาน' + (waitN ? ' · รอราคา ' + waitN : '')),
+        tile('เบี้ยเลี้ยง', bahtN(tot.a), rows.length + ' คนที่มีงานเดือนนี้ · หักวันลาแล้ว')]));
       v.appendChild(el('div', { cls: 'card pad', style: 'overflow-x:auto' }, [el('b', { text: 'ต้นทุนคนขับ เดือน ' + M.ym }), t,
         el('p', { cls: 'rc-muted', text: 'ยอดจากระบบกลาง ณ ' + new Date(M.earn.asOf || Date.now()).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) + ' · นับถึง ' + (M.earn.upTo || '') + ' · ไม่แสดงคนที่ไม่มีงาน ยอด และวันลาในเดือนนี้' })]));
       if (!rows.length) v.appendChild(el('p', { cls: 'hint', text: 'เดือนนี้ยังไม่มีงานที่มีราคา' }));

@@ -15,7 +15,20 @@
 .rc-in { width:100%; font-size:17px; padding:10px 12px; border-radius:12px; border:1.5px solid var(--line); background:var(--surface); color:var(--ink); box-sizing:border-box; }
 .rc-thumbs { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0; }
 .rc-thumb { position:relative; width:84px; height:84px; border-radius:10px; overflow:hidden; border:1px solid var(--line); }
+/* 9 ธ.ค. 69 คุณหลิง: รูปงานในหน้าเจ้าของเล็กไปเทียบแอปเดิม → กรอบ 4:3 กว้าง 320 (มือถือเต็มความกว้าง) เห็นทั้งใบ · หน้าคนขับใช้ขนาดเดิม */
+.rc-thumb.rc-big { width:320px; height:auto; max-width:100%; aspect-ratio:4/3; border-radius:12px; background:#000; cursor:zoom-in; }
+@media (max-width:560px) { .rc-thumb.rc-big { width:100%; } }
+/* กล่องดูรูป (9 ธ.ค. 69) */
+.rc-lb { position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,.92); display:flex; flex-direction:column; }
+.rc-lb-bar { display:flex; align-items:center; justify-content:center; gap:6px; padding:8px; padding-top:max(8px, env(safe-area-inset-top)); flex-wrap:wrap; }
+.rc-lb-btn { min-width:44px; height:44px; border-radius:10px; border:1px solid rgba(255,255,255,.35); background:rgba(255,255,255,.12); color:#fff; font-size:22px; line-height:1; cursor:pointer; }
+.rc-lb-cnt { color:#fff; font-size:15px; min-width:44px; text-align:center; }
+.rc-lb-stage { flex:1; overflow:auto; display:flex; -webkit-overflow-scrolling:touch; }
+.rc-lb-wrap { position:relative; margin:auto; flex:none; }
+.rc-lb-img { position:absolute; left:50%; top:50%; max-width:none; transform-origin:center center; }
+.rc-geo a { color:inherit; }
 .rc-thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+.rc-thumb.rc-big img { object-fit:contain; transition:transform .15s; }
 .rc-x { position:absolute; top:2px; right:2px; width:26px; height:26px; border-radius:50%; border:0; background:rgba(0,0,0,.65); color:#fff; font-size:18px; line-height:26px; padding:0; }
 .rc-photos { margin:10px 0; }
 .rc-live { border:2px solid var(--brand, #e07a3a); }
@@ -23,12 +36,19 @@
 .stack > * + * { margin-top:8px; }
 .chip.on { outline:2px solid var(--brand, #e07a3a); font-weight:700; }
 .btn.bad { background:var(--bad, #c0392b); color:#fff; }
+/* 9 ธ.ค. 69: iPhone ช่องวันที่ (type=date) มีความกว้างขั้นต่ำของตัวเอง → ล้นกรอบ · บังคับให้อยู่ในกรอบ */
+.rc-grid > * { min-width:0; }
+.rc-grid input[type=date] { -webkit-appearance:none; appearance:none; box-sizing:border-box; max-width:100%; min-width:0; width:100%; text-align:left; }
+.rc-grid input[type=date]::-webkit-date-and-time-value { text-align:left; }
+.rc-fold { text-align:left; font-weight:700; font-size:17px; }
 /* B4e สรุปสิ้นเดือน + พิมพ์ */
 .rc-table { width:100%; border-collapse:collapse; margin-top:8px; font-size:14px; }
 .rc-table th, .rc-table td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
 .rc-table .r { text-align:right; }
 .rc-table .b, .rc-table tfoot td { font-weight:700; }
 .rc-sign { margin-top:36px; font-size:14px; }
+.rc-mon th, .rc-mon td.num { white-space:nowrap; }
+.rc-mon td .btn.sm { margin-top:4px; padding:2px 8px; min-height:0; font-size:12px; }
 @media print {
   body.rc-printing .topbar, body.rc-printing #tabs, body.rc-printing .rc-no-print, body.rc-printing #toast, body.rc-printing .rc-bar { display:none !important; }
   body.rc-printing .view:not(#v-month) { display:none !important; }

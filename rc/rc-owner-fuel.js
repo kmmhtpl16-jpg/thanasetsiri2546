@@ -147,11 +147,6 @@
     Object.keys(sum).forEach(function (tid) {
       var s = sum[tid];
       var line = el('div', { cls: 'rc-row' }, [el('div', {}, [el('b', { text: K.plate(tid) || '(รถที่ถูกลบจากค่าตั้ง ' + String(tid).slice(0, 8) + ')' }), el('div', { cls: 'rc-muted', text: s.n + ' ครั้ง · ' + num(s.l, 2) + ' ล. · ' + K.baht(s.st) + ' บาท · ' + num(s.km, 0) + ' กม.' + (s.lkm ? ' · ' + num(s.km / s.lkm, 2) + ' กม./ล.' : '') + (s.km ? ' · ' + num(s.kst / 100 / s.km, 2) + ' บาท/กม.' : '') })])]);
-      if (K.isOwner()) line.appendChild(twoTap('ไล่เลขไมล์ใหม่', 'กดอีกครั้ง: คิดเลขไมล์ครั้งก่อน/ระยะ ของทั้งคันใหม่', function () {
-        if (busyTruck(tid)) return O.toast('มีรายการน้ำมันของคันนี้รอส่งอยู่ — รอระบบยืนยันก่อน');
-        var o; try { o = RC.send('fuel-rechain', { truck_id: tid }, 'ไล่เลขไมล์ ' + K.plate(tid)); } catch (e) { return O.toast(e.message); }
-        O.toast('เข้าคิวแล้ว'); o.done.then(function (r) { O.toast('ไล่เลขไมล์ ' + K.plate(tid) + ' เสร็จ: ' + r.rows + ' รายการ · เปลี่ยน ' + r.changed); }, function () {});
-      }));
       sc.appendChild(line);
     });
     if (!Object.keys(sum).length) sc.appendChild(el('p', { cls: 'rc-muted', text: 'ไม่มีรายการ' }));

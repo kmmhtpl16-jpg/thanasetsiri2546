@@ -49,14 +49,143 @@
   function stop() { O.unsub.forEach(function (f) { f(); }); O.unsub = []; }
 
   // ---------- รูป ----------
-  function photoStrip(paths) {
-    var box = el('div', { cls: 'rc-thumbs' });
+  // คุณหลิงขอ 9 ธ.ค. 69: รูปเล็กไป · กดแล้วเด้งไปหน้าอื่น · หมุนรูปบิลไม่ได้ → เปิดกล่องดูรูปในหน้าเดิม (แบบแอปเดิม)
+  // หมุนแล้วระบบจำองศาให้ (คำสั่ง photo-rot · ไม่แก้ไฟล์รูป) · ซูม − / + · ‹ › เลื่อนรูปในงานเดียวกัน (ปัดซ้าย/ขวาได้)
+  var DEG = {}, LAST_AT = 0, ROT_OP = {};   // LAST_AT: เวลาที่ส่งเพิ่มขึ้นเสมอ (กดเร็วในมิลลิวินาทีเดียวกันก็ไม่ซ้ำ)
+    // องศาที่จำไว้ของแต่ละรูป (อ่านจาก rc_photos ครั้งเดียวต่อรูป · อัปเดตเมื่อหมุน)
+  function photoId(p) { var m = /\/([^\/]+)\.(?:jpg|webp|png)$/.exec(String(p || '')); return m ? m[1] : ''; }
+  function degOf(p) {
+    if (DEG[p] && DEG[p].then) return DEG[p];
+    if (typeof DEG[p] === 'number') return Promise.resolve(DEG[p]);
+    var id = photoId(p); if (!id) return Promise.resolve(0);
+    var pr = RC.db().collection('rc_photos').doc(id).get().then(function (s) { if (DEG[p] !== pr) return typeof DEG[p] === 'number' ? DEG[p] : 0; var d = s.exists ? Number(s.data().deg) : 0; DEG[p] = [90, 180, 270].indexOf(d) >= 0 ? d : 0; return DEG[p]; }, function () { if (DEG[p] === pr) delete DEG[p]; return typeof DEG[p] === 'number' ? DEG[p] : 0; });   // หมุนระหว่างรออ่าน = ค่าที่หมุนชนะ
+    return (DEG[p] = pr);
+  }
+  // รูปย่อแบบกรอบ 4:3 เห็นทั้งใบ (contain · แบบแอปเดิม) · หมุน 90/270 แล้วย่อให้พอดีกรอบ (เบราว์เซอร์ไม่คิดให้)
+  function thumbRot(im, d) {
+    im._deg = d || 0;
+    if (!d) { im.style.transform = ''; return; }
+    var W = im.clientWidth, H = im.clientHeight, nw = im.naturalWidth, nh = im.naturalHeight, s = 1;
+    if (d % 180 && W && H && nw && nh) { var k = Math.min(W / nw, H / nh), dw = nw * k, dh = nh * k; s = Math.min(W / dh, H / dw); }
+    im.style.transform = 'rotate(' + d + 'deg)' + (s !== 1 ? ' scale(' + s.toFixed(3) + ')' : '');
+  }
+  function photoStrip(paths, group) {
+    var box = el('div', { cls: 'rc-thumbs' }), items = group || [];
     (paths || []).forEach(function (p) {
-      var im = el('img', { alt: 'รูปงาน' }), a = el('div', { cls: 'rc-thumb' }, [im]);
-      RC.photoUrl(p).then(function (u) { im.src = u; a.addEventListener('click', function () { window.open(u, '_blank', 'noopener'); }); }, function () { a.appendChild(el('span', { cls: 'rc-muted', text: 'เปิดไม่ได้' })); });
+      var it = { p: p, u: null }, im = el('img', { alt: 'รูปงาน' }), a = el('div', { cls: 'rc-thumb rc-big' }, [im]);
+      it.im = im; im.addEventListener('load', function () { if (im._deg) thumbRot(im, im._deg); }); degOf(p).then(function (d) { thumbRot(im, d); });
+      items.push(it);
+      RC.photoUrl(p).then(function (u) { it.u = u; im.src = u; a.addEventListener('click', function () { lightbox(items, items.indexOf(it)); }); }, function () { a.appendChild(el('span', { cls: 'rc-muted', text: 'เปิดไม่ได้' })); });
       box.appendChild(a);
     });
     return box;
+  }
+  function lightbox(items, idx) {
+    var list = items.filter(function (x) { return x.u; }), cur = items[idx];
+    var st = { i: Math.max(0, list.indexOf(cur)), rot: 0, z: 1, saved: 0 };
+    if (!list.length) return;
+    var img = el('img', { alt: 'รูปงาน', cls: 'rc-lb-img' }), wrap = el('div', { cls: 'rc-lb-wrap' }, [img]), stage = el('div', { cls: 'rc-lb-stage' }, [wrap]);
+    var cnt = el('span', { cls: 'rc-lb-cnt' });
+    function b(t, title, fn) { return el('button', { cls: 'rc-lb-btn', type: 'button', text: t, title: title, 'aria-label': title, on: { click: function (e) { e.stopPropagation(); fn(); } } }); }
+    var bar = el('div', { cls: 'rc-lb-bar' }, [b('↺', 'หมุนซ้าย', function () { st.touched = true; st.rot = (st.rot + 270) % 360; fit(); }), b('↻', 'หมุนขวา', function () { st.touched = true; st.rot = (st.rot + 90) % 360; fit(); }),
+      b('−', 'ย่อ', function () { st.z = Math.max(1, st.z / 1.5); fit(); }), b('+', 'ขยาย', function () { st.z = Math.min(5, st.z * 1.5); fit(); }),
+      b('‹', 'รูปก่อนหน้า', function () { go(-1); }), cnt, b('›', 'รูปถัดไป', function () { go(1); }), b('✕', 'ปิด', close)]);
+    var ov = el('div', { cls: 'rc-lb', role: 'dialog', 'aria-label': 'ดูรูป' }, [bar, stage]);
+    function fit() {
+      var w = img.naturalWidth || 1, h = img.naturalHeight || 1, side = st.rot % 180 !== 0;
+      var rw = side ? h : w, rh = side ? w : h, vw = stage.clientWidth - 8, vh = stage.clientHeight - 8;
+      var s = Math.min(vw / rw, vh / rh) * st.z;
+      wrap.style.width = Math.round(rw * s) + 'px'; wrap.style.height = Math.round(rh * s) + 'px';
+      img.style.width = Math.round(w * s) + 'px'; img.style.height = Math.round(h * s) + 'px';
+      img.style.transform = 'translate(-50%,-50%) rotate(' + st.rot + 'deg)';
+    }
+    // จำองศา: บันทึกตอนเลื่อนไปรูปอื่น/ปิดกล่อง (กดหมุนหลายทีส่งครั้งเดียว) · หน้ารูปย่อหมุนตามทันที
+    function save() {
+      var it = list[st.i]; if (!it || !st.touched || (st.known && st.rot === st.saved)) return;   // ยังไม่รู้ค่าที่จำจริง (อ่านยังไม่เสร็จ) แต่หมุนแล้ว = ส่งเลย
+      var d = st.rot, p = it.p, o;
+      try { LAST_AT = Math.max(Date.now(), LAST_AT + 1); o = RC.send('photo-rot', { photo: p, deg: d, at: LAST_AT }, 'จำการหมุนรูป'); } catch (e) { return O.toast('จำการหมุนไม่ได้: ' + e.message); }
+      var mine = LAST_AT;   // ส่งไม่เข้าคิว = ไม่ถือว่าจำแล้ว
+      st.saved = d; st.known = true; st.touched = false; DEG[p] = d; ROT_OP[p] = mine; if (it.im) thumbRot(it.im, d);
+      // คิวส่งทีละรายการตามลำดับ (rc-core) → หมุนรูปเดียวกันหลายรอบ ค่าสุดท้ายถึงตัวกลางทีหลังสุด
+      o.done.then(function () { O.toast('หมุนแล้ว — จำไว้ให้ ครั้งหน้าเปิดมาก็ตรงเลย'); }, function (e) { if (ROT_OP[p] === mine) { delete DEG[p]; if (list[st.i] && list[st.i].p === p) { st.known = false; st.touched = true; } }   // คำสั่งล่าสุดล้ม = หน้าจอถือว่ายังไม่ได้จำ (ปิด/เลื่อนรูปจะส่งใหม่)   // ล้างเฉพาะเมื่อยังเป็นคำสั่งล่าสุดของรูปนี้
+ O.toast('จำการหมุนไม่สำเร็จ' + (e && e.message ? ': ' + e.message : '') + ' — เปิดรูปใหม่แล้วหมุนอีกครั้ง'); });
+    }
+    function show() { var it = list[st.i], g = st.i; st.z = 1; st.touched = false; st.known = typeof DEG[it.p] === 'number'; st.rot = st.saved = st.known ? DEG[it.p] : 0; cnt.textContent = (st.i + 1) + '/' + list.length; img.onload = fit; img.src = it.u; if (img.complete) fit();
+      degOf(it.p).then(function (d) { if (st.i === g && list[st.i] === it && !st.known) { st.saved = d; st.known = true; if (!st.touched && d !== st.rot) { st.rot = d; fit(); } } }); }
+    function go(d) { save(); var c = list[st.i]; list = items.filter(function (x) { return x.u; }); st.i = Math.max(0, list.indexOf(c)); cnt.textContent = (st.i + 1) + '/' + list.length; if (list.length < 2) return; st.i = (st.i + d + list.length) % list.length; show(); }   // รูปที่โหลดเสร็จทีหลังก็เลื่อนไปดูได้
+    function key(e) { if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1); }
+    function close() { save(); document.removeEventListener('keydown', key); window.removeEventListener('resize', fit); if (ov.parentNode) ov.parentNode.removeChild(ov); document.body.style.overflow = prevOv; }
+    var tx = null;
+    stage.addEventListener('touchstart', function (e) { tx = st.z === 1 && e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+    stage.addEventListener('touchend', function (e) { if (tx === null) return; var dx = e.changedTouches[0].clientX - tx; tx = null; if (Math.abs(dx) > 60) go(dx < 0 ? 1 : -1); });
+    document.addEventListener('keydown', key); window.addEventListener('resize', fit);
+    var prevOv = document.body.style.overflow; document.body.appendChild(ov); document.body.style.overflow = 'hidden'; show();
+  }
+
+  // ---------- แก้พิกัดต้นทาง/ปลายทาง (คุณหลิงขอ 9 ธ.ค. 69 · แบบแอปเดิม v30 · เจ้าของเท่านั้น) ----------
+  // ส่ง job-edit {start_lat,start_lng} หรือ {end_lat,end_lng} · ตัวกลางคิดระยะเส้นตรงใหม่ + ล้างระยะถนนให้คิดใหม่เอง (งานที่ตั้งระยะเองไว้ = ระยะไม่เปลี่ยน)
+  var GEO = { places: null, loading: false, d: {} };
+  function loadPlaces() {
+    if (GEO.places || GEO.loading) return; GEO.loading = true;
+    RC.db().collection('rc_config').doc('places').get().then(function (s) { GEO.places = ((s.exists && s.data().items) || []).filter(function (p) { return p && typeof p.lat === 'number' && typeof p.lng === 'number'; }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'th'); }); GEO.loading = false; rerender(); },
+      function () { GEO.places = []; GEO.loading = false; O.toast('อ่านสมุดสถานที่ไม่ได้'); rerender(); });
+  }
+  function hav(a, b) { var R = 6371, r = Math.PI / 180, dl = (b.lat - a.lat) * r, dn = (b.lng - a.lng) * r; var x = Math.sin(dl / 2) * Math.sin(dl / 2) + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dn / 2) * Math.sin(dn / 2); return 2 * R * Math.asin(Math.min(1, Math.sqrt(x))); }
+  function ptOf(j, w) { var la = j[w + '_lat'], ln = j[w + '_lng']; return typeof la === 'number' && typeof ln === 'number' ? { lat: la, lng: ln } : null; }
+  function placeName(p) { if (!p) return ''; var best = null, bd = 1e9; (GEO.places || []).forEach(function (q) { var d = hav(p, q) * 1000; if (d <= (q.radius_m || 1000) && d < bd) { bd = d; best = q; } }); return best ? best.name : ''; }
+  function mapsUrl(p) { return 'https://www.google.com/maps?q=' + p.lat.toFixed(6) + ',' + p.lng.toFixed(6); }
+  // รับ "17.7659, 102.1627" หรือลิงก์ Google Maps ตัวยาว (@lat,lng · q=lat,lng · !3dlat!4dlng) · กรอบประเทศไทยแบบแอปเดิม lat 5–25 lng 95–110
+  function parseLL(s) {
+    s = String(s || '').trim(); var m = s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || s.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || s.match(/[?&](?:q|query|ll|destination)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i) || s.match(/^(-?\d{1,2}\.\d+)\s*[, ]\s*(-?\d{2,3}\.\d+)$/);
+    if (!m) return null; var la = parseFloat(m[1]), ln = parseFloat(m[2]);
+    return la >= 5 && la <= 25 && ln >= 95 && ln <= 110 ? { lat: Math.round(la * 1e6) / 1e6, lng: Math.round(ln * 1e6) / 1e6 } : null;
+  }
+  function geoPanel(j) {
+    loadPlaces();
+    var d = GEO.d[j.id] || (GEO.d[j.id] = { w: 'end', pick: '', ll: '', arm: false });
+    var c = el('div', { cls: 'card pad stack rc-geo', style: 'margin-top:8px' });
+    function line(lab, p) { var r = el('div', {}, [lab + ': ']); if (!p) { r.appendChild(el('b', { text: 'ยังไม่มีพิกัด' })); return r; } r.appendChild(el('b', { text: placeName(p) || (p.lat.toFixed(4) + ', ' + p.lng.toFixed(4)) })); r.appendChild(document.createTextNode(' ')); r.appendChild(el('a', { href: mapsUrl(p), target: '_blank', rel: 'noopener', text: '🗺️ ดูแผนที่' })); return r; }
+    var s0 = ptOf(j, 'start'), e0 = ptOf(j, 'end');
+    c.appendChild(el('div', { cls: 'hint', style: 'line-height:1.9' }, [el('div', { text: 'ตอนนี้งานใบนี้เก็บไว้ว่า' }), line('ต้นทาง', s0), line('ปลายทาง', e0), el('div', { text: 'ระยะที่โชว์อยู่: ' + (kmText(j) || '–') })]));
+    if (GEO.places === null) { c.appendChild(el('p', { cls: 'rc-muted', text: 'กำลังโหลดสมุดสถานที่…' })); return c; }
+    var ws = el('select', { cls: 'rc-sel' }); [['end', 'ปลายทาง'], ['start', 'ต้นทาง']].forEach(function (o) { ws.appendChild(el('option', { value: o[0], text: o[1] })); }); ws.value = d.w;
+    var ps = el('select', { cls: 'rc-sel' }); ps.appendChild(el('option', { value: '', text: '— เลือกจุดที่ถูกต้อง —' })); ps.appendChild(el('option', { value: 'll', text: '✍️ วางพิกัดเอง (จาก Google Maps)' }));
+    var curName = placeName(ptOf(j, d.w));
+    if (GEO.places.length) { var g = el('optgroup', { label: 'สถานที่ในสมุด' }); GEO.places.forEach(function (p, i) { g.appendChild(el('option', { value: String(i), text: p.name + (p.name === curName ? ' · ใช้อยู่ตอนนี้' : '') })); }); ps.appendChild(g); }
+    ps.value = d.pick;
+    var li = el('input', { type: 'text', cls: 'rc-in', maxlength: '600', placeholder: '17.7659, 102.1627 หรือลิงก์ Google Maps ตัวยาว', autocomplete: 'off' }); li.value = d.ll;
+    var llBox = el('label', { cls: 'rc-field', style: d.pick === 'll' ? '' : 'display:none' }, [el('span', { cls: 'hint', text: 'วางพิกัดที่ถูกต้อง' }), li]);
+    var info = el('div', { cls: 'hint' }), mapA = el('div');
+    var go = el('button', { cls: 'btn block' + (d.arm ? ' primary' : ''), type: 'button' });
+    function chosen() { if (d.pick === 'll') return parseLL(d.ll); var p = GEO.places[Number(d.pick)]; return d.pick !== '' && p ? { lat: p.lat, lng: p.lng } : null; }
+    function calc() {
+      llBox.style.display = d.pick === 'll' ? '' : 'none'; mapA.textContent = '';
+      var p = chosen(); go.disabled = !p; go.textContent = d.arm ? 'กดอีกครั้ง: แก้พิกัด' + (d.w === 'end' ? 'ปลายทาง' : 'ต้นทาง') + 'เลย' : '📍 แก้พิกัดเลย';
+      if (!p) { info.textContent = d.pick === 'll' ? (/maps\.app\.goo\.gl|goo\.gl\//.test(d.ll) ? 'ลิงก์ย่อยังอ่านไม่ได้ — มือถือ: เปิดลิงก์ → กดค้างที่หมุด → คัดลอกพิกัด · คอม: เปิดลิงก์ → คัดลอกที่อยู่เว็บตัวยาว แล้ววางที่นี่' : 'วางพิกัดให้ครบ เช่น 17.7659, 102.1627') : 'เลือกจุดที่ถูกต้องก่อน แล้วจะขึ้นระยะใหม่ให้เทียบ'; return; }
+      mapA.appendChild(el('a', { cls: 'btn sm ghost', href: mapsUrl(p), target: '_blank', rel: 'noopener', text: '🗺️ ดูจุดนี้บนแผนที่' }));
+      if (d.pick === 'll' && placeName(p)) mapA.appendChild(el('span', { cls: 'hint', text: ' อยู่ในรัศมี: ' + placeName(p) }));
+      var other = ptOf(j, d.w === 'end' ? 'start' : 'end'), mine = ptOf(j, d.w);
+      var t = other ? 'ระยะเส้นตรงขาต้นทาง→ปลายทาง (ไม่รวมจุดแวะ): ' + (mine ? hav(mine, other).toFixed(1) : '–') + ' → ' + hav(p, other).toFixed(1) + ' กม.' : 'อีกจุดยังไม่มีพิกัด — คิดระยะไม่ได้';
+      info.textContent = t + (j.km_manual ? ' · ⚠️ งานนี้ตั้งระยะเองไว้ ระยะจะไม่เปลี่ยนตาม' : ' · แก้แล้วระบบล้างระยะตามถนนเดิม แล้วรอบคิดระยะอัตโนมัติจะคิดใหม่ (ระหว่างนี้โชว์เป็นเส้นตรง) — ตรวจระยะก่อนใส่ราคา');
+    }
+    ws.addEventListener('change', function () { d.w = ws.value; d.arm = false; rerender(); });
+    ps.addEventListener('change', function () { d.pick = ps.value; d.arm = false; calc(); });
+    li.addEventListener('input', function () { d.ll = li.value; d.arm = false; calc(); });
+    go.addEventListener('click', function () {
+      var p = chosen(); if (!p) return;
+      if (!d.arm) { d.arm = true; calc(); return; }
+      if (pricePending(j.id)) return O.toast('งานนี้มีรายการรอระบบยืนยันอยู่ — รอสักครู่');
+      var b = { job_id: j.id }; b[d.w + '_lat'] = p.lat; b[d.w + '_lng'] = p.lng;
+      var o; try { o = RC.send('job-edit', b, 'แก้พิกัด' + (d.w === 'end' ? 'ปลายทาง ' : 'ต้นทาง ') + empName(j.emp_id) + ' ' + thDate(j.job_date)); } catch (e) { return O.toast(e.message); }
+      delete GEO.d[j.id]; O.geo = null; O.toast('เข้าคิวแก้พิกัดแล้ว — รอระบบยืนยัน');
+      o.done.then(function () { O.toast('แก้พิกัดแล้ว'); }, function () {});
+      rerender();
+    });
+    c.appendChild(el('label', { cls: 'rc-field' }, [el('span', { cls: 'hint', text: 'แก้จุดไหน' }), ws]));
+    c.appendChild(el('label', { cls: 'rc-field' }, [el('span', { cls: 'hint', text: 'จุดที่ถูกต้อง' }), ps]));
+    c.appendChild(llBox); c.appendChild(mapA); c.appendChild(info); c.appendChild(go);
+    calc();
+    return c;
   }
 
   // ================= รอใส่ราคา =================
@@ -76,7 +205,10 @@
     if (sg.length) { var chips = el('div', { cls: 'chips' }); sg.forEach(function (r) { chips.appendChild(el('button', { type: 'button', cls: 'chip', text: r.label + ' ' + baht(r.price_st) + '/' + (r.unit || 'เที่ยว'), on: { click: function () { d.price = String(r.price_st / 100); d.pay_mode = r.unit || 'เที่ยว'; rerender(); } } })); }); c.appendChild(el('div', { cls: 'hint', text: 'ราคาแนะนำจากสมุด (กดเพื่อเติม · ตรวจก่อนยืนยัน)' })); c.appendChild(chips); }
     c.appendChild(inp('price', 'ราคา (บาท) ต่อ' + 'เที่ยว/วัน/คิว'));
     c.appendChild(el('label', { cls: 'rc-field' }, [el('span', { cls: 'hint', text: 'วิธีคิด' }), pm])); c.appendChild(extra); paintExtra();
-    c.appendChild(inp('nights', 'ค้างคืน (คืน)', 'numeric')); c.appendChild(inp('night_rate', 'ค่าค้างคืนต่อคืน (บาท · ว่าง = ค่าตั้งต้น)')); c.appendChild(inp('wait', 'ค่ารอคิว (บาท · ถ้ามี)'));
+    // คุณหลิง 9 ธ.ค. 69: ค้างคืน/ค่ารอคิว ที่คนขับไม่ได้ลง ไม่ต้องแสดง → ซ่อนไว้ กด "+ เพิ่ม" ได้ถ้าต้องใส่เอง (ค่าเดิมยังส่งเหมือนเดิม)
+    var hasExtra = (Number(j.nights) || 0) > 0 || j.night_rate_st != null || !!j.wait_pay_st || d.showExtra || (d.nights && d.nights !== '0') || d.night_rate !== '' || d.wait !== '';
+    if (hasExtra) { c.appendChild(inp('nights', 'ค้างคืน (คืน)', 'numeric')); c.appendChild(inp('night_rate', 'ค่าค้างคืนต่อคืน (บาท · ว่าง = ค่าตั้งต้น)')); c.appendChild(inp('wait', 'ค่ารอคิว (บาท · ถ้ามี)')); }
+    else c.appendChild(el('button', { cls: 'btn sm ghost', type: 'button', text: '+ เพิ่มค้างคืน / ค่ารอคิว (คนขับไม่ได้ลง)', on: { click: function () { d.showExtra = true; rerender(); } } }));
     var dec = function (s, max) { return /^\d+(\.\d{1,2})?$/.test(s) && parseFloat(s) <= max; };
     c.appendChild(el('button', { cls: 'btn big block primary', type: 'button', text: '✓ ยืนยันราคา', on: { click: function () {
       if (!dec(d.price, 1000000)) return O.toast('ราคาต้องเป็นตัวเลข ทศนิยมไม่เกิน 2 ตำแหน่ง');
@@ -102,8 +234,14 @@
     var open = O.open === j.id;
     c.appendChild(el('button', { cls: 'btn sm', type: 'button', text: open ? 'ซ่อน' : (withPrice ? 'ดูรูป / ใส่ราคา' : 'ดูรูป'), on: { click: function () { O.open = open ? null : j.id; O.formOpen = !open && withPrice; rerender(); } } }));
     if (open) {
-      c.appendChild(el('div', { cls: 'hint', text: 'รูปตอนเริ่ม' })); c.appendChild(photoStrip(j.photos_start));
-      c.appendChild(el('div', { cls: 'hint', text: 'รูปตอนปิด' })); c.appendChild(photoStrip(j.photos_end));
+      var grp = [];
+      c.appendChild(el('div', { cls: 'hint', text: 'รูปตอนเริ่ม' })); c.appendChild(photoStrip(j.photos_start, grp));
+      c.appendChild(el('div', { cls: 'hint', text: 'รูปตอนปิด' })); c.appendChild(photoStrip(j.photos_end, grp));
+      if (isOwner() && j.status === 'done') {
+        var gOpen = O.geo === j.id;
+        c.appendChild(el('button', { cls: 'btn sm ghost', type: 'button', style: 'margin-top:6px', text: gOpen ? 'ปิดแก้พิกัด' : '📍 แก้พิกัด', on: { click: function () { O.geo = gOpen ? null : j.id; rerender(); } } }));
+        if (gOpen) c.appendChild(geoPanel(j));
+      }
       if (withPrice && isOwner()) c.appendChild(priceForm(j));
     }
     return c;
@@ -127,7 +265,7 @@
   };
 
   // ================= ตั้งค่า › เครื่อง + พนักงาน =================
-  var SET = { pending: null, devs: {}, pin: null, editing: null, add: null, msg: '', gen: 0 };
+  var SET = { pending: null, devs: {}, pin: null, editing: null, add: null, msg: '', gen: 0, empOpen: false, restOpen: false, join: null, joinGen: 0 };
   function loadPending() {
     if (!isOwner()) return;
     RC.read('devices-list', {}).then(function (r) { SET.pending = r.ok ? r.devices || [] : []; if (!r.ok) O.toast(r.error || 'อ่านคำขอเครื่องไม่ได้'); RENDER.set(); });
@@ -135,6 +273,17 @@
   function loadDevs(emp) {
     RC.read('devices-list', { emp_id: emp }).then(function (r) { SET.devs[emp] = r.ok ? r.devices || [] : []; if (!r.ok) O.toast(r.error || 'อ่านเครื่องไม่ได้'); RENDER.set(); });
   }
+  // เวลาที่คนนี้ "เข้าระบบ" ล่าสุด = เวลาอนุมัติเครื่องล่าสุดที่ยังใช้ได้ (ไม่นับคำขอที่รออนุมัติ) · ไม่มีเครื่อง = ''
+  function joinOf(list) { var t = ''; (list || []).forEach(function (d) { if (!d.pending && d.approved_at && String(d.approved_at) > t) t = String(d.approved_at); }); return t; }
+  // คุณหลิงขอ 9 ธ.ค. 69: รายชื่อพนักงานโชว์เฉพาะคนที่เข้าระบบแล้ว คนล่าสุดอยู่บนสุด · อ่านเครื่องของแต่ละคนทีละคน (เจ้าของเท่านั้น)
+  function loadJoin() {
+    if (!isOwner()) return;
+    var g = ++SET.joinGen, ids = O.emps.filter(function (e) { return e.status === 'active'; }).map(function (e) { return e.id; }), acc = {};
+    SET.join = null; RENDER.set();
+    ids.reduce(function (p, id) { return p.then(function () { if (g !== SET.joinGen) return; return RC.read('devices-list', { emp_id: id }).then(function (r) { acc[id] = r.ok ? joinOf(r.devices) : null; }, function () { acc[id] = null; }); }); }, Promise.resolve())
+      .then(function () { if (g !== SET.joinGen) return; SET.join = acc; RENDER.set(); });
+  }
+  function bkkStamp(iso) { var d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
   // ผลที่มาช้าหลังออกจากหน้าตั้งค่า/เปลี่ยนตัวตน (SET.gen เปลี่ยน) = ทิ้ง — โดยเฉพาะ PIN ใหม่ ห้ามโผล่ภายหลัง
   // fail (ไม่บังคับ · Codex PUSH r12): เรียกทุกครั้งที่ไม่ได้เรียก after (ตอบผิด / เน็ตล่ม / เปลี่ยนหน้าไปแล้ว) → ผู้เรียกปลดล็อกของตัวเองตรงจังหวะ ไม่ต้องใช้ตัวจับเวลา · คืน false = ไม่ได้เริ่ม
   function act(cmd, body, okMsg, after, fail) {
@@ -283,9 +432,9 @@
     return c;
   }
   var ROLE_TH = { owner: 'เจ้าของ', admin: 'แอดมิน', driver: 'คนขับ' };
-  function empCard(e) {
+  function empCard(e, joined) {
     var c = el('div', { cls: 'card pad', style: 'margin-top:8px' }, [el('div', { cls: 'rc-row' }, [
-      el('div', {}, [el('b', { text: (e.nickname ? e.nickname + ' · ' : '') + (e.name || '') }), el('div', { cls: 'rc-muted', text: (ROLE_TH[e.role] || e.role) + (e.status !== 'active' ? ' · ปิดใช้งาน' : '') + (e.start_date ? ' · เริ่มงาน ' + e.start_date : '') })])])]);
+      el('div', {}, [el('b', { text: (e.nickname ? e.nickname + ' · ' : '') + (e.name || '') }), el('div', { cls: 'rc-muted', text: (ROLE_TH[e.role] || e.role) + (e.status !== 'active' ? ' · ปิดใช้งาน' : '') + (joined ? ' · เข้าระบบ ' + bkkStamp(joined) : '') + (e.start_date ? ' · เริ่มงาน ' + e.start_date : '') })])])]);
     if (!isOwner()) return c;
     var open = SET.editing === e.id;
     c.appendChild(el('button', { cls: 'btn sm', type: 'button', text: open ? 'ปิด' : 'จัดการ', on: { click: function () { SET.editing = open ? null : e.id; if (!open && e.status === 'active') loadDevs(e.id); RENDER.set(); } } }));
@@ -340,8 +489,24 @@
       pc.appendChild(el('button', { cls: 'btn sm', type: 'button', text: 'โหลดใหม่', on: { click: loadPending } }));
       v.appendChild(pc);
     }
-    var ec = el('div', { cls: 'card pad', style: 'margin-top:12px' }, [el('h3', { text: '👤 พนักงาน' })]);
-    O.emps.forEach(function (e) { ec.appendChild(empCard(e)); });
+    var ec = el('div', { cls: 'card pad', style: 'margin-top:12px' }, [el('button', { cls: 'btn block ghost rc-fold', type: 'button', text: (SET.empOpen ? '▾' : '▸') + ' 👤 พนักงาน (' + O.emps.length + ')', on: { click: function () { SET.empOpen = !SET.empOpen; if (SET.empOpen) loadJoin(); else SET.joinGen++; RENDER.set(); } } })]);
+    if (SET.empOpen) {
+    if (isOwner()) {
+      if (SET.join === null) ec.appendChild(el('p', { cls: 'rc-muted', text: 'กำลังโหลดรายชื่อที่เข้าระบบแล้ว…' }));
+      else {
+        var inE = O.emps.filter(function (e) { return e.status === 'active' && SET.join[e.id]; }).sort(function (a, b) { return String(SET.join[b.id]).localeCompare(String(SET.join[a.id])); });
+        var restE = O.emps.filter(function (e) { return inE.indexOf(e) < 0; });
+        var unk = O.emps.filter(function (e) { return e.status === 'active' && SET.join[e.id] === null; }).length;
+        if (unk) ec.appendChild(el('p', { cls: 'hint', text: '⚠️ อ่านสถานะการเข้าระบบไม่ได้ ' + unk + ' คน (อยู่ในกลุ่มด้านล่าง) — กด "โหลดใหม่"' }));
+        if (!inE.length && !unk) ec.appendChild(el('p', { cls: 'rc-muted', text: 'ยังไม่มีใครเข้าระบบ' }));
+        inE.forEach(function (e) { ec.appendChild(empCard(e, SET.join[e.id])); });
+        if (restE.length) {
+          ec.appendChild(el('button', { cls: 'btn block ghost rc-fold', type: 'button', style: 'margin-top:10px', text: (SET.restOpen ? '▾' : '▸') + ' ยังไม่เข้าระบบ / ปิดใช้งาน (' + restE.length + ')', on: { click: function () { SET.restOpen = !SET.restOpen; RENDER.set(); } } }));
+          if (SET.restOpen) restE.forEach(function (e) { ec.appendChild(empCard(e)); });
+        }
+        ec.appendChild(el('button', { cls: 'btn sm', type: 'button', style: 'margin-top:8px', text: 'โหลดใหม่', on: { click: loadJoin } }));
+      }
+    } else O.emps.filter(function (e) { return e.status === 'active'; }).forEach(function (e) { ec.appendChild(empCard(e)); });
     if (isOwner()) {
       if (!SET.add) ec.appendChild(el('button', { cls: 'btn block', type: 'button', style: 'margin-top:10px', text: '+ เพิ่มพนักงาน', on: { click: function () { SET.add = { name: '', nickname: '', role: 'driver' }; RENDER.set(); } } }));
       else {
@@ -357,6 +522,7 @@
           el('button', { cls: 'btn ghost block', type: 'button', text: 'ยกเลิก', on: { click: function () { SET.add = null; RENDER.set(); } } })]));
       }
     }
+    }
     v.appendChild(ec);
     if (window.RCOwnerConfig) window.RCOwnerConfig.extra(v);   // ค่าตั้งระบบ · รถ · สินค้า · วันหยุด/วันลา (B4d)
   };
@@ -371,7 +537,7 @@
     tabs: function () { return isOwner() ? [['wait', 'รอใส่ราคา'], ['today', 'วันนี้'], ['jobs', 'งานทั้งหมด'], ['ofuel', 'ค่าน้ำมัน'], ['rates', 'สมุดราคางาน'], ['month', 'สรุปสิ้นเดือน'], ['jr', 'เทียบบิลจิราวัฒน์'], ['set', 'ตั้งค่า']] : [['today', 'วันนี้'], ['jobs', 'งานทั้งหมด'], ['ofuel', 'ค่าน้ำมัน'], ['month', 'สรุปสิ้นเดือน'], ['jr', 'เทียบบิลจิราวัฒน์'], ['set', 'ตั้งค่า']]; },
     attach: function (hosts, toast) { O.hosts = hosts; O.toast = toast; start(); if (window.RCOwnerConfig) window.RCOwnerConfig.start(); loadPending(); rerender(); },
     // ออกจากแท็บตั้งค่า = ลบ PIN ที่แสดงอยู่ทันที + คำตอบที่ค้างของหน้าตั้งค่าเดิมถูกทิ้ง
-    show: function (k) { if (k === 'month' && window.RCOwnerMonth) window.RCOwnerMonth.refresh(); if (k === 'set') { loadPending(); loadPush(); } else { SET.pin = null; SET.gen++; if (O.hosts.set) O.hosts.set.textContent = ''; } if (RENDER[k]) RENDER[k](); },
-    detach: function () { stop(); if (window.RCOwnerJobs) window.RCOwnerJobs.reset(); if (window.RCOwnerFuel) window.RCOwnerFuel.reset(); if (window.RCOwnerConfig) window.RCOwnerConfig.reset(); if (window.RCOwnerMonth) window.RCOwnerMonth.reset(); if (window.RCOwnerMatch) window.RCOwnerMatch.reset(); SET.gen++; PU.gen++; PU.info = null; PU.sub = null; PU.err = ''; if (O.hosts.set) O.hosts.set.textContent = ''; O.hosts = {}; SET.pin = null; O.drafts = {}; SET.pending = null; SET.devs = {}; O.open = null; O.busy = false; O.formOpen = false; }
+    show: function (k) { if (k === 'month' && window.RCOwnerMonth) window.RCOwnerMonth.refresh(); if (k === 'set') { loadPending(); loadPush(); if (SET.empOpen) loadJoin(); } else { SET.pin = null; SET.gen++; SET.joinGen++; SET.join = null; if (O.hosts.set) O.hosts.set.textContent = ''; } if (RENDER[k]) RENDER[k](); },
+    detach: function () { stop(); SET.joinGen++; SET.join = null; SET.empOpen = false; SET.restOpen = false; if (window.RCOwnerJobs) window.RCOwnerJobs.reset(); if (window.RCOwnerFuel) window.RCOwnerFuel.reset(); if (window.RCOwnerConfig) window.RCOwnerConfig.reset(); if (window.RCOwnerMonth) window.RCOwnerMonth.reset(); if (window.RCOwnerMatch) window.RCOwnerMatch.reset(); SET.gen++; PU.gen++; PU.info = null; PU.sub = null; PU.err = ''; if (O.hosts.set) O.hosts.set.textContent = ''; O.hosts = {}; SET.pin = null; O.drafts = {}; SET.pending = null; SET.devs = {}; O.open = null; O.busy = false; O.formOpen = false; }
   };
 })();

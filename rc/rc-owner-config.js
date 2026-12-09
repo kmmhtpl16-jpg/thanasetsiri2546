@@ -188,7 +188,7 @@
     for (var i = 0; i < rv.bands.length; i++) if (km <= rv.bands[i].to) { b = rv.bands[i]; break; }
     if (!b) return { kind: 'far', km: km };
     var st = b.price * 100, note = '';
-    if (/บล็อก|บล๊อก/.test(String(j.material || '') + ' ' + String(j.label || '')) && st > BLOCK_CAP_ST) { st = BLOCK_CAP_ST; note = ' (อิฐบล็อกสูงสุด 500)'; }
+    if (/บล[็๊]อ[กค]/.test(String(j.material || '') + ' ' + String(j.label || '')) && st > BLOCK_CAP_ST) { st = BLOCK_CAP_ST; note = ' (อิฐบล็อกสูงสุด 500)'; }
     return { kind: 'band', price_st: st, km: km, note: note };
   }
   window.RCOwnerConfig = { start: start, stop: stop, extra: extra, suggest: suggest, distSuggest: distSuggest, reset: function () { stop(); C.rdraft = null; C.open = {}; C.settings = C.cal = C.abs = C.rates = C.mats = null; } };
