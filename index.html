@@ -18227,14 +18227,34 @@ button.frx-tk{cursor:pointer;min-height:36px}
 /* r34: ป้ายงวด · ครั้งที่ (มุมขวาบนการ์ด) */
 .frx-toprow{display:flex;justify-content:space-between;align-items:flex-start;gap:6px;margin-bottom:4px}
 .frx-perb{margin-left:auto;background:#e8f1ff;color:#1d4ed8;border:1px solid #bfd4ff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;white-space:nowrap}
-/* r34: สรุปหัก ณ ที่จ่ายรายเดือน */
-.frx-wht summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.frx-whtcnt{margin-left:auto;background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700}
-.frx-whtbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0}
-.frx-whtok{display:inline-block;background:#dcfce7;color:#166534;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;text-decoration:none;white-space:nowrap}
-.frx-whtadd{background:transparent;border:1.5px dashed #9ca3af;color:#374151;border-radius:999px;padding:2px 10px;font-size:12px;cursor:pointer;white-space:nowrap}
-.frx-whtform{margin-top:10px;padding:10px;border:1px solid #e5e7eb;border-radius:10px;background:#fafaf9;display:flex;flex-direction:column;gap:4px;max-width:420px}
-.frx-whtform input{min-width:0;width:100%;box-sizing:border-box;-webkit-appearance:none}
+/* r35: สรุปหัก ณ ที่จ่ายรายเดือน (ตามภาพแบบ-3) */
+.frx-wht{margin:14px 0;border:1px solid #e5e2db;border-radius:14px;padding:16px 18px;background:#fff}
+.frx-whth{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:17px}
+.frx-wht select.frx-whtsel{font:inherit;font-weight:700;border:0;border-bottom:1.5px dashed #c9c5bc;border-radius:0;background:transparent;padding:0 2px;margin:0;color:inherit;max-width:100%;width:auto;height:auto;min-height:0;box-shadow:none;-webkit-appearance:none;appearance:none;cursor:pointer}
+.frx-whtcnt{margin-left:auto;background:#fbeedd;color:#8a5300;border-radius:10px;padding:3px 12px;font-size:14px;font-weight:600;white-space:nowrap}
+.frx-whtcnt.all{background:#e7f3dd;color:#2f6b12}
+.frx-whtt{width:100%;border-collapse:collapse}.frx-wht .frx-whtt th{background:transparent!important;color:#6b6b6b;font-weight:500;text-align:left;border-bottom:1px solid #e5e2db;padding:6px 8px}
+.frx-whtt td{border-bottom:1px solid #eeebe5;padding:8px;vertical-align:top}.frx-whtt tr.on td{background:#f3f1ec}.frx-whtt .r{text-align:right;white-space:nowrap}
+.frx-whtinf{font-size:12px;color:#8a8a8a;margin-top:2px}
+.frx-whtok{display:inline-block;background:#e7f3dd;color:#2f6b12;border:0;border-radius:8px;padding:3px 10px;font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap;cursor:pointer;font-family:inherit}
+.frx-whted{background:transparent;border:0;cursor:pointer;font-size:13px;padding:2px}
+.frx-whtadd{background:transparent;border:1.5px dashed #c9c5bc;color:#6b6b6b;border-radius:8px;padding:3px 10px;font-size:13px;cursor:pointer;white-space:nowrap;font-family:inherit}
+.frx-whtform{margin-top:12px;padding:14px 16px;border:1px solid #d6d2c8;border-radius:12px;background:#fff}
+.frx-whtft{font-weight:600;margin-bottom:8px}
+.frx-whtg{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.frx-whtform label{display:flex;flex-direction:column;gap:4px;min-width:0}.frx-whtform label span{color:#6b6b6b;font-size:13px}
+.frx-whtl{margin-top:8px}
+.frx-whtform input{min-width:0;width:100%;box-sizing:border-box;-webkit-appearance:none;border:1px solid #d6d2c8;border-radius:8px;padding:8px 10px;font-size:15px;background:#fff}
+.frx-whtfb{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+.frx-whtmu{color:#6b6b6b;font-size:13px}
+.frx-whtbtn{background:#fff;border:1px solid #d6d2c8;border-radius:8px;padding:7px 16px;font-size:15px;cursor:pointer;font-family:inherit;color:#1f1f1f}
+.frx-whtsv{background:#1f1f1f;color:#fff;border-color:#1f1f1f}
+.frx-whtx{display:flex;justify-content:flex-end;margin-top:12px}
+@media (max-width:520px){.frx-whtg{grid-template-columns:1fr}}
+.frx-whtt td{white-space:normal}.frx-whtt td:first-child{min-width:150px;max-width:260px}.frx-wht .frx-whtt th.r{text-align:right}.frx-whtt td:last-child{width:1%}
+@media (max-width:520px){.frx-wht{padding:12px}.frx-whth{font-size:15px}.frx-whtt th,.frx-whtt td{padding:6px 5px;font-size:13px}.frx-whtinf{font-size:11px}}
+.frx-whtnw{white-space:nowrap}
+.frx-wht .frx-whtt thead tr{background:transparent}.frx-wht .frx-whtt th,.frx-wht .frx-whtt td{padding:8px 6px}.frx-wht .frx-whtt thead th{font-size:14px;letter-spacing:0;text-transform:none}
 </style>
 <script id="frx-js">
 /* ══════════════════════════════════════════════════════════════════
@@ -19017,7 +19037,7 @@ function frxCardHtml(c, paid){
   }
   /* รอจ่าย (r27 · คุณหลิงเลือกแบบ 8 ธ.ค. 69): กรอบบัญชี + ปุ่มคัดลอกในกรอบ (เลขล้วน) · ยอด/ช่วยจำ เป็นกล่องมีไอคอน 📋 ขวา · แนบสลิปท้ายการ์ด */
   var digits=String(p.acctNo||'').replace(/\D/g,'');
-  return head+'<div class="vr-mut">'+(c.type?(c.type==='company'?'นิติบุคคล':'บุคคล')+' · ':'')+'ทะเบียน '+frxE(c.plates.join(', ')||'-')+'</div>'
+  return head+'<div class="vr-mut">'+(c.type?(c.type==='company'?'นิติบุคคล':'บุคคล')+' · ':'')+frxE(c.plates.join(', ')||'-')+'</div>'
     +'<div class="frx-lbl">🏦 บัญชีผู้รับ</div>'
     +'<div class="frx-acbox"><div class="frx-acl"><div class="frx-acbank">'+frxE(p.bank||'')+'</div><div class="vr-mut">เลขบัญชี</div>'
       +'<div class="frx-acno">'+frxE(p.acctNo||'')+'</div><div class="vr-mut">ชื่อบัญชี: '+frxE(p.acctName||'')+'</div></div>'
@@ -19218,9 +19238,9 @@ function frxPerSumData(tagId, per, pid){
   var list=frxPoIds(tagId, per, pid).map(function(id){ var po=FRX.payouts[id], k=po.calc||{};
     return {seq:frxPoSeqOf(po), paid:true, n:+k.n||0, kiu:+k.kiu||0, rate:+k.rate||0, gross:+k.gross||0, wht:+k.wht||0, whtRate:+k.whtRate||0,
       adv:(k.adv||[]).map(function(a){ var r=FRX.padv.filter(function(x){ return x._id===a.id; })[0]||{}; return {date:a.date||r.date||'', amount:+a.amount||0}; }),
-      net:+k.net||0, range:po.range||null, paidDate:po.paidDate||'', txRef:po.txRef||'', owner:po.owner||''}; });
+      net:+k.net||0, range:po.range||null, paidDate:po.paidDate||'', txRef:po.txRef||'', owner:po.owner||'', plates:po.plates||[]}; });
   var R=frxCalcProj(tag, per), wc=R ? R.cards.filter(function(c){ return c.pid===pid && !FRX.payouts[c.id] && c.n>0; })[0] : null;
-  if(wc) list.push({seq:wc.seq, paid:false, n:wc.n, kiu:wc.kiu, rate:wc.rate, gross:wc.gross, wht:wc.wht, whtRate:wc.whtRate, adv:wc.adv.map(function(a){ return {date:a.date||'', amount:+a.amount||0}; }), net:wc.net, range:wc.range||null, owner:wc.owner, miss:wc.miss||''});
+  if(wc) list.push({seq:wc.seq, paid:false, n:wc.n, kiu:wc.kiu, rate:wc.rate, gross:wc.gross, wht:wc.wht, whtRate:wc.whtRate, adv:wc.adv.map(function(a){ return {date:a.date||'', amount:+a.amount||0}; }), net:wc.net, range:wc.range||null, owner:wc.owner, miss:wc.miss||'', plates:wc.plates||[]});
   list.sort(function(a,b){ return a.seq-b.seq; });
   var T={n:0, kiu:0, gross:0, wht:0, adv:0, paid:0, wait:0};
   list.forEach(function(e){ e.advSum=frxR2(e.adv.reduce(function(s,a){ return s+a.amount; },0)); T.n+=e.n; T.kiu+=e.kiu; T.gross+=e.gross; T.wht+=e.wht; T.adv+=e.advSum; if(e.paid) T.paid+=e.net; else T.wait+=e.net; });
@@ -19228,29 +19248,42 @@ function frxPerSumData(tagId, per, pid){
   var p=FRX.payees[pid]||{}, owner=(list[0]||{}).owner||p.owner||'';
   return {tag:tag, per:per, pid:pid, owner:owner, payee:p, list:list, T:T};
 }
+/* r35: หน้าตาตามภาพแบบที่คุณหลิงเคาะ (แบบ-2_ใบสรุปทั้งงวด) */
+var FRX_MONT=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+var FRX_MONF=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+function frxThRange(a, b, yr){   /* 1–6 ธ.ค. · 28 พ.ย.–3 ธ.ค. · ใส่ปีสั้น (69) ถ้า yr */
+  var A=frxDM(a), B=frxDM(b||a); if(!A) return '-'; if(!B) B=A;
+  var y=yr ? ' '+String(B.y+543).slice(-2) : '', ma=FRX_MONT[A.m-1]||'', mb=FRX_MONT[B.m-1]||'';
+  if(a===(b||a)) return A.d+' '+ma+y;
+  if(A.y!==B.y) return A.d+' '+ma+' '+String(A.y+543).slice(-2)+'–'+B.d+' '+mb+' '+String(B.y+543).slice(-2);
+  return (A.m===B.m) ? A.d+'–'+B.d+' '+mb+y : A.d+' '+ma+'–'+B.d+' '+mb+y;
+}
 function frxPerSumHtml(D){
-  var p=D.payee, r=function(a,b,cls){ return '<tr'+(cls?' class="'+cls+'"':'')+'><td>'+a+'</td><td class="r">'+b+'</td></tr>'; };
+  var row=function(a,b,cls){ return '<div class="rw'+(cls?' '+cls:'')+'"><span>'+a+'</span><span class="r">'+b+'</span></div>'; };
+  var pl={}, lo='', hi='';
+  D.list.forEach(function(e){ (Array.isArray(e.plates)?e.plates:[]).forEach(function(x){ pl[x]=1; }); if(e.range){ if(e.range.a && (!lo || e.range.a<lo)) lo=e.range.a; var eb=e.range.b||e.range.a; if(eb && (!hi || eb>hi)) hi=eb; } });
   var secs=D.list.map(function(e){
-    var rg=e.range ? frxE(vrBE(e.range.a))+(e.range.b && e.range.b!==e.range.a ? ' – '+frxE(vrBE(e.range.b)) : '') : '-';
-    return '<h3>ครั้งที่ '+e.seq+' <span class="s">(หน้างานรับ '+rg+')</span>'+(e.paid?'':' <span class="w">รอจ่าย</span>')+'</h3><table><tbody>'
-      +r(e.n+' เที่ยว / บิล · '+xsN(e.kiu)+' คิว × '+frxM(e.rate)+' บาท', frxM(e.gross))
-      +(e.wht>0 ? r('หัก ณ ที่จ่าย '+frxR2(e.whtRate*100)+'%', '−'+frxM(e.wht)) : r('ไม่หัก ณ ที่จ่าย (ค่าขนส่งต่ำกว่า 1,000 บาท)', ''))
-      +e.adv.map(function(a){ return r('หักเบิกล่วงหน้า (โอนเบิก '+frxE(a.date?vrBE(a.date):'-')+')', '−'+frxM(a.amount)); }).join('')
-      +(e.paid ? r('โอนแล้ว '+frxE(vrBE(e.paidDate))+' · เลขที่ '+frxE(e.txRef||'-'), frxM(e.net), 'n') : r('รอจ่าย'+(e.miss?' ('+frxE(e.miss)+')':''), frxM(e.net), 'w'))
-      +'</tbody></table>'; }).join('');
+    return '<div class="sec"><div class="rw hd"><span>ครั้งที่ '+e.seq+' · บิล '+frxE(e.range?frxThRange(e.range.a, e.range.b):'-')+'</span><span class="r">'+e.n+' เที่ยว</span></div>'
+      +row(xsN(e.kiu)+' คิว × '+xsN(e.rate, (+e.rate||0)%1 ? 2 : 0), frxM(e.gross), 'mu')
+      +(e.wht>0 ? row('หัก ณ ที่จ่าย '+frxR2(e.whtRate*100)+'%', '−'+frxM(e.wht), 'mu') : '')
+      +e.adv.map(function(a){ return row('หักเบิกล่วงหน้า (โอน '+frxE(a.date?frxThRange(a.date):'-')+')', '−'+frxM(a.amount), 'adv'); }).join('')
+      +(e.paid ? row('โอนแล้ว · '+frxE(frxThRange(e.paidDate))+(e.txRef?' · เลขที่ '+frxE(e.txRef):''), frxM(e.net), 'ok') : row('รอจ่าย'+(e.miss?' <span class="mi">('+frxE(e.miss)+')</span>':''), frxM(e.net), 'bd'))
+      +'</div>'; }).join('');
   var T=D.T;
-  return '<html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>สรุปทั้งงวด '+frxE(D.owner)+'</title><style>@page{size:A4 portrait;margin:12mm}body{font-family:Sarabun,sans-serif;font-size:13px;color:#111;margin:0;padding:16px}h2{margin:0 0 4px;color:#0c5226}h3{margin:14px 0 2px;font-size:14px}h3 .s{font-weight:400;color:#555;font-size:12px}h3 .w,.w td{color:#b45309}'
-    +'table{width:100%;border-collapse:collapse;margin-top:4px}td{border:1px solid #ccc;padding:5px 7px}.r{text-align:right;white-space:nowrap}.n td{font-weight:700;color:#137a3a}.t td{font-weight:700;background:#f5f0e8}.g td{font-weight:700;font-size:15px}</style></head><body>'
-    +'<h2>สรุปค่าขนส่งทั้งงวด — '+frxE(D.tag.name||D.tag.short)+' '+frxE(D.per)+'</h2>'
-    +'<p>ผู้รับเงิน: <b>'+frxE(D.owner)+'</b>'+(p.acctNo?' · บัญชี '+frxE(p.bank||'')+' '+frxE(frxAcctMask(p.acctNo))+' ('+frxE(p.acctName||'')+')':'')+'</p>'
+  return '<html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>สรุปทั้งงวด '+frxE(D.owner)+'</title><style>@page{size:A4 portrait;margin:12mm}'
+    +'body{font-family:Sarabun,-apple-system,sans-serif;font-size:15px;color:#1f1f1f;margin:0;padding:16px;background:#fff}.box{max-width:640px;margin:0 auto;border:1px solid #e5e2db;border-radius:14px;padding:22px 26px}'
+    +'h2{margin:0;font-size:19px}.sub{color:#6b6b6b;margin:4px 0 0}.sec{border-top:1px solid #e5e2db;margin-top:14px;padding-top:10px}.rw{display:flex;justify-content:space-between;gap:12px;padding:5px 0}.r{text-align:right;white-space:nowrap}'
+    +'.hd{font-weight:700}.mu{color:#6b6b6b}.adv{color:#8a5300}.ok{color:#2f6b12;font-weight:700}.bd{font-weight:700}.mi{font-weight:400;color:#b45309;font-size:13px}.ft{border-top:1.5px solid #d6d2c8}.gr{color:#2f6b12;font-weight:700}</style></head><body><div class="box">'
+    +'<h2>สรุปค่าขนส่ง '+frxE(D.per)+(lo?' ('+frxE(frxThRange(lo, hi, true))+')':'')+'</h2>'
+    +'<div class="sub">'+frxE(D.owner)+(Object.keys(pl).length?' · '+frxE(Object.keys(pl).sort().join(', ')):'')+'</div>'
     +secs
-    +'<h3>รวมทั้งงวด</h3><table><tbody>'
-    +r(T.n+' เที่ยว · '+xsN(T.kiu)+' คิว · ค่าขนส่ง', frxM(T.gross), 't')
-    +r('หัก ณ ที่จ่ายรวม', '−'+frxM(T.wht))
-    +(T.adv>0 ? r('หักเบิกล่วงหน้ารวม', '−'+frxM(T.adv)) : '')
-    +r('โอนแล้ว', frxM(T.paid), 'n')
-    +r('คงเหลือรอจ่าย', frxM(T.wait), T.wait>0?'g w':'g')
-    +'</tbody></table><p style="margin-top:14px;color:#555">หจก.ธนเศรษฐ์ศิริ · พิมพ์ '+frxE(vrBE(frxToday()))+'</p></body></html>';
+    +'<div class="sec ft">'
+    +row('รวมทั้งงวด '+T.n+' เที่ยว · '+xsN(T.kiu)+' คิว', frxM(T.gross))
+    +row('หัก ณ ที่จ่ายรวม', '−'+frxM(T.wht))
+    +(T.adv>0 ? row('หักเบิกล่วงหน้ารวม', '−'+frxM(T.adv)) : '')
+    +row('โอนแล้ว', frxM(T.paid))
+    +row('คงเหลือรอจ่าย', frxM(T.wait), 'gr')
+    +'</div><div class="sub" style="margin-top:14px;font-size:12px">หจก.ธนเศรษฐ์ศิริ · '+frxE(D.tag.name||D.tag.short||'')+' · พิมพ์ '+frxE(vrBE(frxToday()))+'</div></div></body></html>';
 }
 function frxPerSum(tagId, per, pid){
   if(!frxAdm()) return;
@@ -19274,32 +19307,32 @@ function frxWhtRows(mon){
     .sort(function(a,b){ return String(a.owner).localeCompare(String(b.owner),'th'); });
 }
 function frxWhtMonLab(m){ var p=String(m).split('-'); return FRX_MON[(+p[1]||1)-1]+' '+((+p[0]||0)+543); }
-function frxWhtBox(){
+function frxWhtBox(){   /* r35: หน้าตาตามภาพแบบ-3_สรุปหักณที่จ่ายรายเดือน */
   if(!frxAdm()) return '';
   var ms=frxWhtMonths(), cur=frxToday().slice(0,7);
   if(!FRX.whtM || (ms.indexOf(FRX.whtM)<0 && FRX.whtM!==cur)) FRX.whtM=ms.indexOf(cur)>=0 ? cur : (ms[0]||cur);
   var mon=FRX.whtM, opts=ms.indexOf(mon)<0 ? [mon].concat(ms) : ms, rows=frxWhtRows(mon), done=rows.filter(function(R){ return R.doc && R.doc.no; }).length;
+  var full=function(m){ var p=String(m).split('-'); return (FRX_MONF[(+p[1]||1)-1]||'')+' '+((+p[0]||0)+543); };
+  var F=FRX.whtF && FRX.whtF.mon===mon ? FRX.whtF : null, FR=F ? rows.filter(function(R){ return R.pid===F.pid; })[0] : null;
   var cell=function(R){
     if(R.doc && R.doc.no){ var d=frxDM(R.doc.date), t=frxE(R.doc.no)+(d?' · '+String(d.d).padStart(2,'0')+'/'+String(d.m).padStart(2,'0'):'');
-      var pill=FRX_WHT_URL.test(R.doc.url||'') ? '<a class="frx-whtok" href="'+frxE(R.doc.url)+'" target="_blank" rel="noopener noreferrer">✓ '+t+'</a>' : '<span class="frx-whtok">✓ '+t+'</span>';
+      var pill=FRX_WHT_URL.test(R.doc.url||'') ? '<a class="frx-whtok" href="'+frxE(R.doc.url)+'" target="_blank" rel="noopener noreferrer">✓ '+t+' ↗</a>' : '<button type="button" class="frx-whtok" data-p="'+frxE(R.pid)+'" onclick="frxWhtOpen(this.dataset.p)">✓ '+t+'</button>';
       var chg=(Math.abs((+R.doc.tax||0)-R.wht)>0.004 || Math.abs((+R.doc.gross||0)-R.gross)>0.004 || (+R.doc.n||0)!==R.n) ? '<div class="frx-red" style="font-size:12px">⚠️ ยอดเปลี่ยนหลังออกใบ: ตอนนี้ภาษี '+frxM(R.wht)+' / ก่อนหัก '+frxM(R.gross)+' / '+R.n+' ครั้ง (ในใบ '+frxM(R.doc.tax)+' / '+frxM(R.doc.gross)+' / '+(+R.doc.n||0)+' ครั้ง)</div>' : '';
-      return pill+' <button type="button" class="vr-rb" data-p="'+frxE(R.pid)+'" onclick="frxWhtOpen(this.dataset.p)">✏️</button>'+chg; }
+      return '<span class="frx-whtnw">'+pill+' <button type="button" class="frx-whted" title="แก้เลขที่ใบ" data-p="'+frxE(R.pid)+'" onclick="frxWhtOpen(this.dataset.p)">✏️</button></span>'+chg; }
     return '<button type="button" class="frx-whtadd" data-p="'+frxE(R.pid)+'" onclick="frxWhtOpen(this.dataset.p)">+ กรอกเลขที่ใบ</button>'; };
-  var F=FRX.whtF && FRX.whtF.mon===mon ? FRX.whtF : null, FR=F ? rows.filter(function(R){ return R.pid===F.pid; })[0] : null;
-  var form=FR ? '<div class="frx-whtform"><b>ออกใบหัก ณ ที่จ่าย — '+frxE(FR.owner)+' ('+frxWhtMonLab(mon)+')</b>'
-      +'<label class="frx-lb" for="frx-wht-no">เลขที่ใบ</label><input id="frx-wht-no" maxlength="40" value="'+frxE(F.no||'')+'" oninput="FRX.whtF.no=this.value">'
-      +'<label class="frx-lb" for="frx-wht-date">วันที่ในใบ</label><input id="frx-wht-date" type="date" value="'+frxE(F.date||'')+'" oninput="FRX.whtF.date=this.value">'
-      +'<label class="frx-lb" for="frx-wht-url">ลิงก์ FlowAccount (ไม่บังคับ)</label><input id="frx-wht-url" maxlength="500" placeholder="https://" value="'+frxE(F.url||'')+'" oninput="FRX.whtF.url=this.value">'
-      +'<div class="frx-warn" style="margin-top:6px">ภาษีในใบต้องเท่ากับ <b>'+frxM(FR.wht)+'</b> บาท (ยอดก่อนหัก '+frxM(FR.gross)+')</div>'
-      +'<div class="frx-btns"><button type="button" class="btn btn-ghost" onclick="FRX.whtF=null;frxPayDraw()">ยกเลิก</button><button type="button" class="btn btn-green" id="frx-wht-save" onclick="frxWhtSave(this)">บันทึก</button></div></div>' : '';
-  return '<details class="frx-cfg frx-wht"'+(FRX.whtOpen?' open':'')+' ontoggle="FRX.whtOpen=this.open"><summary>🧾 สรุปหัก ณ ที่จ่ายรายเดือน <span class="frx-whtcnt">ออกแล้ว '+done+' / '+rows.length+'</span></summary>'
-    +'<div class="frx-whtbar"><label>เดือน (ตามวันที่โอน) <select onchange="FRX.whtM=this.value;FRX.whtF=null;frxPayDraw()">'+opts.map(function(m){ return '<option value="'+frxE(m)+'"'+(m===mon?' selected':'')+'>'+frxWhtMonLab(m)+'</option>'; }).join('')+'</select></label>'
-    +(rows.length?' <button type="button" class="btn btn-ghost" onclick="frxWhtXlsx()">⬇️ Excel</button>':'')+'</div>'
-    +'<div class="vr-mut" style="margin:4px 0">รวมทุกงวด/ทุกแท็กงาน · นับเฉพาะครั้งที่หัก ณ ที่จ่ายจริง · ภาษี = ผลรวมที่หักจริงทุกครั้งที่โอนในเดือน</div>'
-    +(rows.length ? '<div class="table-wrap"><table><thead><tr><th>ผู้รับเงิน</th><th>ประเภท</th><th>เลขผู้เสียภาษี</th><th>ที่อยู่</th><th class="r">ยอดจ่ายก่อนหัก</th><th class="r">ภาษีที่หัก</th><th class="r">ครั้ง</th><th>ออกใบแล้ว</th></tr></thead><tbody>'
-      +rows.map(function(R){ return '<tr><td>'+frxE(R.owner)+'</td><td>'+(R.mixed?'<span class="frx-red">⚠️ เดือนนี้จ่ายทั้งแบบบุคคลและนิติบุคคล — แยกใบเอง</span>':R.type==='company'?'ภ.ง.ด.53 นิติบุคคล':R.type==='person'?'ภ.ง.ด.3 บุคคล':'<span class="frx-warn">ยังไม่ตั้ง</span>')+'</td><td>'+(R.taxId?frxE(R.taxId):'<span class="frx-warn">ยังไม่มี</span>')+'</td><td>'+(R.address?frxE(R.address):'<span class="frx-warn">ยังไม่มี</span>')+'</td><td class="r">'+frxM(R.gross)+'</td><td class="r"><b>'+frxM(R.wht)+'</b></td><td class="r">'+R.n+'</td><td>'+cell(R)+'</td></tr>'; }).join('')
-      +'</tbody></table></div>' : '<div class="vr-mut" style="padding:8px 0">เดือนนี้ยังไม่มีการโอนที่หัก ณ ที่จ่าย</div>')
-    +form+'</details>';
+  var info=function(R){ var a=[R.taxId?'เลขภาษี '+frxE(R.taxId):'<span class="frx-warn">ยังไม่มีเลขภาษี</span>', R.address?frxE(R.address):'<span class="frx-warn">ยังไม่มีที่อยู่</span>', 'โอน '+R.n+' ครั้ง']; return '<div class="frx-whtinf">'+a.join(' · ')+'</div>'; };
+  var form=FR ? '<div class="frx-whtform"><div class="frx-whtft">ใบหัก ณ ที่จ่าย · '+frxE(FR.owner)+' · '+frxE(FRX_MONT[(+mon.split('-')[1]||1)-1]+' '+String((+mon.split('-')[0]||0)+543).slice(-2))+'</div>'
+      +'<div class="frx-whtg"><label><span>เลขที่ใบ</span><input id="frx-wht-no" maxlength="40" value="'+frxE(F.no||'')+'" oninput="FRX.whtF.no=this.value"></label>'
+      +'<label><span>วันที่ในใบ</span><input id="frx-wht-date" type="date" value="'+frxE(F.date||'')+'" oninput="FRX.whtF.date=this.value"></label></div>'
+      +'<label class="frx-whtl"><span>ลิงก์ FlowAccount (ไม่บังคับ)</span><input id="frx-wht-url" maxlength="500" placeholder="https://app.flowaccount.com/..." value="'+frxE(F.url||'')+'" oninput="FRX.whtF.url=this.value"></label>'
+      +'<div class="frx-whtfb"><span class="frx-whtmu">ภาษีในใบต้องเท่ากับ '+frxM(FR.wht)+'</span><span><button type="button" class="frx-whtbtn" onclick="FRX.whtF=null;frxPayDraw()">ยกเลิก</button> <button type="button" class="frx-whtbtn frx-whtsv" id="frx-wht-save" onclick="frxWhtSave(this)">บันทึก</button></span></div></div>' : '';
+  return '<div class="frx-wht"><div class="frx-whth"><b>สรุปหัก ณ ที่จ่ายรายเดือน · <select class="frx-whtsel" aria-label="เลือกเดือน (ตามวันที่โอน)" onchange="FRX.whtM=this.value;FRX.whtF=null;frxPayDraw()">'+opts.map(function(m){ return '<option value="'+frxE(m)+'"'+(m===mon?' selected':'')+'>'+full(m)+'</option>'; }).join('')+'</select></b>'
+    +'<span class="frx-whtcnt'+(rows.length && done===rows.length?' all':'')+'">ออกแล้ว '+done+' / '+rows.length+'</span></div>'
+    +(rows.length ? '<div class="table-wrap"><table class="frx-whtt"><thead><tr><th>ผู้รับเงิน</th><th>แบบ</th><th class="r">ก่อนหัก</th><th class="r">ภาษี</th><th>ออกใบแล้ว</th></tr></thead><tbody>'
+      +rows.map(function(R){ return '<tr'+(FR && FR.pid===R.pid?' class="on"':'')+'><td>'+frxE(R.owner)+info(R)+'</td><td>'+(R.mixed?'<span class="frx-red">⚠️ มีทั้งบุคคล/นิติบุคคล — แยกใบเอง</span>':R.type==='company'?'ภ.ง.ด.53':R.type==='person'?'ภ.ง.ด.3':'<span class="frx-warn">ยังไม่ตั้ง</span>')+'</td><td class="r">'+frxM(R.gross)+'</td><td class="r">'+frxM(R.wht)+'</td><td>'+cell(R)+'</td></tr>'; }).join('')
+      +'</tbody></table></div>' : '<div class="vr-mut" style="padding:8px 0">เดือนนี้ยังไม่มีการโอนที่หัก ณ ที่จ่าย (นับตามวันที่โอน รวมทุกงวด/ทุกงาน)</div>')
+    +form
+    +(rows.length?'<div class="frx-whtx"><button type="button" class="frx-whtbtn" onclick="frxWhtXlsx()">⬇ ดาวน์โหลด Excel</button></div>':'')+'</div>';
 }
 function frxWhtOpen(pid){ if(!frxAdm()) return; var mon=FRX.whtM, R=frxWhtRows(mon).filter(function(x){ return x.pid===pid; })[0]; if(!R) return; var d=R.doc||{};
   FRX.whtF={mon:mon, pid:pid, no:d.no||'', date:d.date||frxToday(), url:d.url||''}; FRX.whtOpen=true; frxPayDraw();
