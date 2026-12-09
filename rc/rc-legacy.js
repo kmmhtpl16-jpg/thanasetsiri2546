@@ -106,6 +106,7 @@ function lgRows() {
 }
 /* ===== เขียน: SNAP เดิม → คำสั่งตัวกลาง ===== */
 var LG_SYNCING = false;
+var LG_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function lgOld(t, id) { var s = SNAP[rowKey(t, { id: id })]; return s ? JSON.parse(s) : null; }
 function lgDiff(o, n) { var k = {}; Object.keys(n).forEach(function (f) { if (JSON.stringify(o ? o[f] : undefined) !== JSON.stringify(n[f])) k[f] = 1; }); return k; }
 function lgHas(k, list) { return list.some(function (f) { return k[f]; }); }
@@ -138,6 +139,7 @@ function lgPlan() {
   // รถ
   DB.truck.forEach(function (t) {
     var o = lgOld('truck', t.id), n = TOROW.truck(t); if (o && JSON.stringify(o) === JSON.stringify(n)) return;
+    if (o && !LG_UUID.test(String(t.id))) { warn.push('รายการที่เพิ่งเพิ่มยังไม่ได้เลขจากระบบ — กดรีเฟรชหน้าแล้วแก้อีกครั้ง'); return; }
     var k = lgDiff(o, n), b = o ? { id: t.id } : {};
     ['plate', 'size', 'active', 'company'].forEach(function (f) { if (!o || k[f]) b[f] = n[f]; });
     if (Object.keys(b).length > (o ? 1 : 0)) push('truck-set', b, 'รถ ' + n.plate);
@@ -149,11 +151,12 @@ function lgPlan() {
   DB.rate.forEach(function (r) {
     rateIds[r.id] = 1;
     var o = lgOld('rate', r.id), n = TOROW.rate(r); if (o && JSON.stringify(o) === JSON.stringify(n)) return;
+    if (o && !LG_UUID.test(String(r.id))) { warn.push('รายการที่เพิ่งเพิ่มยังไม่ได้เลขจากระบบ — กดรีเฟรชหน้าแล้วแก้อีกครั้ง'); return; }
     var b = { op: o ? 'edit' : 'add', job_type: n.job_type, label: n.label, price_st: lgSt(n.price), unit: n.unit, material: n.material, dest: n.dest, detail: n.detail };
     if (o) b.id = r.id;
     push('rate-set', b, 'สมุดราคา ' + n.label);
   });
-  Object.keys(SNAP).forEach(function (key) { if (key.indexOf('rate:') === 0 && !rateIds[key.slice(5)]) { if (!LG_DEL[key]) { warn.push('รายการหายจากหน้าจอโดยไม่ได้กดลบ'); return; } push('rate-set', { op: 'del', id: key.slice(5) }, 'ลบจากสมุดราคา'); } });
+  Object.keys(SNAP).forEach(function (key) { if (key.indexOf('rate:') === 0 && !rateIds[key.slice(5)] && !LG_UUID.test(key.slice(5))) { warn.push('รายการที่เพิ่งเพิ่มยังไม่ได้เลขจากระบบ — กดรีเฟรชหน้าแล้วแก้อีกครั้ง'); return; } if (key.indexOf('rate:') === 0 && !rateIds[key.slice(5)]) { if (!LG_DEL[key]) { warn.push('รายการหายจากหน้าจอโดยไม่ได้กดลบ'); return; } push('rate-set', { op: 'del', id: key.slice(5) }, 'ลบจากสมุดราคา'); } });
   Object.keys(SNAP).forEach(function (key) { if (key.indexOf('truck:') === 0 && !DB.truck.some(function (t) { return t.id === key.slice(6); })) warn.push('ลบรถ (ระบบใหม่ใช้ปิดใช้งานแทน)'); });
   // งาน
   var jobIds = {};
@@ -187,11 +190,12 @@ function lgPlan() {
     stopIds[s.id] = 1;
     var o = lgOld('stop', s.id), n = TOROW.stop(s); if (o && JSON.stringify(o) === JSON.stringify(n)) return;
     if (!o) { push('stop-add', { job_id: n.job_id, lat: n.lat, lng: n.lng, material: n.material, note: n.note, photos: n.photos, pay_st: lgSt(n.pay, true) }, 'เพิ่มจุดแวะ' + tagS(n, s.id)); return; }
+    if (!LG_UUID.test(String(s.id))) { warn.push('จุดแวะที่เพิ่งเพิ่ม' + tagS(n, s.id) + ' ยังไม่ได้เลขจากระบบ — กดรีเฟรชหน้าแล้วแก้อีกครั้ง'); return; }
     var k = lgDiff(o, n), b = { stop_id: s.id };
     ['lat', 'lng', 'material', 'note', 'photos'].forEach(function (f) { if (k[f]) b[f] = n[f]; }); if (k.photos) b.photos_was = { photos: o.photos || [] }; if (k.pay) b.pay_st = lgSt(n.pay, true);
     if (Object.keys(b).length > 1) push('stop-edit', b, 'แก้จุดแวะ' + tagS(n, s.id));
   });
-  Object.keys(SNAP).forEach(function (key) { if (key.indexOf('stop:') !== 0 || stopIds[key.slice(5)] || !lgLive('stop', key.slice(5))) return; if (!LG_DEL[key]) { warn.push('รายการหายจากหน้าจอโดยไม่ได้กดลบ'); return; } push('stop-void', { stop_id: key.slice(5), reason: 'เจ้าของ/แอดมินลบจุดแวะ' }, 'ลบจุดแวะ' + tagS(lgOld('stop', key.slice(5)), key.slice(5))); });
+  Object.keys(SNAP).forEach(function (key) { if (key.indexOf('stop:') !== 0 || stopIds[key.slice(5)]) return; if (!LG_UUID.test(key.slice(5))) { warn.push('รายการที่เพิ่งเพิ่มยังไม่ได้เลขจากระบบ — กดรีเฟรชหน้าแล้วแก้อีกครั้ง'); return; } if (!lgLive('stop', key.slice(5))) return; if (!LG_DEL[key]) { warn.push('รายการหายจากหน้าจอโดยไม่ได้กดลบ'); return; } push('stop-void', { stop_id: key.slice(5), reason: 'เจ้าของ/แอดมินลบจุดแวะ' }, 'ลบจุดแวะ' + tagS(lgOld('stop', key.slice(5)), key.slice(5))); });
   // น้ำมัน
   var fuelIds = {};
   DB.fuel.forEach(function (f) {
@@ -293,7 +297,18 @@ function lgSync() {
       if (!done.length) lgBatchSet(null);   // ไม่มีอะไรมีผล = ไม่ต้องเตือนซ้ำ
       toast(msg, 9000); LG_SYNCING = true; lgRevert(done.length ? msg : null); return;
     }
-    lgBatchSet(null); SNAP = planSnap; syncBadge('ok'); lgUnlock();
+    lgBatchSet(null); SNAP = planSnap;
+    if (p.cmds.some(function (c) { return c[0] === 'stop-add' || c[0] === 'emp-add' || (c[0] === 'truck-set' && !(c[1] && c[1].id)) || (c[0] === 'rate-set' && c[1] && c[1].op === 'add'); })) {
+      var again = SYNC_AGAIN; SYNC_AGAIN = false; LG_SYNCING = true; lgLock('บันทึกแล้ว — กำลังดึงเลขรายการใหม่จากระบบ…');
+      lgRefetch().then(function () { return bootstrap(); }).then(function () {
+        again = again || SYNC_AGAIN; SYNC_AGAIN = false; LG_DEL = {};   // ทุกอย่างที่แก้ระหว่างล็อกอ้างเลขชั่วคราว = ทิ้ง แจ้งให้แก้ใหม่
+        LG_SYNCING = false; buildTabs(); render(); syncBadge('ok'); lgUnlock();
+        if (LG.dirty) setTimeout(lgChanged, 0);   // ข้อมูลที่มาใหม่ระหว่างดึง = วาดซ้ำตามปกติ
+        toast('บันทึกแล้ว' + (again ? ' — ส่วนที่แก้ระหว่างกำลังบันทึกยังไม่ได้บันทึก กรุณาแก้อีกครั้ง' : ''), again ? 8000 : 3000);
+      }, function () { syncBadge('bad'); lgLock('บันทึกแล้ว แต่ดึงข้อมูลล่าสุดจากระบบไม่ได้ (เน็ต?) — กดรีเฟรชหน้าก่อนแก้ต่อ', [lgReloadBtn()]); });
+      return;
+    }
+    syncBadge('ok'); lgUnlock();
     if (LG.dirty && !SYNC_AGAIN) lgChanged();   // ข้อมูลที่เปลี่ยนระหว่างล็อก
     if (SYNC_AGAIN) { SYNC_AGAIN = false; lgSync(); }   // แก้เพิ่มระหว่างส่ง = เทียบกับสภาพที่บันทึกแล้ว ส่งต่อ
   };
