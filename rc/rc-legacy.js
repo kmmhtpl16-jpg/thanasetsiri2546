@@ -4884,6 +4884,13 @@ function rvBand(km){
   }
   return null;
 }
+/* [stated 4 ธ.ค. 2569 คุณหลิง] ส่งอิฐบล็อก ค่าเที่ยวสูงสุด 500 (เฉพาะบล็อก) · ดูจากสินค้า + ชื่องาน */
+var RV_BLOCK_CAP=500;
+function rvIsBlock(j, label){ return /บล[็๊]?อ[กค]/.test(String((j&&j.mat)||"")+" "+String(label!=null ? label : ((j&&j.label)||""))); }
+function rvCap(b, j, label){
+  if(!b || !(b.price>RV_BLOCK_CAP) || !rvIsBlock(j, label)) return b;
+  return {from:b.from, to:b.to, price:RV_BLOCK_CAP, cap:true, orig:b.price};
+}
 function rvRound(label){
   var L=(label||"").trim(); if(!L) return null;
   var R=rv2().rounds;
@@ -4901,7 +4908,7 @@ function rvSuggest(j, label){
   if(!RV2_TYPES[j.type]) return {kind:"off"};
   var leg=rvLeg(j);
   if(!leg) return {kind:"nokm"};
-  var b=rvBand(leg.km);
+  var b=rvCap(rvBand(leg.km), j, label);
   var ps=placeOf(j.start), pe=placeOf(j.end);
   if((DB.places||[]).length && (!ps || !pe))
     return {kind:"noplace", leg:leg, band:b, ps:ps, pe:pe};
@@ -4915,7 +4922,7 @@ function rvSimPay(j){
   if(isCompanyJob(j) || j.flatTrip || !RV2_TYPES[j.type] || rvRound(j.label)) return cur;
   if(j.payMode && j.payMode!=="เที่ยว") return cur;
   var leg=rvLeg(j); if(!leg) return cur;
-  var b=rvBand(leg.km); if(!b) return cur;
+  var b=rvCap(rvBand(leg.km), j); if(!b) return cur;
   return cur - payBase(j) + b.price;
 }
 
@@ -5052,7 +5059,7 @@ function rvCard(j, setPrice){
     } else if(st.kind==="band"){
       h+=line("ต้นทาง", pname(st.ps))+line("ปลายทาง", pname(st.pe))+
          line("ระยะขาไปส่ง"+(st.leg.est?" (ประมาณ"+(st.leg.stops?" · ตัดจุดแวะออก":" · เส้นตรง")+")":""), kmTxt(st.leg.km)+" กม.")+
-         line("ขั้น "+bandTxt(st.band), baht(st.price)+" บาท")+
+         line("ขั้น "+bandTxt(st.band), baht(st.price)+" บาท")+(st.band.cap ? '<div class="hint">อิฐบล็อก สูงสุด '+baht(RV_BLOCK_CAP)+' บาท (ตามตารางระยะ = '+baht(st.band.orig)+')</div>' : '')+
          (live() ? '<div class="hint">ใส่ให้แล้ว ตรวจแล้วกดยืนยันได้เลย</div>'
                  : useBtn(st.price, 'ใช้ราคาเรตใหม่ '+baht(st.price))+(used?'':'<div class="hint">ช่องค่าเที่ยวตอนนี้ = ราคาแบบเดิม · กดปุ่มถ้าจะใช้เรตใหม่</div>'));
     } else if(st.kind==="noplace"){
