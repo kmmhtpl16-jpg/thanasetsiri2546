@@ -5,7 +5,7 @@
 // สถานะช่อง: pending (รออัป) · stale (หมดเวลาอัปแล้ว — ไฟล์อาจมีหรือไม่มี B5 ตรวจ) · bound (ผูกกับแถวแล้ว)
 //            · cancelled (ปิดใช้งานคน/ยกเลิกเครื่อง B2e) · orphan / expired (B5 เก็บกวาด)
 // path ในงาน = แบบเดิมของ Supabase "<emp>/<ปปปป-ดด>/<เวลา13หลัก>-<6ตัว>.<นามสกุล>" · path ใน Storage = "rc/" + path ในงาน
-import { Reject, tGet, tQuery, wSet } from './rc-store.js';
+import { Reject, tGet, tQuery, wSet, wPatch } from './rc-store.js';
 import { storageToken } from './tha-auth.js';
 
 export const SLOT_TTL = 30 * 60e3;
@@ -93,6 +93,28 @@ PHOTO_COMMANDS['photo-slot'] = {
     writes.push(wSet('rc_photos/' + id, slot, { mustNotExist: true }));
     writes.push(wSet(qp, { emp_id: a.emp, day: day, n: used + 1, at: ctx.now }, q ? { updateTime: q._updateTime } : { mustNotExist: true }));
     return { writes: writes, result: { photo: photo, upload_path: slot.path, content_type: slot.content_type, expires_at: slot.expires_at } };
+  }
+};
+
+// จำองศาที่หมุนดู (0/90/180/270) ใน rc_photos.deg — ไม่แก้ไฟล์รูป (บีบอัดซ้ำแล้วตัวเลขในบิลเบลอ · แบบแอปเดิม photo_rot)
+//   เจ้าของ/แอดมิน = ทุกรูป · คนขับ = เฉพาะรูปในโฟลเดอร์ตัวเอง (แบบแอปเดิม) · ข้อมูลเงินไม่เกี่ยว
+PHOTO_COMMANDS['photo-rot'] = {
+  allow: ['opId', 'photo', 'deg', 'at'],
+  noCfg: true,
+  paths: function (b) { const m = PHOTO_RE.exec(typeof b.photo === 'string' ? b.photo : ''); if (!m) throw new Reject('field', 'รูปไม่ถูกต้อง'); return ['rc_photos/' + m[3]]; },
+  run: async function (ctx, b) {
+    const a = ctx.actor, m = PHOTO_RE.exec(b.photo), id = m[3];
+    if ([0, 90, 180, 270].indexOf(b.deg) < 0) throw new Reject('field', 'องศาต้องเป็น 0 / 90 / 180 / 270');
+    if (!(a.role === 'owner' || a.role === 'admin' || (a.role === 'driver' && m[1] === a.emp))) throw new Reject('forbidden', 'หมุนได้เฉพาะรูปของตัวเอง');
+    const s = ctx.docs['rc_photos/' + id];
+    if (!s || s.photo !== b.photo || s.emp_id !== m[1]) throw new Reject('not_found', 'ไม่พบรูปนี้');
+    // at = เวลากดในเครื่อง (ไม่บังคับ) · คำสั่งเก่าจากเครื่องเดียวกันที่ส่งซ้ำ/ลองใหม่มาถึงทีหลัง ห้ามทับค่าที่ใหม่กว่า (เทียบเฉพาะเครื่องเดียวกัน เวลาเครื่องต่างกันไม่เกี่ยว)
+    const at = b.at === undefined ? null : b.at;
+    if (at !== null && !(Number.isSafeInteger(at) && at > 0)) throw new Reject('field', 'เวลาไม่ถูกต้อง');
+    if (at !== null && s.rot_sid === a.sid && Number.isSafeInteger(s.rot_ms) && at <= s.rot_ms) return { writes: [], result: { deg: s.deg, stale: true } };
+    if (s.deg === b.deg && at === null) return { writes: [], result: { deg: b.deg } };   // มี at = บันทึกเวลาเสมอ (กันคำสั่งเก่าที่มาทีหลังทับ แม้องศาเท่าเดิม)
+    // แก้เฉพาะช่องหมุน (updateMask) · กันเขียนชนด้วย updateTime ของเอกสารที่อ่าน (ไม่มี = ต้องมีเอกสารอยู่)
+    return { writes: [wPatch('rc_photos/' + id, { deg: b.deg, rot_by: a.emp, rot_at: ctx.now, rot_sid: a.sid || null, rot_ms: at }, s._updateTime ? { updateTime: s._updateTime } : { mustExist: true })], result: { deg: b.deg } };
   }
 };
 
