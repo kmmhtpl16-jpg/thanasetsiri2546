@@ -18255,6 +18255,35 @@ button.frx-tk{cursor:pointer;min-height:36px}
 @media (max-width:520px){.frx-wht{padding:12px}.frx-whth{font-size:15px}.frx-whtt th,.frx-whtt td{padding:6px 5px;font-size:13px}.frx-whtinf{font-size:11px}}
 .frx-whtnw{white-space:nowrap}
 .frx-wht .frx-whtt thead tr{background:transparent}.frx-wht .frx-whtt th,.frx-wht .frx-whtt td{padding:8px 6px}.frx-wht .frx-whtt thead th{font-size:14px;letter-spacing:0;text-transform:none}
+/* r36: มือถือ — แต่ละผู้รับเป็นการ์ด ไม่ต้องเลื่อนข้าง */
+.frx-whth b{flex:1 1 auto;min-width:0}
+.frx-whtcnt{flex:0 0 auto}
+@media (max-width:600px){
+  .frx-wht{padding:14px 14px}
+  .frx-whth{align-items:flex-start;flex-wrap:nowrap;font-size:16px;line-height:1.35}
+  .frx-whth b .frx-whtsel{display:inline-block}
+  .frx-whtcnt{font-size:13px;padding:2px 10px;margin-top:2px}
+  .frx-wht .table-wrap{overflow:visible}
+  .frx-wht .frx-whtt,.frx-wht .frx-whtt tbody{display:block;width:100%}
+  .frx-wht .frx-whtt thead{display:none}
+  .frx-wht .frx-whtt tr{display:grid;grid-template-columns:1fr auto;grid-template-areas:"n t" "y g" "s s";column-gap:10px;row-gap:4px;padding:12px 4px;border-bottom:1px solid #eeebe5}
+  .frx-wht .frx-whtt td{display:block;border:0;padding:0;min-width:0;max-width:none;width:auto;font-size:15px}
+  .frx-wht .frx-whtt tr.on{background:#f3f1ec;border-radius:10px;padding:12px 10px}
+  .frx-wht .frx-whtt tr.on td{background:transparent}
+  .frx-whtt .c-n{grid-area:n;font-weight:600}
+  .frx-whtt .c-t{grid-area:t;font-weight:700}
+  .frx-whtt .c-t::before{content:"ภาษี ";font-weight:400;color:#6b6b6b;font-size:13px}
+  .frx-whtt .c-y{grid-area:y;color:#6b6b6b;font-size:13px!important;align-self:center}
+  .frx-whtt .c-g{grid-area:g;color:#6b6b6b;font-size:13px!important}
+  .frx-whtt .c-g::before{content:"ก่อนหัก "}
+  .frx-whtt .c-s{grid-area:s;margin-top:4px}
+  .frx-whtinf{font-weight:400}
+  .frx-whtform{padding:12px}
+  .frx-whtfb{flex-direction:column;align-items:stretch}
+  .frx-whtfb>span:last-child{display:flex;gap:8px}
+  .frx-whtfb .frx-whtbtn{flex:1}
+  .frx-whtx .frx-whtbtn{width:100%}
+}
 </style>
 <script id="frx-js">
 /* ══════════════════════════════════════════════════════════════════
@@ -19329,7 +19358,7 @@ function frxWhtBox(){   /* r35: หน้าตาตามภาพแบบ-3_
   return '<div class="frx-wht"><div class="frx-whth"><b>สรุปหัก ณ ที่จ่ายรายเดือน · <select class="frx-whtsel" aria-label="เลือกเดือน (ตามวันที่โอน)" onchange="FRX.whtM=this.value;FRX.whtF=null;frxPayDraw()">'+opts.map(function(m){ return '<option value="'+frxE(m)+'"'+(m===mon?' selected':'')+'>'+full(m)+'</option>'; }).join('')+'</select></b>'
     +'<span class="frx-whtcnt'+(rows.length && done===rows.length?' all':'')+'">ออกแล้ว '+done+' / '+rows.length+'</span></div>'
     +(rows.length ? '<div class="table-wrap"><table class="frx-whtt"><thead><tr><th>ผู้รับเงิน</th><th>แบบ</th><th class="r">ก่อนหัก</th><th class="r">ภาษี</th><th>ออกใบแล้ว</th></tr></thead><tbody>'
-      +rows.map(function(R){ return '<tr'+(FR && FR.pid===R.pid?' class="on"':'')+'><td>'+frxE(R.owner)+info(R)+'</td><td>'+(R.mixed?'<span class="frx-red">⚠️ มีทั้งบุคคล/นิติบุคคล — แยกใบเอง</span>':R.type==='company'?'ภ.ง.ด.53':R.type==='person'?'ภ.ง.ด.3':'<span class="frx-warn">ยังไม่ตั้ง</span>')+'</td><td class="r">'+frxM(R.gross)+'</td><td class="r">'+frxM(R.wht)+'</td><td>'+cell(R)+'</td></tr>'; }).join('')
+      +rows.map(function(R){ return '<tr'+(FR && FR.pid===R.pid?' class="on"':'')+'><td class="c-n">'+frxE(R.owner)+info(R)+'</td><td class="c-y">'+(R.mixed?'<span class="frx-red">⚠️ มีทั้งบุคคล/นิติบุคคล — แยกใบเอง</span>':R.type==='company'?'ภ.ง.ด.53':R.type==='person'?'ภ.ง.ด.3':'<span class="frx-warn">ยังไม่ตั้ง</span>')+'</td><td class="r c-g">'+frxM(R.gross)+'</td><td class="r c-t">'+frxM(R.wht)+'</td><td class="c-s">'+cell(R)+'</td></tr>'; }).join('')
       +'</tbody></table></div>' : '<div class="vr-mut" style="padding:8px 0">เดือนนี้ยังไม่มีการโอนที่หัก ณ ที่จ่าย (นับตามวันที่โอน รวมทุกงวด/ทุกงาน)</div>')
     +form
     +(rows.length?'<div class="frx-whtx"><button type="button" class="frx-whtbtn" onclick="frxWhtXlsx()">⬇ ดาวน์โหลด Excel</button></div>':'')+'</div>';
