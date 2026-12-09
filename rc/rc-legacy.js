@@ -357,6 +357,48 @@ function lgPhotoSet(body, hide) {
   return lgCmd(tbl === 'jobs' ? 'job-edit' : 'fuel-edit', c, hide ? 'ลบรูป' : 'เปลี่ยนรูป').then(function () { return { ok: true, photos: out, msg: hide ? 'ลบรูปออกจากงานแล้ว' : 'เปลี่ยนรูปแล้ว' }; },
     function (e) { return { ok: false, msg: (hide ? 'ลบรูปไม่สำเร็จ — ' : 'เปลี่ยนรูปไม่สำเร็จ — ') + e.message }; });
 }
+/* จุดแวะ: เพิ่มรูปบิล (ต่อท้ายรูปเดิม) → stop-edit ทันที พร้อมรูปเดิมที่เห็น (photos_was) · สำเร็จ = อัปเดตแถวในหน้าจอ + สภาพที่บันทึกแล้ว (SNAP) ของจุดนี้ */
+function lgStopPhotoAdd(t, files) {
+  var row = (LG.d.stops || []).filter(function (x) { return x.id === t.id; })[0];
+  if (!row || row.void) return Promise.resolve({ ok: false, msg: 'ไม่พบจุดแวะนี้ในระบบ (อาจถูกลบ หรือยังไม่ได้บันทึก) — บันทึก/รีเฟรชก่อนแล้วลองใหม่' });
+  var was = (row.photos || []).slice();
+  if (JSON.stringify(was) !== JSON.stringify(t._p || [])) return Promise.resolve({ ok: false, msg: 'รูปจุดแวะนี้เพิ่งเปลี่ยน — ปิดหน้าแก้ไขแล้วเปิดใหม่ก่อน' });
+  if (was.length + files.length > 12) return Promise.resolve({ ok: false, msg: 'จุดแวะหนึ่งมีรูปได้ไม่เกิน 12 รูป (ตอนนี้มี ' + was.length + ' รูป)' });
+  // ถือล็อกเองตลอดทั้งขั้น (นับเป็นคำสั่งค้าง 1 รายการ) — ปล่อยเมื่อปรับหน้าจอเสร็จทุกทาง
+  LG_CMDN++; lgLock('กำลังเก็บรูป…');
+  var held = true, release = function () { if (held) { held = false; lgCmdEnd(); } };
+  var ids = [], urls = [];
+  var drop = function () { ids.forEach(function (id) { try { RC.dropPhoto(id); } catch (e) {} }); };
+  return files.reduce(function (p, f) { return p.then(function (refs) { return RC.addPhoto(f).then(function (x) { ids.push(x.id); LG.refUrl[x.ref] = x.url; urls.push(x.url); return refs.concat([x.ref]); }); }); }, Promise.resolve([]))
+    .then(function (refs) {
+      var out = was.concat(refs);
+      return Promise.resolve().then(function () { return lgCmd('stop-edit', { stop_id: t.id, photos: out, photos_was: { photos: was } }, 'เพิ่มรูปจุดแวะ'); }).then(function () {
+        // ไม่เดาว่าแถวไหนเป็นผลของคำสั่งนี้: ดึงข้อมูลยืนยันจากเซิร์ฟเวอร์ใหม่ทั้งชุด แล้วใช้รายชื่อรูปของจุดนี้ "ตามที่ระบบมีจริง" (ใหม่สุด)
+        // บันทึกแล้ว — ปรับหน้าจอไม่สำเร็จทางไหนก็ตาม = คงล็อก ให้รีเฟรช (ไม่ปล่อยให้แก้ต่อจากข้อมูลที่ยืนยันไม่ได้)
+        var stuck = function (why) {
+          held = false; LG_CMDN = Math.max(0, LG_CMDN - 1); LG_SYNCING = true; try { syncBadge('bad'); } catch (e) {}
+          lgLock('เพิ่มรูปแล้ว แต่' + why + ' — กดรีเฟรชหน้าก่อนแก้ต่อ', [lgReloadBtn()]);
+          return { ok: true, msg: 'เพิ่มรูปแล้ว — รีเฟรชหน้าก่อนแก้ต่อ' };
+        };
+        return Promise.resolve().then(function () { return lgRefetch(); }).then(function () {
+          var r2 = (LG.d.stops || []).filter(function (x) { return x.id === t.id; })[0];
+          if (!r2 || r2.void) return stuck('จุดแวะนี้ถูกลบ/เปลี่ยนจากที่อื่นระหว่างบันทึก');
+          var real = (r2.photos || []).slice();
+          // ลิงก์รูปทีละตำแหน่งตาม path จริง (ไม่ใช้รูปในเครื่องแทน) · ตัวไหนขอลิงก์ไม่ได้ = ไม่แสดง (นับจากรายการจริง)
+          return Promise.all(real.map(function (p) { return SIGNED[p] ? SIGNED[p] : lgSignOne(p).then(function (u) { if (u) { SIGNED[p] = u; ROTPATH[u] = p; } return u; }); })).then(function (us) {
+            t._p = real; t.shots = us.filter(Boolean);
+            var k = rowKey('stop', t); if (SNAP[k]) { var o = JSON.parse(SNAP[k]); o.photos = real.slice(); SNAP[k] = JSON.stringify(o); }
+            release();
+            return { ok: true, msg: 'เพิ่มรูปบิลจุดแวะแล้ว ' + refs.length + ' รูป' + (us.some(function (u) { return !u; }) ? ' (บางรูปยังเปิดดูไม่ได้ ลองใหม่ภายหลัง)' : '') };
+          });
+        }).catch(function () { return stuck('ดึงข้อมูลล่าสุดจากระบบไม่ได้ (เน็ต?)'); });
+      }, function (e) {
+        // ทิ้งรูปเฉพาะเมื่อแน่ใจว่าคำสั่งไม่ถูกบันทึก (ตัวกลางปฏิเสธ/ยกเลิกจากคิว) · ออกจากระบบกลางคัน = ไม่ทิ้ง
+        if (!e || e.code !== 'signedout') drop();
+        release(); return { ok: false, msg: 'เพิ่มรูปไม่สำเร็จ — ' + ((e && e.message) || e || 'เกิดข้อผิดพลาด') };
+      });
+    }, function (e) { drop(); release(); return { ok: false, msg: 'เก็บรูปไม่สำเร็จ — ' + ((e && e.message) || e) }; });
+}
 /* ประวัติรูปที่ถูกเปลี่ยน/เอาออก = จากประวัติแก้ไข (ช่องรูปที่หายไป) */
 function lgPhotoHist(rowId) {
   return RC.db().collection('rc_edit_log').where('row_id', '==', rowId).get().then(function (s) {
@@ -385,9 +427,9 @@ function lgCmd(cmd, body, label) {
   var t = setTimeout(function () { if (LG_CMDN && LG_LOCKED) lgLock('ยังส่งไม่ถึงระบบ (เน็ตช้า/หลุด?) — รายการเก็บในเครื่องนี้แล้ว จะส่งต่อเองเมื่อเน็ตกลับ'); }, 8000);
   var end = function () { clearTimeout(t); lgCmdEnd(); };
   return Promise.resolve(r.done).then(function (x) { end();
-    if (x && x.ok === false) { try { RC.dropFailed(r.opId); } catch (e) {} throw new Error(x.error || x.code || 'ไม่ผ่าน'); }
+    if (x && x.ok === false) { try { RC.dropFailed(r.opId); } catch (e) {} var er = new Error(x.error || x.code || 'ไม่ผ่าน'); er.code = x.code || 'rejected'; throw er; }
     return x;
-  }, function (e) { end(); try { RC.dropFailed(r.opId); } catch (e2) {} throw new Error((e && (e.error || e.message)) || 'ไม่ผ่าน'); });
+  }, function (e) { end(); try { RC.dropFailed(r.opId); } catch (e2) {} var er = new Error((e && (e.error || e.message)) || 'ไม่ผ่าน'); er.code = (e && e.code) || 'rejected'; throw er; });
 }
 var LG_NOT_YET = 'ปุ่มนี้ยังใช้ในระบบใหม่ไม่ได้ (กำลังเพิ่ม)';
 function lgQ(path, k) { var m = new RegExp('[?&]' + k + '=([^&]*)').exec(path); return m ? decodeURIComponent(m[1]) : null; }
@@ -4266,6 +4308,16 @@ function buildJobEdit(j, pan){
         vb.onclick=function(){ zoom(t.shots,0); };
         bar.appendChild(vb);
       }
+      (function(){ /* 📷 เพิ่มรูปบิลจุดแวะ (เจ้าของขอ 9 ธ.ค. 69 · แอปเดิมดูได้อย่างเดียว) → lgStopPhotoAdd ส่ง stop-edit ทันที */
+        var fi=document.createElement("input"); fi.type="file"; fi.accept="image/*"; fi.multiple=true; fi.className="hidden";
+        var ab=document.createElement("button"); ab.type="button"; ab.className="btn sm ghost"; ab.textContent="📷 เพิ่มรูปบิล";
+        ab.onclick=function(){ fi.click(); };
+        fi.onchange=function(){
+          var fl=[].slice.call(fi.files||[]); fi.value=""; if(!fl.length) return;
+          lgStopPhotoAdd(t, fl).then(function(r){ toast(r.msg, r.ok?3500:7000); if(r.ok) paintStopsEdit(); }).catch(function(e){ toast("เพิ่มรูปไม่สำเร็จ — "+((e&&e.message)||e)+" (รีเฟรชหน้าแล้วลองใหม่)", 8000); });
+        };
+        bar.appendChild(ab); bar.appendChild(fi);
+      })();
       var xb=document.createElement("button");
       xb.className="btn sm ghost"; xb.style.color="var(--accent)"; xb.textContent="🗑️ ลบจุดนี้";
       armBtn(xb, "ลบจริงไหม? กดอีกครั้ง", function(){
