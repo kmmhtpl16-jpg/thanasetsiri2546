@@ -273,10 +273,40 @@ export async function roadSettle(ctx, j0, road) {
 // แต่ละคำสั่ง: allow = ช่องที่รับ · paths(body, t) = เอกสารที่ต้องอ่านเพิ่ม · run(ctx, body) → { writes, result }
 import { bindPhotos, assertDistinct } from './rc-photos.js';
 export const COMMANDS = {};
+// รอคิวโรงโม่ (แบบแอปเดิม v42 · เจ้าของเคาะ 9 ธ.ค. 69): คนขับกด "รับสินค้า" ตอนถึงโรงโม่ → เปิดงานพร้อมเวลาถึง/เริ่มนับ
+// เก็บเฉพาะตอนเปิดงานรับสินค้า (เหมือนเดิม: ช่อง wait_* รับเฉพาะตอนสร้าง) · ค่ารอเป็นเงินที่เจ้าของใส่เอง (wait_pay_st ใน job-price)
+const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+function isoMs(v, name) { if (typeof v !== 'string' || !ISO_RE.test(v) || !Number.isFinite(Date.parse(v))) throw new Reject('field', 'เวลา' + name + 'ไม่ถูกต้อง'); return Date.parse(v); }
+export function waitIn(ctx, b) {
+  const none = { wait_at: null, wait_from: null, wait_lat: null, wait_lng: null, wait_place: null, wait_flag: null };
+  const keys = ['wait_from', 'wait_lat', 'wait_lng', 'wait_place', 'wait_flag'];
+  if (b.wait_at === undefined || b.wait_at === null) { if (keys.some(function (k) { return b[k] !== undefined && b[k] !== null; })) throw new Reject('field', 'ข้อมูลรอคิวไม่ครบ'); return none; }
+  if (b.job_type !== 'รับสินค้า') throw new Reject('field', 'รอคิวโรงโม่ใช้กับงานรับสินค้าเท่านั้น');
+  let at = isoMs(b.wait_at, 'ถึงโรงโม่');
+  if (at > ctx.nowMs + 120000) throw new Reject('field', 'เวลาถึงโรงโม่ต้องไม่อยู่ในอนาคต');
+  // เน็ตหลุดนานจนคิวส่งช้าเกิน 24 ชม. = ไม่เก็บเวลารอ แต่ยังรับงาน (งานจริงต้องไม่หาย · Codex r1)
+  if (at < ctx.nowMs - 24 * 3600e3) return none;
+  if (at > ctx.nowMs) at = ctx.nowMs;   // นาฬิกามือถือเร็วไม่เกิน 2 นาที = ใช้เวลาตัวกลาง
+  let from = b.wait_from === undefined || b.wait_from === null ? at : isoMs(b.wait_from, 'เริ่มนับรอคิว');
+  if (from < at) throw new Reject('field', 'เวลาเริ่มนับรอคิวไม่ถูกต้อง');
+  if (from > ctx.nowMs) from = Math.max(at, ctx.nowMs);   // เริ่มงานก่อนโรงโม่เปิด = ยังไม่มีเวลารอ
+  let place = null;
+  if (b.wait_place !== undefined && b.wait_place !== null) {
+    if (typeof b.wait_place !== 'string' || b.wait_place.length > 64) throw new Reject('field', 'โรงโม่ไม่ถูกต้อง');
+    const pl = ctx.docs['rc_config/places'], list = (pl && Array.isArray(pl.items)) ? pl.items : [];
+    if (!list.some(function (p) { return p && p.id === b.wait_place; })) throw new Reject('field', 'ไม่พบโรงโม่นี้ในรายการสถานที่');
+    place = b.wait_place;
+  }
+  const flag = b.wait_flag === undefined || b.wait_flag === null ? '' : b.wait_flag;
+  if (typeof flag !== 'string' || flag.length > 80 || (flag && !/^[a-z]{1,20}(,[a-z]{1,20}){0,7}$/.test(flag))) throw new Reject('field', 'ธงรอคิวไม่ถูกต้อง');
+  return { wait_at: new Date(at).toISOString(), wait_from: new Date(from).toISOString(),
+    wait_lat: coord(b.wait_lat, -90, 90, 'lat') ?? null, wait_lng: coord(b.wait_lng, -180, 180, 'lng') ?? null, wait_place: place, wait_flag: flag || null };
+}
 
 COMMANDS['job-open'] = {
-  allow: ['opId', 'job_type', 'truck_id', 'material', 'dest', 'label', 'note', 'bill_no', 'start_lat', 'start_lng', 'photos_start', 'job_date', 'status'],
-  paths: function (b, t) { return CFG_PATHS.concat(['rc_active/' + t.emp]); },
+  allow: ['opId', 'job_type', 'truck_id', 'material', 'dest', 'label', 'note', 'bill_no', 'start_lat', 'start_lng', 'photos_start', 'job_date', 'status', 'nights',
+    'wait_at', 'wait_from', 'wait_lat', 'wait_lng', 'wait_place', 'wait_flag'],
+  paths: function (b, t) { return CFG_PATHS.concat(['rc_active/' + t.emp]).concat(b && b.wait_at !== undefined ? ['rc_config/places'] : []); },
   run: async function (ctx, b) {
     const a = ctx.actor, today = bkkDate(ctx.nowMs);
     if (JOB_TYPES.indexOf(b.job_type) < 0) throw new Reject('field', 'ประเภทงานไม่ถูกต้อง');
@@ -291,6 +321,7 @@ COMMANDS['job-open'] = {
     if (b.job_type === 'ทั่วไป' && status !== 'done') throw new Reject('field', 'งานทั่วไปบันทึกเป็นปิดแล้วเท่านั้น');
     const truck = checkTruck(ctx.cfg, b.truck_id === undefined ? null : b.truck_id, b.job_type);
     if (status === 'active') await assertNoActive(ctx, a.emp, null);
+    const wt = waitIn(ctx, b);
     const id = crypto.randomUUID();
     const k0 = a.emp + '|' + date;
     const days = await loadDays(ctx, [k0]);
@@ -302,7 +333,8 @@ COMMANDS['job-open'] = {
       note: str(b.note, 1000, 'หมายเหตุ') ?? '', bill_no: str(b.bill_no, 60, 'เลขบิล') ?? null,
       start_lat: coord(b.start_lat, -90, 90, 'lat') ?? null, start_lng: coord(b.start_lng, -180, 180, 'lng') ?? null, end_lat: null, end_lng: null,
       photos_start: photos(b.photos_start, a.emp, 'เริ่มงาน') || [], photos_end: [],
-      status: status, km_t: 0, nights: 0, night_rate_st: null, qty_milli: null, stops_pay_st: 0, wait_pay_st: 0,
+      ...wt,
+      status: status, km_t: 0, nights: nonNegInt(b.nights, 60, 'คืน') ?? 0, night_rate_st: null, qty_milli: null, stops_pay_st: 0, wait_pay_st: 0,
       price_st: base.price_st, pay_mode: base.pay_mode, days: base.days, priced: false, priced_at: null, priced_by: null, flat_trip: false,
       rate_snap: null, void: null, cost_owner: null, created_at: ctx.now, created_by: a.emp,
       end_at: status === 'done' ? ctx.now : null, closed_at: status === 'done' ? ctx.now : null
@@ -321,7 +353,7 @@ COMMANDS['job-open'] = {
 };
 
 COMMANDS['job-close'] = {
-  allow: ['opId', 'job_id', 'end_lat', 'end_lng', 'km_t', 'photos_end', 'note', 'bill_no', 'dest'],
+  allow: ['opId', 'job_id', 'end_lat', 'end_lng', 'km_t', 'photos_end', 'note', 'bill_no', 'dest', 'nights'],
   paths: function (b) { return CFG_PATHS.concat(['rc_jobs/' + reqId(b.job_id, 'งาน')]); },
   run: async function (ctx, b) {
     const j0 = jobOrReject(ctx.docs['rc_jobs/' + b.job_id], b.job_id);
@@ -332,7 +364,8 @@ COMMANDS['job-close'] = {
       status: 'done', end_at: ctx.now, closed_at: ctx.now,
       end_lat: coord(b.end_lat, -90, 90, 'lat') ?? j0.end_lat, end_lng: coord(b.end_lng, -180, 180, 'lng') ?? j0.end_lng,
       km_t: nonNegInt(b.km_t, 100000, 'กม.') ?? j0.km_t, photos_end: photos(b.photos_end, j0.emp_id, 'ปิดงาน') || j0.photos_end,
-      note: str(b.note, 1000, 'หมายเหตุ') ?? j0.note, bill_no: str(b.bill_no, 60, 'เลขบิล') ?? j0.bill_no
+      note: str(b.note, 1000, 'หมายเหตุ') ?? j0.note, bill_no: str(b.bill_no, 60, 'เลขบิล') ?? j0.bill_no,
+      nights: nonNegInt(b.nights, 60, 'คืน') ?? j0.nights   // ค้างคืน: คนขับใส่เองตอนปิดงาน (แบบแอปเดิม · เจ้าของเคาะ 9 ธ.ค. 69)
     });
     // ปุ่มปลายทางตอนปิดงาน (แบบแอปเดิม) · ไม่ส่งมา = ใช้ค่าเดิมถ้าอยู่ในหมวด (ค่าเก่านอกหมวด = ถือว่าว่าง) · รับสินค้าที่ว่าง = โรงงาน
     j.dest = destDefault(j.job_type, 'dest' in b ? destVal(b.dest) : (DESTS.indexOf(j0.dest) >= 0 ? j0.dest : null));
