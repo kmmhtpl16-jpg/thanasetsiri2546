@@ -312,7 +312,7 @@ select.month{width:auto; padding:9px 12px; font-size:15px}
 .syncdot.bad{background:#ef4444}
 .hint.bad{color:#b91c1c;font-weight:600}
 
-<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+/* (ตัดแท็กสคริปต์ LINE ที่ติดมาตอนแยกไฟล์ — ทำให้กฎ .ask ข้างล่างใช้ไม่ได้) */
 
 /* กล่องกรอกของแอปเอง — แทนกล่องเด้งของเบราว์เซอร์ที่มีปุ่ม "ระงับกล่องโต้ตอบ" ให้กดผิด */
 .ask{position:fixed; inset:0; background:rgba(0,0,0,.45); display:none;

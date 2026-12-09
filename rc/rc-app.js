@@ -199,9 +199,7 @@
   function go(k) {
     tab = k;
     VIEWS.forEach(function (v) { show('v-' + v, v === k); });
-    var wasMine = mineOn;
     buildTabs(); render(); window.scrollTo(0, 0);
-    if (k === 'mine' && wasMine) window.RCMine.refresh();   // กลับเข้าแท็บยอด = ดึงยอดล่าสุด
   }
   var JOBS = null, OPEN = null;   // null = กำลังโหลด (ไม่โชว์ข้อมูลเก่าของใคร)
   function docs(s) { return s.docs.map(function (d) { var o = d.data(); o.id = d.id; return o; }); }
@@ -225,9 +223,7 @@
   }
   var readErr = null;
   function render() {
-    if (tab === 'home') renderHome();
-    else if (tab === 'fuel') { if (!fuelOn) { window.RCFuel.attach($('v-fuel'), toast); fuelOn = true; } }   // ข้อมูลอัปเดตเองจาก listener ของแท็บ
-    else if (tab === 'mine') { if (!mineOn) { window.RCMine.attach($('v-mine')); mineOn = true; } }
+    if (DRIVER_TABS.indexOf(tab) >= 0) renderDriver();
     else if (OWNER_TABS.indexOf(tab) >= 0) {
       if (!ownerOn) { var h = {}; OWNER_TABS.forEach(function (k) { h[k] = $('v-' + k); }); window.RCOwner.attach(h, toast); ownerOn = true; }
       else window.RCOwner.show(tab);
@@ -245,21 +241,17 @@
       el('div', { cls: 'num', text: money })
     ]);
   }
-  function renderHome() {
-    var v = $('v-home');
-    if (readErr || JOBS === null || OPEN === null) { if (homeOn) { window.RCHome.detach(); homeOn = false; } v.textContent = ''; }
-    if (readErr) { v.appendChild(el('div', { cls: 'card pad' }, [el('p', { cls: 'hint', text: readErr }), el('button', { cls: 'btn', text: 'ลองใหม่', on: { click: listen } })])); return; }
-    if (JOBS === null || OPEN === null) { v.appendChild(el('div', { cls: 'card pad' }, [el('p', { cls: 'hint', text: 'กำลังโหลดงานของคุณ…' })])); return; }
-    // หน้าหลักคนขับอยู่ใน rc-home.js (B3b) · ส่งข้อมูลงานให้ (ระหว่างกรอกฟอร์ม rc-home ไม่วาดทับ)
-    if (!homeOn) { window.RCHome.attach(v, toast); homeOn = true; }
-    window.RCHome.data(JOBS, OPEN);
+  // หน้าคนขับทั้งหมดอยู่ใน rc-driver.js (หน้าตาแบบแอปเดิม — คุณหลิงเคาะ 9 ธ.ค. 69) · ส่งข้อมูลงานให้ แล้วให้ rc-driver วาด
+  function renderDriver() {
+    if (!driverOn) { window.RCDriver.attach({ go: go, retry: listen }); driverOn = true; }
+    window.RCDriver.data(JOBS, OPEN, readErr);
+    window.RCDriver.show(tab);
   }
-  var VIEWS = ['home', 'fuel', 'mine', 'wait', 'today', 'jobs', 'ofuel', 'rates', 'month', 'jr', 'set'], OWNER_TABS = ['wait', 'today', 'jobs', 'ofuel', 'rates', 'month', 'jr', 'set'];
-  var homeOn = false, fuelOn = false, mineOn = false, ownerOn = false;
+  var DRIVER_TABS = ['home', 'fuel', 'mine', 'new', 'finish', 'stop'];
+  var VIEWS = ['home', 'fuel', 'mine', 'new', 'finish', 'stop', 'wait', 'today', 'jobs', 'ofuel', 'rates', 'month', 'jr', 'set'], OWNER_TABS = ['wait', 'today', 'jobs', 'ofuel', 'rates', 'month', 'jr', 'set'];
+  var driverOn = false, ownerOn = false;
   function detachTabs() {
-    if (homeOn) { window.RCHome.detach(); homeOn = false; }
-    if (fuelOn) { window.RCFuel.detach(); fuelOn = false; }
-    if (mineOn) { window.RCMine.detach(); mineOn = false; }
+    if (driverOn) { window.RCDriver.detach(); driverOn = false; }
     if (ownerOn) { window.RCOwner.detach(); ownerOn = false; }
   }
 
@@ -289,7 +281,7 @@
   RC.on('me', function (x) { if (x && x.roleChanged) startApp(); else { $('meName').textContent = RC.me.name || ''; paintNet(); } });
   RC.on('failed', function (it) { toast('ส่งไม่ผ่าน: ' + it.label + ' — ' + (it.err && it.err.error || '')); });
   // ถูกยกเลิก/ปิดใช้งาน: หยุดอ่านทันที ปิดหน้าจอข้อมูล (core จะล้างเครื่องแล้วโหลดหน้าใหม่)
-  RC.on('signedout', function () { unsub.forEach(function (f) { f(); }); unsub = []; detachTabs(); JOBS = OPEN = null; VIEWS.forEach(function (v) { $('v-' + v).textContent = ''; }); show('appView', false); show('loginView', true); say('กำลังล้างข้อมูลในเครื่อง…', true); });
+  RC.on('signedout', function () { unsub.forEach(function (f) { f(); }); unsub = []; detachTabs(); JOBS = OPEN = null; window.RCDriver.wipe(); VIEWS.forEach(function (v) { if (DRIVER_TABS.indexOf(v) < 0) $('v-' + v).textContent = ''; }); show('appView', false); show('loginView', true); say('กำลังล้างข้อมูลในเครื่อง…', true); });
   window.addEventListener('online', paintNet); window.addEventListener('offline', paintNet);
 
   function boot() {

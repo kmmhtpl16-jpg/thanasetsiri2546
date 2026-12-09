@@ -85,9 +85,335 @@
     <div id="qBar" class="hidden rc-bar"></div>
   </div>
   <div class="wrap">
-    <section id="v-home" class="view"></section>
-    <section id="v-fuel" class="view hidden"></section>
-    <section id="v-mine" class="view hidden"></section>
+    <!-- หน้าคนขับ: หน้าตาเดียวกับแอปเดิม (คุณหลิงเคาะ 9 ธ.ค. 69 "ทำหน้าตาเหมือนเดิมทุกหน้า") · สคริปต์ใน rc-driver.js · ไม่มีปุ่มผูกเครื่อง LINE แล้ว -->
+    <section id="v-home" class="view">
+      <div id="liveBox" style="margin-top:18px"></div>
+      <button class="btn primary big block hidden" id="btnNew" style="margin-top:14px">＋ เริ่มงานใหม่</button>
+      <!-- 4 ปุ่มเริ่มงาน (2 พ.ย. 2569 — เจ้าของสั่ง แทนปุ่มเริ่มงานใหม่ปุ่มเดียว) · รับสินค้าที่โรงโม่ = ถามเรื่องรอคิว -->
+      <div class="g4 hidden" id="newGrid"></div>
+      <div class="sec-title">งานวันนี้ · <span id="todayLabel" class="num"></span></div>
+      <div class="tiles" id="homeTiles"></div>
+      <div class="card" id="homeJobs" style="margin-top:12px"></div>
+      <div class="card pad" style="margin-top:16px; text-align:center">
+        <a class="btn block" href="help-driver.html" target="_blank" rel="noopener"
+           style="display:block; text-decoration:none; font-size:18px">📖 คู่มือใช้งาน (ตัวหนังสือใหญ่ อ่านง่าย)</a>
+      </div>
+    </section>
+
+    <section id="v-new" class="view hidden">
+      <div class="row" style="justify-content:space-between; margin-top:18px">
+        <div class="sec-title" style="margin:0">เริ่มงานใหม่</div>
+        <button class="btn sm ghost" id="cancelNew">ยกเลิก</button>
+      </div>
+      <div class="card pad stack" style="margin-top:10px">
+        <div id="waitSumNew" class="hidden card pad" style="box-shadow:none; background:var(--accent-soft); border:1.5px solid var(--accent)"></div>
+        <div id="typePicked" class="row hidden" style="justify-content:space-between">
+          <span class="pill" id="typePickedPill" style="font-size:15px"></span>
+          <button class="btn sm ghost" id="typeChange" type="button">เปลี่ยนงาน</button>
+        </div>
+        <div id="typeBox">
+          <div class="hint" style="font-weight:600; color:var(--ink2); margin-bottom:8px">งานอะไร</div>
+          <div class="choices" id="typeChoices"></div>
+        </div>
+        <div id="matBox" class="hidden">
+          <div class="hint" style="font-weight:600; color:var(--ink2); margin-bottom:8px">สินค้า</div>
+          <div class="chips" id="matChips"></div>
+        </div>
+
+        <div id="otherBox" class="hidden">
+          <label class="f"><span>ระบุงาน <b style="color:var(--accent)">*</b></span>
+            <input type="text" id="fOther" placeholder="เช่น ขนเรือดูดทราย โรงงาน–ท่าทราย">
+          </label>
+        </div>
+        <div>
+          <div class="hint" style="font-weight:600; color:var(--ink2); margin-bottom:8px">รถที่ใช้</div>
+          <select id="fTruck"></select>
+          <div class="hint" id="truckHint" style="margin-top:6px"></div>
+        </div>
+        <div>
+          <div class="row" style="justify-content:space-between">
+            <span class="hint" style="font-weight:600; color:var(--ink2)" id="shot1Label">รูปบิล / ใบส่งของ</span>
+            <span class="hint" id="cnt1">0/3</span>
+          </div>
+          <div class="row" style="margin-top:-4px">
+            <span class="hint" id="shot1Req"></span>
+          </div>
+          <label class="shotdrop" style="margin-top:8px">
+            <span style="font-size:30px">🧾</span>
+            <b>ถ่ายรูปบิล</b>
+            <span class="hint">แตะเพื่อเปิดกล้อง · ได้สูงสุด 3 รูป · ปัดซ้าย–ขวาดูได้</span>
+            <input type="file" accept="image/*" capture="environment" multiple id="cam1" class="hidden">
+          </label>
+          <div class="row" style="margin-top:8px; justify-content:center">
+            <label class="btn sm ghost" style="cursor:pointer">🖼️ เลือกจากคลังรูป<input type="file" accept="image/*" multiple id="file1" class="hidden"></label>
+          </div>
+          <div class="car" id="car1" style="margin-top:10px"></div>
+        </div>
+
+        <div id="nightBox1" class="hidden">
+          <div class="hint" style="font-weight:600; color:var(--ink2); margin-bottom:8px">ค้างคืน (คืน)</div>
+          <div class="step">
+            <button id="n1Minus" aria-label="ลดจำนวนคืน">−</button>
+            <span class="val num" id="night1Val">0</span>
+            <button id="n1Plus" aria-label="เพิ่มจำนวนคืน">＋</button>
+            <span class="hint" style="flex:1">ไม่ได้ค้าง ปล่อยไว้ที่ 0</span>
+          </div>
+        </div>
+
+        <div class="row" style="justify-content:space-between; gap:8px">
+          <span class="hint">วันที่ <b class="num" id="dateLabel" style="color:var(--ink); font-size:15px"></b></span>
+          <span class="datewrap"><span class="lbl" style="padding:6px 12px; font-size:14px; font-family:inherit">เปลี่ยนวัน</span><input type="date" id="fDate"></span>
+        </div>
+        <p class="hint" id="dateHint" style="margin:-6px 0 0">ลงงานย้อนหลังได้ไม่เกิน 3 วัน (วันนี้ ถึง 3 วันก่อน) — เก่ากว่านั้นให้แจ้งเจ้าของลงให้</p>
+        <div id="busyWarn" class="card pad hidden" style="box-shadow:none; background:var(--accent-soft); border:1px solid var(--accent)">
+          <b style="color:var(--accent)">⚠️ ยังมีงานค้างอยู่</b>
+          <div class="hint" id="busyWarnText" style="margin-top:4px"></div>
+        </div>
+        <button class="btn primary big block" id="btnStart">📍 เริ่มงาน — ปักจุดเริ่มต้น</button>
+        <p class="hint" id="startHint" style="margin:0; text-align:center"></p>
+      </div>
+    </section>
+
+    <section id="v-finish" class="view hidden">
+      <div class="row" style="justify-content:space-between; margin-top:18px">
+        <div class="sec-title" style="margin:0">ปิดงาน</div>
+        <button class="btn sm ghost" id="backFinish">กลับ</button>
+      </div>
+      <div class="card pad stack" style="margin-top:10px">
+        <div id="finHead"></div>
+
+        <div>
+          <div class="row" style="justify-content:space-between">
+            <span class="hint" style="font-weight:600; color:var(--ink2)" id="shotLabel">รูปหน้างาน</span>
+            <span class="hint" id="cnt2">0/3</span>
+          </div>
+          <div class="row" style="margin-top:-4px"><span class="hint" id="shot2Req"></span></div>
+          <label class="shotdrop" style="margin-top:8px">
+            <span style="font-size:30px">✍️</span>
+            <b id="shotDrop2">ถ่ายรูปบิลที่ลูกค้าเซ็น</b>
+            <span class="hint">แตะเพื่อเปิดกล้อง · ได้สูงสุด 3 รูป</span>
+            <input type="file" accept="image/*" capture="environment" multiple id="cam2" class="hidden">
+          </label>
+          <div class="row" style="margin-top:8px; justify-content:center">
+            <label class="btn sm ghost" style="cursor:pointer">🖼️ เลือกจากคลังรูป<input type="file" accept="image/*" multiple id="file2" class="hidden"></label>
+          </div>
+          <div class="car" id="car2" style="margin-top:10px"></div>
+        </div>
+
+        <div id="destBox" class="hidden">
+          <div class="hint" style="font-weight:600; color:var(--ink2); margin-bottom:8px">ปลายทาง</div>
+          <div class="chips" id="destChips"></div>
+        </div>
+
+        <div>
+          <div class="row" style="justify-content:space-between">
+            <span class="hint" style="font-weight:600; color:var(--ink2)">จุดลงสินค้า / ปลายทาง</span>
+            <span class="hint" id="endGeoText">ยังไม่ได้ปัก</span>
+          </div>
+          <button class="btn block" id="btnEndGeo" style="margin-top:8px">📍 ปักพิกัดปลายทาง</button>
+        </div>
+
+        <div class="card pad" style="box-shadow:none; background:var(--surface2)">
+          <div class="row" style="justify-content:space-between">
+            <span class="hint" style="font-weight:600; color:var(--ink2)">ระยะทาง</span>
+            <span class="num" id="kmVal" style="font-size:19px; font-weight:600">–</span>
+          </div>
+          <div class="hint" id="straightTxt" style="margin-top:2px">ปักพิกัดปลายทางแล้วระบบจะคำนวณให้</div>
+          <a class="btn sm block hidden" id="linkRoute" target="_blank" rel="noopener" style="margin-top:10px">🗺️ เช็คระยะทางจริงใน Google Maps</a>
+        </div>
+
+        <div>
+          <div class="hint" style="font-weight:600; color:var(--ink2); margin-bottom:8px">ค้างคืน (คืน)</div>
+          <div class="step">
+            <button id="nMinus" aria-label="ลดจำนวนคืน">−</button>
+            <span class="val num" id="nightVal">0</span>
+            <button id="nPlus" aria-label="เพิ่มจำนวนคืน">＋</button>
+            <span class="hint" style="flex:1">ไม่ได้ค้าง ปล่อยไว้ที่ 0</span>
+          </div>
+        </div>
+
+        <button class="btn ghost sm" id="moreToggle" style="align-self:flex-start">＋ ใส่เลขบิล / หมายเหตุ</button>
+        <div id="moreBox" class="hidden grid g2">
+          <label class="f">เลขที่บิล / ใบชั่ง<input type="text" id="fBill" placeholder="เช่น 96100"></label>
+          <label class="f">หมายเหตุ<input type="text" id="finNote" placeholder="เช่น รับของกลับจากคูณ"></label>
+        </div>
+
+        <!-- ย้ายมาชิดปุ่มจบงาน (18 ก.ย. 2569 — เจ้าของสั่ง) · คนขับอ่านจากบนลงล่าง
+             คำถาม "ยังต้องแวะไหม" ต้องอยู่ติดกับปุ่มที่เขากำลังจะกด ไม่ใช่ลอยอยู่กลางหน้า -->
+        <div id="stopBox" class="hidden card pad" style="box-shadow:none; background:var(--surface2)">
+          <div class="row" style="justify-content:space-between">
+            <span class="hint" style="font-weight:600; color:var(--ink2)">จุดแวะรับสินค้า</span>
+            <span class="hint" id="stopSum">ยังไม่มี</span>
+          </div>
+          <div id="stopList" style="margin-top:8px"></div>
+          <button class="btn block" id="btnAddStop" style="margin-top:8px">＋ แวะรับสินค้า</button>
+          <p class="hint" style="margin:6px 0 0">ส่งของปลายทางแล้วยังแวะรับของต่อได้ เพิ่มได้ไม่จำกัดจุด ·
+            <b>กดจบงานไปก่อนก็ได้ ระบบจะถามให้ตอนกดจบงาน</b></p>
+        </div>
+
+        <button class="btn dark big block" id="btnDone">✓ งานสำเร็จ — ส่งให้เจ้าของ</button>
+        <p class="hint" style="margin:0; text-align:center">ค่าเที่ยวเจ้าของเป็นคนใส่ให้ ระบบจะแจ้งเตือนเจ้าของทันที</p>
+        <button class="btn ghost block" id="btnCancelJob">ยกเลิกงานนี้</button>
+      </div>
+    </section>
+
+    <!-- ========== DRIVER: จุดแวะรับสินค้า ========== -->
+    <section id="v-stop" class="view hidden">
+      <div class="sec-title" id="stopTitle">จุดแวะรับสินค้า</div>
+      <div class="card pad stack">
+        <div id="stopHead"></div>
+
+        <div>
+          <div class="hint" style="font-weight:600; color:var(--ink2); margin-bottom:8px">สินค้าที่รับ</div>
+          <div class="chips" id="stopMatChips"></div>
+        </div>
+
+        <div>
+          <div class="row" style="justify-content:space-between">
+            <span class="hint" style="font-weight:600; color:var(--ink2)">พิกัดจุดแวะ</span>
+            <span class="hint" id="stopGeoText">กำลังหาพิกัด…</span>
+          </div>
+          <button class="btn block" id="btnStopGeo" style="margin-top:8px">📍 ปักพิกัดจุดนี้</button>
+        </div>
+
+        <div>
+          <div class="row" style="justify-content:space-between">
+            <span class="hint" style="font-weight:600; color:var(--ink2)">รูปบิลรับสินค้า</span>
+            <span class="hint" id="cnt5">0/3</span>
+          </div>
+          <div class="row" style="margin-top:-4px"><span class="hint" id="shot5Req"></span></div>
+          <label class="shotdrop" style="margin-top:8px">
+            <span style="font-size:30px">🧾</span>
+            <b>ถ่ายรูปบิลรับสินค้า</b>
+            <span class="hint">แตะเพื่อเปิดกล้อง · ได้สูงสุด 3 รูป</span>
+            <input type="file" accept="image/*" capture="environment" multiple id="cam5" class="hidden">
+          </label>
+          <div class="row" style="margin-top:8px; justify-content:center">
+            <label class="btn sm ghost" style="cursor:pointer">🖼️ เลือกจากคลังรูป<input type="file" accept="image/*" multiple id="file5" class="hidden"></label>
+          </div>
+          <div class="car" id="car5" style="margin-top:10px"></div>
+        </div>
+
+        <label class="f">หมายเหตุ<input type="text" id="stopNote" placeholder="เช่น รับเหล็กที่อุดรโชค"></label>
+
+        <button class="btn dark big block" id="btnSaveStop">✓ บันทึกจุดแวะนี้</button>
+        <button class="btn ghost block" id="btnStopBack">ย้อนกลับ ไม่บันทึกจุดนี้</button>
+      </div>
+    </section>
+
+    <section id="v-mine" class="view hidden">
+      <div class="row" style="justify-content:space-between; margin-top:18px">
+        <div class="sec-title" style="margin:0">ยอดของฉัน</div>
+        <select id="minePick" class="month"></select>
+      </div>
+      <div class="tiles" id="myTiles" style="margin-top:10px"></div>
+      <div class="sec-title">รายการงาน</div>
+      <div class="card" id="myJobs"></div>
+      <button class="btn block hidden" id="mineMore" style="margin-top:12px">ดูรายการเพิ่ม</button>
+
+      <div class="sec-title">สรุปทั้งปี <span class="num" id="yearLabel"></span></div>
+      <div class="tiles" id="yearTiles"></div>
+      <div class="tablewrap" style="margin-top:12px"><table id="yearTable"></table></div>
+    </section>
+
+    <!-- ========== DRIVER: fuel ========== -->
+    <section id="v-fuel" class="view hidden">
+      <div class="sec-title">เติมน้ำมัน</div>
+      <div class="card pad stack">
+        <div>
+          <div class="hint" style="font-weight:600; color:var(--ink2); margin-bottom:8px">รถที่เติม</div>
+          <select id="uTruck"></select>
+          <div class="hint" id="uTruckHint" style="margin-top:6px"></div>
+        </div>
+
+        <div>
+          <div class="hint" style="font-weight:600; color:var(--ink2); margin-bottom:8px">เติมที่ไหน <b style="color:var(--accent)">*</b></div>
+          <div class="choices" id="uSrcChips">
+            <button class="choice" type="button" data-src="pump" aria-pressed="false"><span class="ic">⛽</span>ปั๊มน้ำมัน<small>กรอกลิตรตามใบเสร็จ</small></button>
+            <button class="choice" type="button" data-src="tank" aria-pressed="false"><span class="ic">🛢️</span>ถังท่าทราย<small>กรอกลิตรตามมิเตอร์ถัง</small></button>
+          </div>
+          <div class="hint" id="uSrcHint" style="margin-top:6px"></div>
+        </div>
+
+        <label class="f" id="uLitersBox"><span><span id="uLitLbl">จำนวนลิตร</span> <b style="color:var(--accent)">*</b></span>
+          <input type="number" id="uLiters" inputmode="decimal" step="0.01" min="0" placeholder="0"
+                 style="font-size:30px; font-family:'IBM Plex Mono',monospace; font-weight:600; text-align:right; padding:14px">
+        </label>
+
+        <label class="f hidden" id="uAmountBox"><span>จำนวนเงิน (บาท) <b style="color:var(--accent)">*</b></span>
+          <input type="number" id="uAmount" inputmode="decimal" step="10" min="0" placeholder="0"
+                 style="font-size:30px; font-family:'IBM Plex Mono',monospace; font-weight:600; text-align:right; padding:14px">
+        </label>
+
+        <label class="f"><span>ราคา/ลิตร (บาท) <b style="color:var(--accent)">*</b></span>
+          <input type="number" id="uPrice" inputmode="decimal" step="0.01" min="0" placeholder="0.00"
+                 style="text-align:right; font-family:'IBM Plex Mono',monospace">
+          <span class="hint" id="uPriceHint" style="margin-top:4px"></span>
+        </label>
+        <div class="card kv-box" style="box-shadow:none; background:var(--surface2); margin-top:-4px">
+          <div class="kv">
+            <span id="uCalcLbl">ได้น้ำมัน (ลิตร)</span>
+            <b class="num" id="uLitersOut" style="font-size:24px">–</b>
+          </div>
+        </div>
+
+        <label class="f"><span>เลขไมล์ <b style="color:var(--accent)">*</b></span>
+          <input type="number" id="uOdo" inputmode="numeric" step="1" min="0" placeholder="0"
+                 style="text-align:right; font-family:'IBM Plex Mono',monospace">
+        </label>
+        <div class="card kv-box" id="uOdoBox" style="box-shadow:none; background:var(--surface2); margin-top:-6px">
+          <div class="kv"><span>ครั้งก่อนของคันนี้</span><b class="num" id="odoPrev">–</b></div>
+          <div class="kv"><span>วิ่งไปแล้ว</span><b class="num" id="odoRun">–</b></div>
+        </div>
+
+        <div>
+          <div class="row" style="justify-content:space-between">
+            <span class="hint" style="font-weight:600; color:var(--ink2)">รูปเลขไมล์บนหน้าปัด</span>
+            <span class="hint" id="cnt4">0/3</span>
+          </div>
+          <div class="row" style="margin-top:-4px"><span class="hint" id="shot4Req"></span></div>
+          <label class="shotdrop" style="margin-top:8px">
+            <span style="font-size:30px">🔢</span>
+            <b>ถ่ายรูปเลขไมล์</b>
+            <span class="hint">แตะเพื่อเปิดกล้อง · ให้เห็นตัวเลขชัด</span>
+            <input type="file" accept="image/*" capture="environment" multiple id="cam4" class="hidden">
+          </label>
+          <div class="row" style="margin-top:8px; justify-content:center">
+            <label class="btn sm ghost" style="cursor:pointer">🖼️ เลือกจากคลังรูป<input type="file" accept="image/*" multiple id="file4" class="hidden"></label>
+          </div>
+          <div class="car" id="car4" style="margin-top:10px"></div>
+        </div>
+
+        <div>
+          <div class="row" style="justify-content:space-between">
+            <span class="hint" style="font-weight:600; color:var(--ink2)" id="uShotTitle">รูปใบเสร็จ / หน้าปั๊ม</span>
+            <span class="hint" id="cnt3">0/3</span>
+          </div>
+          <div class="row" style="margin-top:-4px"><span class="hint" id="shot3Req"></span></div>
+          <label class="shotdrop" style="margin-top:8px">
+            <span style="font-size:30px" id="uShotIcon">⛽</span>
+            <b id="uShotBig">ถ่ายรูปใบเสร็จ</b>
+            <span class="hint">แตะเพื่อเปิดกล้อง · ได้สูงสุด 3 รูป</span>
+            <input type="file" accept="image/*" capture="environment" multiple id="cam3" class="hidden">
+          </label>
+          <div class="row" style="margin-top:8px; justify-content:center">
+            <label class="btn sm ghost" style="cursor:pointer">🖼️ เลือกจากคลังรูป<input type="file" accept="image/*" multiple id="file3" class="hidden"></label>
+          </div>
+          <div class="car" id="car3" style="margin-top:10px"></div>
+        </div>
+
+        <button class="btn ghost sm" id="uMoreToggle" style="align-self:flex-start">＋ ใส่ชื่อปั๊ม / หมายเหตุ</button>
+        <div id="uMoreBox" class="hidden">
+          <label class="f">ปั๊ม / หมายเหตุ<input type="text" id="uNote" placeholder="เช่น ปตท. น้ำโสม"></label>
+        </div>
+
+        <button class="btn primary big block" id="uSave">⛽ บันทึกการเติมน้ำมัน</button>
+      </div>
+
+      <div class="sec-title">น้ำมันเดือนนี้ของฉัน</div>
+      <div class="tiles" id="fuelTiles"></div>
+      <div class="card" id="fuelList" style="margin-top:12px"></div>
+    </section>
     <section id="v-wait" class="view hidden"></section>
     <section id="v-today" class="view hidden"></section>
     <section id="v-jobs" class="view hidden"></section>
@@ -98,6 +424,31 @@
     <section id="v-set" class="view hidden"></section>
   </div>
 </div>
+<div class="ask" id="ask">
+  <div class="ask-box">
+    <h3 id="askTitle">เพิ่มรายการ</h3>
+    <p id="askHint"></p>
+    <input type="text" id="askInput" autocomplete="off" enterkeyhint="done" maxlength="100">
+    <div class="ask-row">
+      <button class="btn" id="askCancel">ยกเลิก</button>
+      <button class="btn primary" id="askOk">เพิ่ม</button>
+    </div>
+  </div>
+</div>
+<div class="lb" id="lb" tabindex="-1">
+  <button class="lb-nav" id="lbPrev" aria-label="รูปก่อนหน้า">‹</button>
+  <div id="lbBox" style="width:min(820px,94vw)"></div>
+  <button class="lb-nav" id="lbNext" aria-label="รูปถัดไป">›</button>
+  <button class="lb-close" id="lbClose" aria-label="ปิด">✕</button>
+  <div class="lb-count num" id="lbCount"></div>
+  <div class="lb-bar" id="lbBar">
+    <button id="lbRotL" aria-label="หมุนซ้าย" title="หมุนซ้าย">↺</button>
+    <button id="lbRotR" aria-label="หมุนขวา" title="หมุนขวา">↻</button>
+    <button id="lbZoomOut" aria-label="ย่อ" title="ย่อ">−</button>
+    <button id="lbZoomLv" aria-label="กลับไปพอดีจอ" title="แตะเพื่อกลับไปพอดีจอ">100%</button>
+    <button id="lbZoomIn" aria-label="ขยาย" title="ขยาย">＋</button>
+  </div>
+</div>
 <div id="toast" class="toast"></div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
@@ -105,8 +456,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
 <script src="rc-core.js"></script>
-<script src="rc-home.js"></script>
-<script src="rc-fuel.js"></script>
+<script src="rc-driver.js"></script>
 <script src="rc-owner.js"></script>
 <script src="rc-owner-jobs.js"></script>
 <script src="rc-owner-fuel.js"></script>
