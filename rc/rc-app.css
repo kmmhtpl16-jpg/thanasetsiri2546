@@ -1,0 +1,39 @@
+/* ส่วนเพิ่มของแอปใหม่ (B3a) — หน้าตาหลักยกจากแอปเดิม app.css */
+.rc-sel, .rc-pin { width:100%; font-size:18px; padding:10px 12px; border-radius:12px; border:1.5px solid var(--line); background:var(--surface); color:var(--ink); box-sizing:border-box; }
+.rc-pin { font-size:30px; letter-spacing:10px; text-align:center; }
+.rc-code { font-size:46px; font-weight:700; letter-spacing:12px; margin:6px 0 10px; }
+.rc-me { max-width:96px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rc-bar { background:var(--warn-soft); color:var(--warn); font-size:13.5px; font-weight:600; text-align:center; padding:6px 12px; }
+.rc-bar button { margin-left:8px; }
+.rc-row { display:flex; justify-content:space-between; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); }
+.rc-row:last-child { border-bottom:0; }
+.rc-muted { color:var(--muted, #888); font-size:13px; }
+/* B3b หน้าหลักคนขับ */
+.rc-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.rc-field { display:block; margin:8px 0; }
+.rc-field > .hint { display:block; margin-bottom:4px; }
+.rc-in { width:100%; font-size:17px; padding:10px 12px; border-radius:12px; border:1.5px solid var(--line); background:var(--surface); color:var(--ink); box-sizing:border-box; }
+.rc-thumbs { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0; }
+.rc-thumb { position:relative; width:84px; height:84px; border-radius:10px; overflow:hidden; border:1px solid var(--line); }
+.rc-thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+.rc-x { position:absolute; top:2px; right:2px; width:26px; height:26px; border-radius:50%; border:0; background:rgba(0,0,0,.65); color:#fff; font-size:18px; line-height:26px; padding:0; }
+.rc-photos { margin:10px 0; }
+.rc-live { border:2px solid var(--brand, #e07a3a); }
+.rc-ask { margin:10px 0; border:2px solid var(--warn, #c80); }
+.stack > * + * { margin-top:8px; }
+.chip.on { outline:2px solid var(--brand, #e07a3a); font-weight:700; }
+.btn.bad { background:var(--bad, #c0392b); color:#fff; }
+/* B4e สรุปสิ้นเดือน + พิมพ์ */
+.rc-table { width:100%; border-collapse:collapse; margin-top:8px; font-size:14px; }
+.rc-table th, .rc-table td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+.rc-table .r { text-align:right; }
+.rc-table .b, .rc-table tfoot td { font-weight:700; }
+.rc-sign { margin-top:36px; font-size:14px; }
+@media print {
+  body.rc-printing .topbar, body.rc-printing #tabs, body.rc-printing .rc-no-print, body.rc-printing #toast, body.rc-printing .rc-bar { display:none !important; }
+  body.rc-printing .view:not(#v-month) { display:none !important; }
+  body.rc-printing .card { box-shadow:none !important; border:0 !important; }
+  body.rc-printing { background:#fff !important; color:#000 !important; }
+  body.rc-printing .rc-table th, body.rc-printing .rc-table td { border-bottom:1px solid #999; color:#000; }
+}
+@media print { body.rc-printing #v-month > :not(.rc-slip) { display:none !important; } body.rc-printing .wrap > :not(#v-month) { display:none !important; } }

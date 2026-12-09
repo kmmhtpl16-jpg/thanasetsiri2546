@@ -1,0 +1,6 @@
+# Cloudflare Pages: หัว HTTP ของหน้าแอปรุ่งชัย (ขั้น B3) — ตอนรวมเข้า repo ท่าทราย ให้ต่อท้าย _headers เดิม (ถ้ามี) ห้ามทับของเดิม
+/rc/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://firebasestorage.googleapis.com; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebasestorage.googleapis.com https://www.gstatic.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Cache-Control: no-cache

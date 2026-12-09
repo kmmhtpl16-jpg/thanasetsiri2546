@@ -1,0 +1,401 @@
+
+:root{
+  --bg:#F6F2EC; --surface:#FFFFFF; --surface2:#EFE9E0; --line:#DED4C6;
+  --ink:#1F1A15; --ink2:#544A40; --ink3:#82776A;
+  --accent:#B4541F; --accent-ink:#FFFFFF; --accent-soft:#F5E1D4;
+  --ok:#2E6B4F; --ok-soft:#DBEBE1;
+  --warn:#8A6100; --warn-soft:#F6E8C6;
+  --live:#0B6BB8; --live-soft:#DCE9F5;
+  --shadow:0 1px 2px rgba(31,26,21,.05), 0 10px 26px -16px rgba(31,26,21,.35);
+  --r:14px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#141210; --surface:#1E1B17; --surface2:#272219; --line:#3A3229;
+    --ink:#F2ECE3; --ink2:#BEB2A3; --ink3:#8D8271;
+    --accent:#E07A3E; --accent-ink:#1A0F07; --accent-soft:#3A2517;
+    --ok:#77C49B; --ok-soft:#17301F;
+    --warn:#E0B252; --warn-soft:#332711;
+    --live:#6FB6EE; --live-soft:#132534;
+    --shadow:0 1px 2px rgba(0,0,0,.4), 0 12px 30px -18px rgba(0,0,0,.9);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#141210; --surface:#1E1B17; --surface2:#272219; --line:#3A3229;
+  --ink:#F2ECE3; --ink2:#BEB2A3; --ink3:#8D8271;
+  --accent:#E07A3E; --accent-ink:#1A0F07; --accent-soft:#3A2517;
+  --ok:#77C49B; --ok-soft:#17301F;
+  --warn:#E0B252; --warn-soft:#332711;
+  --live:#6FB6EE; --live-soft:#132534;
+  --shadow:0 1px 2px rgba(0,0,0,.4), 0 12px 30px -18px rgba(0,0,0,.9);
+}
+
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:"IBM Plex Sans Thai","Noto Sans Thai",system-ui,sans-serif;
+  font-size:17px; line-height:1.62; -webkit-text-size-adjust:100%;
+}
+h1,h2,h3{font-family:"Bai Jamjuree","IBM Plex Sans Thai",system-ui,sans-serif; text-wrap:balance; margin:0}
+.num{font-family:"IBM Plex Mono",ui-monospace,monospace; font-variant-numeric:tabular-nums}
+button,input,select,textarea{font:inherit; color:inherit}
+:focus-visible{outline:2px solid var(--accent); outline-offset:2px; border-radius:6px}
+@media (prefers-reduced-motion: reduce){*{animation:none!important; transition:none!important}}
+
+.wrap{max-width:1120px; margin:0 auto; padding:0 14px 110px}
+.topbar{position:sticky; top:0; z-index:30; background:var(--bg); border-bottom:1px solid var(--line)}
+.topbar-in{max-width:1120px; margin:0 auto; padding:10px 14px; display:flex; align-items:center; gap:12px}
+.brand{display:flex; align-items:center; gap:10px; min-width:0}
+.mark{width:38px; height:38px; border-radius:11px; flex:none; object-fit:cover; display:block;
+      box-shadow:0 1px 3px rgba(31,26,21,.25)}
+.brand b{font-family:"Bai Jamjuree",sans-serif; font-weight:600; font-size:18px; white-space:nowrap}
+.brand small{display:block; color:var(--ink3); font-size:12px; line-height:1.2; letter-spacing:.06em; text-transform:uppercase}
+.spacer{flex:1}
+.who{display:flex; align-items:center; gap:8px; font-size:14px; color:var(--ink2)}
+.avatar{width:30px; height:30px; border-radius:50%; background:var(--surface2); border:1px solid var(--line);
+        display:grid; place-items:center; font-size:14px; font-weight:600; color:var(--ink)}
+.tabs{display:flex; gap:4px; overflow-x:auto; padding:8px 0 0; scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{border:0; background:none; padding:8px 13px; border-radius:999px; cursor:pointer;
+     font-size:15px; font-weight:500; color:var(--ink2); white-space:nowrap; display:flex; align-items:center; gap:6px}
+.tab[aria-selected="true"]{background:var(--ink); color:var(--bg)}
+.badge{background:var(--accent); color:var(--accent-ink); border-radius:999px; padding:0 7px; font-size:12px; font-weight:700; line-height:19px}
+.tab[aria-selected="true"] .badge{background:var(--bg); color:var(--ink)}
+
+.card{background:var(--surface); border:1px solid var(--line); border-radius:var(--r); box-shadow:var(--shadow)}
+.pad{padding:16px}
+.stack{display:flex; flex-direction:column; gap:14px}
+.row{display:flex; gap:10px; flex-wrap:wrap; align-items:center}
+.grid{display:grid; gap:14px}
+.g2{grid-template-columns:1fr 1fr}
+.sec-title{font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--ink3); font-weight:600; margin:24px 0 10px}
+/* หน้าตั้งค่า — แต่ละหมวดมีสี + ไอคอนของตัวเอง เลื่อนผ่านๆ ก็รู้ว่าอยู่หมวดไหน
+   (แบบ ข · เจ้าของเลือก 23 ต.ค. 2569) เปลี่ยนแค่หน้าตา ไม่แตะการทำงาน — สีหมวดตั้งที่ style="--cc:…" ของแต่ละหมวด */
+.setnav{display:flex; flex-wrap:wrap; gap:8px; margin:18px 0 0}
+.setnav button{border:0; background:var(--cc); color:#fff; border-radius:999px; padding:8px 14px; min-height:40px;
+  font:inherit; font-size:14.5px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:6px}
+.scat{--cc:#6b7280; margin:22px 0 0; border-radius:16px; overflow:hidden; scroll-margin-top:120px;
+  background:color-mix(in srgb, var(--cc) 11%, var(--surface)); border:1px solid color-mix(in srgb, var(--cc) 30%, var(--line))}
+.scat-head{display:flex; align-items:center; gap:10px; background:var(--cc); color:#fff; padding:13px 16px;
+  font-family:"Bai Jamjuree","IBM Plex Sans Thai",sans-serif; font-weight:700; font-size:19px; line-height:1.3}
+.scat-ic{font-size:22px; line-height:1}
+.scat-n{margin-left:auto; background:rgba(255,255,255,.25); border-radius:999px; padding:2px 11px; font-size:13.5px; font-weight:600; white-space:nowrap}
+.scat-n:empty{display:none}
+.scat-body{padding:12px}
+.scat-body .card,.scat-body .tablewrap{box-shadow:none; border-color:color-mix(in srgb, var(--cc) 22%, var(--line))}
+.scat-body .sec-title{color:color-mix(in srgb, var(--cc) 80%, var(--ink)); letter-spacing:.04em; font-size:14px; margin:16px 0 8px}
+.scat .btn.primary,.scat .btn.scat-add{background:var(--cc); border-color:var(--cc); color:#fff; font-weight:600}
+.scat .btn.scat-fold{background:var(--surface); border:1.5px solid var(--cc); color:color-mix(in srgb, var(--cc) 78%, var(--ink));
+  font-weight:600; width:100%; justify-content:flex-start; padding:10px 14px; font-size:15px}
+label.f{display:flex; flex-direction:column; gap:6px; font-size:14px; color:var(--ink2); font-weight:500; min-width:0; max-width:100%}
+/* หน้าจอต้องพอดีความกว้างมือถือเสมอ (เจ้าของขอ 17 ต.ค. 2569 — iPhone หน้าจอหดเหลือ 2/3 มีพื้นที่ว่างด้านขวา)
+   Why: มีของชิ้นไหนกว้างเกินจอแม้ชั่วครู่ Safari/Chrome บน iPhone จะซูมออกทั้งหน้าแล้วไม่ซูมกลับเอง
+   ใช้ clip ที่ body ไม่ใช้ hidden เพราะ hidden ทำให้หัวแอป (sticky) เลิกติดขอบบน */
+html{overflow-x:hidden}
+body{overflow-x:clip; max-width:100%}
+select{max-width:100%; text-overflow:ellipsis}
+input[type=text],input[type=number],input[type=date],input[type=search],select,textarea{
+  width:100%; padding:12px 13px; font-size:16px; background:var(--surface); color:var(--ink);
+  border:1px solid var(--line); border-radius:10px; box-sizing:border-box}
+/* ช่องกรอกทุกแบบสูงเท่ากัน (3 พ.ย. 2569 — เจ้าของทัก "ขนาดกรอบไม่ตรงกัน" select สูงไม่เท่า input) */
+input[type=text],input[type=number],input[type=date],input[type=search],select{height:48px; line-height:1.2}
+/* ช่องในตาราง grid ชิดล่างเสมอ ป้ายยาว 2 บรรทัดก็ไม่ดันช่องให้เหลื่อมกัน */
+.grid > label.f > input:first-of-type, .grid > label.f > select:first-of-type{margin-top:auto}
+textarea{min-height:58px; resize:vertical}
+.btn{border:1px solid var(--line); background:var(--surface); color:var(--ink);
+     padding:11px 15px; border-radius:10px; cursor:pointer; font-weight:500; font-size:15px; text-decoration:none;
+     display:inline-flex; align-items:center; justify-content:center; gap:7px}
+.btn:hover{border-color:var(--ink3)}
+.btn:disabled{opacity:.5; cursor:not-allowed}
+.btn.saving,.btn.saving:disabled{background:#9ca3af; border-color:#9ca3af; color:#fff; opacity:1; cursor:wait}
+.btn.primary{background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:600}
+.btn.dark{background:var(--ink); border-color:var(--ink); color:var(--bg); font-weight:600}
+.btn.ghost{background:none}
+.btn.sm{padding:7px 11px; font-size:14px; border-radius:8px}
+.btn.block{width:100%}
+.btn.big{padding:17px; font-size:18px; border-radius:13px; font-weight:600}
+.pill{display:inline-flex; align-items:center; gap:5px; padding:3px 10px; border-radius:999px; font-size:12.5px; font-weight:600}
+.pill.t1{background:var(--surface2); color:var(--ink2)}
+.pill.t2{background:var(--accent-soft); color:var(--accent)}
+.pill.t3{background:var(--ok-soft); color:var(--ok)}
+.pill.t4{background:var(--warn-soft); color:var(--warn)}
+/* เรตค่าเที่ยวใหม่ (rv2 · 31 ต.ค. 2569) */
+.rvbox{border:1px solid var(--line); background:var(--surface2); border-radius:12px; padding:10px 12px; width:100%; box-sizing:border-box}
+.rvbox .rvl{display:flex; justify-content:space-between; gap:10px; font-size:15px; padding:2px 0}
+.rvbox .rvl b{font-family:'IBM Plex Mono',monospace}
+.rvbox.q{background:var(--warn-soft); border-color:transparent}
+.rvrow{display:flex; gap:6px; align-items:center; flex-wrap:nowrap}
+.rvrow input{width:72px; min-width:0; flex:0 0 72px}
+.rvrow select{flex:1 1 auto; min-width:0; width:auto}
+.rvrow .btn.sm{flex:0 0 auto; padding-left:10px; padding-right:10px}
+
+.pill.co-rc{background:#e3ecf7; color:#1f4f86}
+.offcal{display:grid; grid-template-columns:repeat(7,1fr); gap:5px; margin:8px 0 4px}
+.offcal .h{font-size:12px; color:var(--ink3); text-align:center}
+.offcal button{border:1px solid var(--line); background:var(--surface); border-radius:10px; padding:8px 0; font:inherit; font-size:14px; cursor:pointer; color:var(--ink)}
+.offcal button.hol{background:var(--warn-soft); border-color:var(--warn); color:var(--warn); font-weight:700}
+.offcal button:disabled{opacity:.35; cursor:default}
+.offchip{border:1px solid var(--line); border-radius:999px; padding:3px 10px; font:inherit; font-size:13px; cursor:pointer; background:var(--surface)}
+.offchip.lv{background:var(--accent-soft); color:var(--accent); border-color:transparent}
+.offchip.wk{background:var(--ok-soft); color:var(--ok); border-color:transparent; text-decoration:line-through}
+.offchip:disabled{cursor:default}
+.pill.co-ts{background:#f6ead2; color:#8a5a12}
+button.pill.co-rc, button.pill.co-ts{border:0; cursor:pointer; font-family:inherit}
+.pill.live{background:var(--live-soft); color:var(--live)}
+.hint{font-size:13.5px; color:var(--ink3); line-height:1.5}
+.tiles{display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:10px}
+.tile{background:var(--surface); border:1px solid var(--line); border-radius:var(--r); padding:14px 15px}
+.tile .k{font-size:12px; letter-spacing:.09em; text-transform:uppercase; color:var(--ink3); font-weight:600}
+.tile .v{font-family:"IBM Plex Mono",monospace; font-variant-numeric:tabular-nums; font-size:28px; font-weight:600; line-height:1.24; margin-top:3px}
+.tile .s{font-size:13px; color:var(--ink2)}
+.tile.hero{background:var(--ink); color:var(--bg); border-color:var(--ink)}
+.tile.hero .k{color:color-mix(in srgb, var(--bg) 62%, transparent)}
+.tile.hero .s{color:color-mix(in srgb, var(--bg) 75%, transparent)}
+
+.tablewrap{overflow-x:auto; border:1px solid var(--line); border-radius:var(--r); background:var(--surface)}
+table{border-collapse:collapse; width:100%; font-size:14.5px; min-width:560px}
+th{text-align:left; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--ink3);
+   font-weight:600; padding:11px 13px; border-bottom:1px solid var(--line); white-space:nowrap; background:var(--surface2)}
+td{padding:11px 13px; border-bottom:1px solid var(--line); vertical-align:middle}
+tr:last-child td{border-bottom:0}
+td.r,th.r{text-align:right}
+tfoot td{font-weight:600; background:var(--surface2)}
+table input{padding:8px 10px; font-size:15px}
+#yearTable{min-width:0; font-size:13.5px}
+#yearTable th,#yearTable td{padding:9px 8px}
+
+.choices{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+.choice{border:1.5px solid var(--line); background:var(--surface); border-radius:13px; padding:15px 12px;
+        cursor:pointer; text-align:center; font-family:"Bai Jamjuree",sans-serif; font-weight:600; font-size:16px;
+        display:flex; flex-direction:column; align-items:center; gap:5px; color:var(--ink)}
+.choice span.ic{font-size:24px; line-height:1}
+.choice small{font-weight:400; font-size:12.5px; color:var(--ink3); font-family:"IBM Plex Sans Thai",sans-serif}
+.choice[aria-pressed="true"]{border-color:var(--accent); background:var(--accent-soft); color:var(--accent)}
+.choice[aria-pressed="true"] small{color:var(--accent)}
+.chips{display:flex; gap:8px; flex-wrap:wrap}
+.chip{border:1.5px solid var(--line); background:var(--surface); border-radius:999px; padding:9px 18px;
+      cursor:pointer; font-size:15.5px; font-weight:500; color:var(--ink)}
+.chip[aria-pressed="true"]{border-color:var(--accent); background:var(--accent-soft); color:var(--accent); font-weight:600}
+
+/* กล่องแสดงค่าที่ระบบคำนวณให้ — ป้ายซ้าย ตัวเลขชิดขวา */
+.kv-box{padding:4px 14px}
+.kv{display:flex; justify-content:space-between; align-items:baseline; gap:14px;
+    padding:9px 0; font-size:14px; color:var(--ink2); font-weight:500}
+.kv + .kv{border-top:1px solid var(--line)}
+.kv b{color:var(--ink); font-size:16px; font-weight:600; text-align:right; white-space:nowrap}
+.kv b .u{font-size:13px; font-weight:500; color:var(--ink3); margin-left:3px}
+.kv b .dt{display:block; font-size:12.5px; font-weight:500; color:var(--ink3); font-family:"IBM Plex Sans Thai",sans-serif}
+
+.step{display:flex; align-items:center; gap:14px}
+.step button{width:46px; height:46px; border-radius:12px; border:1px solid var(--line); background:var(--surface);
+             font-size:22px; cursor:pointer; line-height:1; color:var(--ink)}
+.step .val{font-family:"IBM Plex Mono",monospace; font-size:26px; font-weight:600; min-width:36px; text-align:center}
+
+.daynav{display:flex; align-items:center; gap:8px}
+.daynav button{width:38px; height:38px; border-radius:10px; border:1px solid var(--line);
+               background:var(--surface); cursor:pointer; font-size:15px; color:var(--ink)}
+.datewrap{position:relative; display:inline-flex}
+.datewrap .lbl{border:1px solid var(--line); background:var(--surface); border-radius:10px; padding:8px 14px;
+               font-family:"IBM Plex Mono",monospace; font-size:16px; font-weight:600; white-space:nowrap}
+.datewrap input{position:absolute; inset:0; opacity:0; width:100%; height:100%; cursor:pointer; padding:0; border:0}
+select.month{width:auto; padding:9px 12px; font-size:15px}
+
+.job{display:flex; flex-wrap:wrap; gap:13px; padding:14px 15px; border-bottom:1px solid var(--line); align-items:flex-start}
+.jobedit{flex-basis:100%; width:100%; margin-top:4px; padding:14px;
+         border:1.5px solid var(--accent); border-radius:13px; background:var(--surface2)}
+.jobedit.hidden{display:none}
+.job:last-child{border-bottom:0}
+.job .body{flex:1; min-width:0}
+.job.justfixed,.card.justfixed{background:var(--ok-soft); box-shadow:inset 5px 0 0 var(--ok)}
+.fixdone{display:inline-flex; margin-top:7px; padding:4px 10px; border-radius:999px; font-size:13px; font-weight:700; background:var(--ok); color:#fff; white-space:nowrap}
+.fixflag{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:8px; padding:8px 10px; border-radius:10px; font-size:13.5px; font-weight:600; background:var(--warn-soft); color:var(--warn); border:1px solid var(--warn)}
+.fixflag button{font:inherit; font-size:12.5px; padding:3px 9px; border-radius:8px; border:1px solid var(--warn); background:transparent; color:var(--warn); cursor:pointer}
+.btn.suspfix{border-color:var(--warn); color:var(--warn); background:var(--warn-soft); font-weight:700}
+.tab .badge.warn{background:var(--warn)}
+.jt{font-family:"Bai Jamjuree",sans-serif; font-weight:600; font-size:16.5px; line-height:1.35}
+.jnote{font-size:13.5px; color:var(--ink2); line-height:1.45; margin-top:2px; overflow-wrap:anywhere}
+.meta{font-size:13px; color:var(--ink2); display:flex; flex-wrap:wrap; gap:5px 11px; margin-top:4px; align-items:center}
+.geo{color:var(--accent); text-decoration:none; border-bottom:1px dotted currentColor}
+.amt{font-family:"IBM Plex Mono",monospace; font-variant-numeric:tabular-nums; font-weight:600; white-space:nowrap; font-size:16px}
+.amt.wait{font-family:"IBM Plex Sans Thai",sans-serif; font-size:12.5px; font-weight:600; color:var(--warn); text-align:right; max-width:80px; white-space:normal}
+.thumb{width:60px; height:60px; flex:none; border-radius:11px; object-fit:cover; border:1px solid var(--line); cursor:zoom-in}
+.fpics{display:flex; flex-direction:column; gap:6px; flex:none}
+.fpic{display:flex; flex-direction:column; align-items:center; gap:2px; font-size:11px; color:var(--ink3); line-height:1.2}
+.fpic .thumb{width:72px; height:72px}
+.fbar{display:flex; gap:4px; flex-wrap:wrap; margin-top:8px}
+.fbar .btn{margin:0 !important; white-space:nowrap; padding:5px 7px; font-size:12.5px; border-radius:7px}
+.job.frow{position:relative}
+.job.frow .amt{position:absolute; top:14px; right:15px}
+.job.frow .jt{padding-right:64px}
+.fbar:empty{display:none}
+#ofuelSum{min-width:0}
+#ofuelSum td,#ofuelSum th{padding:10px 8px}
+#ofuelSum td:first-child{white-space:nowrap}
+.thumb.none{display:grid; place-items:center; background:var(--surface2); color:var(--ink3); font-size:11px; cursor:default}
+
+.g4{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px}
+.g4 button{border:0; border-radius:14px; padding:14px 8px; cursor:pointer; font-family:"Bai Jamjuree","IBM Plex Sans Thai",sans-serif;
+  font-weight:700; font-size:18px; color:#fff; background:var(--accent); display:flex; flex-direction:column; align-items:center; gap:2px; line-height:1.25}
+.g4 button span{font-size:26px; line-height:1.1}
+.g4 button:disabled{opacity:.6}
+.wait-card{border:1.5px solid var(--accent); background:var(--accent-soft); border-radius:var(--r); padding:16px}
+.wait-card .wt{font-family:"IBM Plex Mono",monospace; font-size:40px; font-weight:600; line-height:1.1; margin-top:6px}
+.live-card{border:1.5px solid var(--live); background:var(--live-soft); border-radius:var(--r); padding:16px}
+.dot{width:8px; height:8px; border-radius:50%; background:var(--live); display:inline-block; animation:bp 1.6s infinite}
+@keyframes bp{0%,100%{opacity:1}50%{opacity:.25}}
+
+.car{position:relative}
+.car-track{display:flex; overflow-x:auto; scroll-snap-type:x mandatory; gap:8px; scrollbar-width:none; border-radius:12px}
+.car-track::-webkit-scrollbar{display:none}
+.car-track > figure{margin:0; flex:0 0 100%; scroll-snap-align:center; position:relative}
+.car{max-width:460px}
+.car-track img{width:100%; aspect-ratio:4/3; max-height:44vh; object-fit:cover; object-position:top;
+               border-radius:12px; border:1px solid var(--line); display:block; background:#fff}
+.lb .car{max-width:none}
+.lb .car-track img{max-height:82vh; object-fit:contain; object-position:center}
+.lb .dots{display:none}
+.car-del{position:absolute; top:8px; right:8px; width:30px; height:30px; border-radius:50%;
+         border:0; background:rgba(20,16,12,.72); color:#fff; cursor:pointer; font-size:16px; line-height:1; padding:0}
+.dots{display:flex; gap:6px; justify-content:center; margin-top:8px}
+.dots i{width:7px; height:7px; border-radius:50%; background:var(--line); display:block}
+.dots i.on{background:var(--accent); width:20px; border-radius:3px}
+.shotdrop{border:1.5px dashed var(--line); border-radius:13px; padding:22px 14px; text-align:center; cursor:pointer; display:block}
+.shotdrop b{display:block; font-family:"Bai Jamjuree",sans-serif; font-size:16.5px; margin-top:6px}
+
+.login{max-width:410px; margin:8vh auto; text-align:center; padding:0 16px}
+.login .mark{width:104px; height:104px; border-radius:26px; margin:0 auto 18px}
+.line-btn{width:100%; background:#06C755; color:#fff; border:0; padding:15px; border-radius:12px;
+          font-weight:600; font-size:16.5px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:9px}
+.pickuser{display:grid; gap:8px; margin-top:10px}
+.pickuser button{display:flex; align-items:center; gap:12px; text-align:left; width:100%; font-size:16px; color:var(--ink);
+                 background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:13px 14px; cursor:pointer}
+.pickuser .rolechip{margin-left:auto; font-size:12.5px; color:var(--ink3)}
+
+.lb{position:fixed; inset:0; background:rgba(10,8,6,.9); display:none; align-items:center; justify-content:center;
+    gap:10px; z-index:80; padding:20px; outline:none}
+.lb.on{display:flex}
+.lb-nav{width:52px; height:52px; flex:none; border-radius:50%; border:1px solid rgba(255,255,255,.3);
+        background:rgba(255,255,255,.12); color:#fff; font-size:30px; line-height:1; cursor:pointer; padding:0}
+.lb-nav:hover{background:rgba(255,255,255,.24)}
+.lb-close{position:absolute; top:16px; right:16px; width:44px; height:44px; border-radius:50%;
+          border:1px solid rgba(255,255,255,.3); background:rgba(255,255,255,.12); color:#fff; font-size:19px; cursor:pointer; padding:0}
+.lb-count{position:absolute; bottom:20px; left:50%; transform:translateX(-50%); color:#fff; font-size:15px;
+          background:rgba(0,0,0,.5); padding:4px 14px; border-radius:999px}
+@media (max-width:560px){ .lb-nav{width:42px; height:42px; font-size:24px} .lb{padding:12px; gap:4px} }
+.lb img{max-width:100%; max-height:86vh; border-radius:12px}
+/* ในกล่องดูรูปใหญ่ ให้รูปกินขนาดจริงของมัน ไม่ต้องยัดกรอบ 4:3
+   Why: ถ้าปล่อยให้เป็นกรอบ 4:3 พอหมุน 90 องศา รูปจะหดลงไปอยู่กลางกรอบเล็กๆ */
+.lb .car-track img{aspect-ratio:auto; width:auto; max-width:100%; margin:0 auto;
+                   display:block; will-change:transform}
+.lb-count{bottom:auto; top:22px; left:20px; transform:none}
+.lb-bar{position:absolute; bottom:16px; left:50%; transform:translateX(-50%); z-index:2;
+        display:flex; gap:6px; align-items:center; background:rgba(0,0,0,.55);
+        border:1px solid rgba(255,255,255,.25); border-radius:999px; padding:6px}
+.lb-bar button{min-width:46px; height:46px; border-radius:999px; border:0; padding:0;
+        background:rgba(255,255,255,.14); color:#fff; font-size:21px; line-height:1; cursor:pointer}
+.lb-bar button:active{background:rgba(255,255,255,.32)}
+.lb-bar #lbZoomLv{min-width:72px; font-size:14px; font-weight:600;
+                  font-family:"IBM Plex Mono",monospace}
+@media (max-width:560px){ .lb-bar button{min-width:42px; height:42px; font-size:19px}
+                          .lb-bar #lbZoomLv{min-width:64px; font-size:13px} }
+.toast{position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--ink); color:var(--bg);
+       padding:12px 20px; border-radius:999px; font-size:15px; z-index:90; opacity:0; pointer-events:none;
+       transition:opacity .2s; max-width:88vw; text-align:center; white-space:pre-line}
+.toast.on{opacity:1}
+.hidden{display:none!important}
+@media (max-width:560px){ .tile .v{font-size:25px} .g2{grid-template-columns:1fr} }
+
+
+.syncdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-left:6px;
+         background:#22c55e;vertical-align:middle;flex:none}
+.syncdot.busy{background:#f59e0b}
+.syncdot.bad{background:#ef4444}
+.hint.bad{color:#b91c1c;font-weight:600}
+
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+
+/* กล่องกรอกของแอปเอง — แทนกล่องเด้งของเบราว์เซอร์ที่มีปุ่ม "ระงับกล่องโต้ตอบ" ให้กดผิด */
+.ask{position:fixed; inset:0; background:rgba(0,0,0,.45); display:none;
+     align-items:center; justify-content:center; padding:18px; z-index:60}
+.ask.on{display:flex}
+.ask-box{background:var(--surface); border:1px solid var(--line); border-radius:16px;
+         padding:18px; width:100%; max-width:420px; box-shadow:0 18px 50px rgba(0,0,0,.28)}
+.ask-box h3{margin:0 0 4px; font-size:19px; color:var(--ink)}
+.ask-box p{margin:0 0 12px; font-size:14px; color:var(--ink3)}
+.ask-box input{width:100%; font-size:18px; padding:13px 14px; border-radius:11px;
+               border:1px solid var(--line); background:var(--bg); color:var(--ink); box-sizing:border-box}
+.ask-row{display:flex; gap:10px; margin-top:14px}
+.ask-row button{flex:1; font-size:18px; padding:13px 10px; border-radius:11px; cursor:pointer}
+
+/* =============== ใบสรุปรายคน — ล็อก A4 แนวตั้ง ผู้ใช้ปรับเองไม่ได้ ===============
+   Why ใช้ @page + print stylesheet ไม่ใช้ไลบรารีสร้าง PDF:
+   มือถือทุกเครื่องสั่งพิมพ์แล้วเลือก "บันทึกเป็น PDF" ได้เอง ไม่ต้องโหลดอะไรเพิ่ม */
+@page{ size:A4 portrait; margin:10mm; }
+.slipwrap{display:none}
+.slipwrap.on{display:block}
+@media screen{
+  .slipwrap.on{position:fixed; inset:0; z-index:200; background:#7c7c7c; overflow:auto; -webkit-overflow-scrolling:touch}
+  .slipbar{position:sticky; top:0; z-index:210; display:flex; gap:8px; justify-content:center;
+           flex-wrap:wrap; padding:10px; background:#232323}
+  .slipbar button{font-size:16px; padding:11px 16px; border-radius:10px; border:1px solid #555;
+                  background:#fff; color:#111; cursor:pointer; font-weight:600}
+  .slipbar .note{color:#ddd; font-size:13px; width:100%; text-align:center}
+  .slipwrap .sheet{background:#fff; width:210mm; max-width:100%; margin:14px auto;
+                   padding:11mm 10mm; box-sizing:border-box; box-shadow:0 8px 26px rgba(0,0,0,.4)}
+}
+.sheet{color:#111; font-size:11pt; line-height:1.34}
+.sheet *{color:#111}
+.sheet .sh-top{display:flex; justify-content:space-between; align-items:flex-end; gap:10px;
+               border-bottom:2px solid #111; padding-bottom:5px; margin-bottom:9px}
+.sheet .sh-co{font-size:16pt; font-weight:700; line-height:1.15}
+.sheet .sh-co small{display:block; font-size:9.5pt; font-weight:400}
+.sheet .sh-ti{font-size:12pt; font-weight:600; text-align:right; white-space:nowrap}
+.sheet .sh-who{display:flex; flex-wrap:wrap; gap:3px 18px; font-size:11.5pt; margin-bottom:8px}
+.sheet .sh-who b{font-weight:700}
+.sheet table{width:100%; min-width:0; border-collapse:collapse; table-layout:fixed}
+.sheet th,.sheet td{border:1px solid #8a8a8a; padding:var(--pd,3.2pt) 5pt; text-align:left; vertical-align:top;
+                    overflow-wrap:anywhere; background:none}
+.sheet th{background:#e8e8e8; font-weight:700; white-space:nowrap;
+          font-size:inherit; letter-spacing:normal; text-transform:none}
+.sheet tr:last-child td{border-bottom:1px solid #8a8a8a}
+.sheet td.r,.sheet th.r{text-align:right}
+.sheet td.c,.sheet th.c{text-align:center}
+.sheet tfoot td{font-weight:700; background:#f2f2f2}
+/* บรรทัดจุดแวะ — เยื้องเข้าไปและตัวเล็กลง จะได้อ่านออกว่าเป็นลูกของงานบรรทัดบน */
+.sheet tr.sh-stop td{font-size:.88em; padding-top:1.2pt; padding-bottom:1.2pt}
+.sheet tr.sh-stop td:nth-child(3){padding-left:14pt}
+.sheet td.sh-dt{font-weight:700; vertical-align:middle}
+/* หมายเหตุใต้ชื่องาน (27 ต.ค. 2569) — ตัวเล็ก สีเทา อยู่ช่องเดียวกับชื่องาน ไม่เพิ่มแถว */
+.sheet .sh-note{font-size:.84em; line-height:1.3; margin-top:.6pt}
+.sheet .sh-note, .sheet .sh-note *{color:#555}
+.sheet tbody.sh-dg{break-inside:avoid; page-break-inside:avoid}
+.sheet .sh-lab{font-size:10.5pt; font-weight:700; margin:7pt 0 3pt}
+.sheet .sh-2col{display:flex; gap:4mm; align-items:flex-start}
+.sheet .sh-off{display:none}
+.sheet .sh-2col table{flex:1 1 0; min-width:0}
+.sheet .sh-sum{border:1.5px solid #111; padding:6pt 8pt; margin-top:9pt}
+.sheet .sh-row{display:flex; justify-content:space-between; gap:10px; padding:1.6pt 0}
+.sheet .sh-row.sub{font-size:9.5pt; padding-left:14pt; color:#333}
+.sheet .sh-row.sub *{color:#333}
+.sheet .sh-net{display:flex; justify-content:space-between; gap:10px; border-top:1.5px solid #111;
+               margin-top:5pt; padding-top:5pt; font-size:14pt; font-weight:700}
+.sheet .sh-fuel{margin-top:7pt; font-size:10pt; border:1px dashed #8a8a8a; padding:5pt 7pt}
+.sheet .sh-warn{margin-top:6pt; font-size:10pt; border:1.5px solid #111; padding:4pt 7pt; font-weight:700}
+.sheet .sh-sign{display:flex; gap:14mm; margin-top:8mm; break-inside:avoid; page-break-inside:avoid}
+.sheet .sh-sign div{flex:1; text-align:center; font-size:10.5pt}
+.sheet .sh-sign .ln{border-bottom:1px dotted #111; height:10mm}
+.sheet .sh-foot{margin-top:6pt; font-size:8.5pt; text-align:right}
+.sheet .sh-foot *{color:#555}
+@media print{
+  html,body{background:#fff !important; margin:0 !important}
+  body > *{display:none !important}
+  body > .slipwrap.on{display:block !important; position:static !important; background:none !important;
+                      overflow:visible !important; padding:0 !important}
+  .slipbar{display:none !important}
+  .slipwrap .sheet{width:auto !important; max-width:none !important; margin:0 !important;
+                   padding:0 !important; box-shadow:none !important;
+                   break-after:page; page-break-after:always}
+  .slipwrap .sheet:last-child{break-after:auto; page-break-after:auto}
+  .sheet thead{display:table-header-group}
+  .sheet tr{break-inside:avoid; page-break-inside:avoid}
+}

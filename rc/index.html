@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>ค่าเที่ยว รุ่งชัย</title>
+<link rel="icon" type="image/webp" href="icon.webp">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ค่าเที่ยว">
+<meta name="theme-color" content="#141414">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="rc-app.css">
+</head>
+<body>
+<!-- ขั้น B3a: ล็อกอิน PIN + เครื่อง · ไม่มีสคริปต์ในหน้า (CSP script-src 'self' + gstatic) -->
+<div id="loginView" class="login">
+  <img class="mark" src="icon.webp" alt="ไอคอนแอปค่าเที่ยว">
+  <h1 style="font-size:26px">ค่าเที่ยว</h1>
+  <p class="hint" style="margin:6px 0 18px">รุ่งชัย น้ำโสม · บันทึกงานวิ่งและค่าเที่ยวผ่านมือถือ</p>
+
+  <div id="stepSetup" class="hidden" style="width:100%; margin-bottom:12px; padding:10px; border:1.5px dashed var(--line); border-radius:12px">
+    <p style="margin:0 0 6px; font-weight:700">ตั้งระบบครั้งแรก (เจ้าของคนแรกเท่านั้น · ใช้ได้ครั้งเดียว)</p>
+    <div id="setupKeyBox">
+      <p class="hint" style="margin:0 0 6px">1) เลือกชื่อเจ้าของในช่อง "เลือกชื่อของคุณ" ด้านล่าง · 2) วางรหัสตั้งระบบ · 3) กดปุ่ม — ได้ PIN และเครื่องนี้เข้าแอปได้ทันที</p>
+      <label class="hint" for="setupKeyIn">รหัสตั้งระบบ (ที่ตั้งไว้ใน Cloudflare)</label>
+      <input id="setupKeyIn" class="rc-pin" type="password" autocomplete="off" maxlength="200">
+      <button class="btn block" id="setupGo" style="margin-top:8px">ตั้งระบบ + ผูกเครื่องนี้</button>
+    </div>
+    <div id="setupPinBox" class="hidden" style="text-align:center">
+      <p class="hint" style="margin:0">PIN ของคุณ (แสดงครั้งเดียว)</p>
+      <div id="setupPinOut" class="num rc-code"></div>
+      <button class="btn primary big block" id="setupEnter" style="margin-top:10px">จด PIN แล้ว · เข้าแอป</button>
+    </div>
+  </div>
+
+  <div id="stepPick" class="hidden" style="width:100%">
+    <p id="pickTitle" style="margin:0 0 8px; font-weight:700"></p>
+    <label class="hint" for="whoSel">เลือกชื่อของคุณ</label>
+    <select id="whoSel" class="rc-sel"></select>
+    <p class="hint hidden" id="pickEmpty" style="margin:6px 0 0"></p>
+    <label class="hint" for="pinIn" id="pinLbl" style="margin-top:12px; display:block">PIN 6 หลัก</label>
+    <input id="pinIn" class="rc-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off">
+    <div id="pin2Box" class="hidden">
+      <label class="hint" for="pin2In" style="margin-top:10px; display:block">พิมพ์ PIN เดิมอีกครั้ง (กันพิมพ์ผิด)</label>
+      <input id="pin2In" class="rc-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off">
+      <p class="hint" style="margin:6px 0 0">จำ PIN นี้ไว้ ใช้ตอนเปลี่ยนมือถือ · ห้ามบอกคนอื่น · ห้ามใช้เลขเรียง/เลขซ้ำ เช่น 123456 111111</p>
+    </div>
+    <button class="btn primary big block" id="pinGo" style="margin-top:14px">เข้าสู่ระบบ</button>
+    <button class="btn ghost block" id="modeSwap" type="button" style="margin-top:10px"></button>
+  </div>
+
+  <div id="stepWait" class="hidden" style="width:100%; text-align:center">
+    <p style="margin:0 0 6px; font-size:17px">รอเจ้าของอนุมัติเครื่องนี้</p>
+    <p class="hint hidden" id="waitClaim" style="margin:0 0 6px">PIN ที่คุณตั้งจะใช้ได้หลังเจ้าของอนุมัติ — จำไว้ ใช้ตอนเปลี่ยนมือถือ</p>
+    <p class="hint" style="margin:0 0 8px"><b>โทรหาเจ้าของเอง</b> (หรือบอกต่อหน้า) ว่าเพิ่งขอเข้าแอป เจ้าของจะกดอนุมัติในแอป · กดขอครั้งเดียวพอ ถ้าขอซ้ำ เจ้าของต้องปฏิเสธแล้วให้ขอใหม่</p>
+    <p class="hint" id="waitState" style="min-height:22px"></p>
+    <button class="btn block" id="waitCheck">เช็กอีกครั้ง</button>
+    <button class="btn ghost block" id="waitCancel" style="margin-top:8px">ยกเลิก เริ่มใหม่</button>
+  </div>
+
+  <p class="hint" id="loginState" style="margin:14px 0 4px; min-height:22px"></p>
+  <button class="btn block hidden" id="retryBtn">ลองใหม่</button>
+</div>
+
+<div id="appView" class="hidden">
+  <div class="topbar">
+    <div class="topbar-in">
+      <div class="brand">
+        <img class="mark" src="icon.webp" alt="">
+        <div><b>ค่าเที่ยว</b><small>รุ่งชัย น้ำโสม</small></div>
+      </div>
+      <div class="spacer"></div>
+      <div class="who">
+        <span class="avatar" id="meAvatar">–</span>
+        <span id="meName" class="rc-me"></span>
+        <span id="syncDot" class="syncdot ok" title="ส่งครบแล้ว"></span>
+        <button class="btn sm ghost" id="logoutBtn">ออก</button>
+      </div>
+    </div>
+    <div class="topbar-in" style="padding-top:0; padding-bottom:0"><div class="tabs" id="tabs" role="tablist"></div></div>
+    <div id="offBar" class="hidden rc-bar">ออฟไลน์ — ดูข้อมูลที่เคยโหลดไว้ได้ · รายการที่บันทึกจะส่งเองเมื่อมีเน็ต</div>
+    <div id="qBar" class="hidden rc-bar"></div>
+  </div>
+  <div class="wrap">
+    <section id="v-home" class="view"></section>
+    <section id="v-fuel" class="view hidden"></section>
+    <section id="v-mine" class="view hidden"></section>
+    <section id="v-wait" class="view hidden"></section>
+    <section id="v-today" class="view hidden"></section>
+    <section id="v-jobs" class="view hidden"></section>
+    <section id="v-ofuel" class="view hidden"></section>
+    <section id="v-rates" class="view hidden"></section>
+    <section id="v-month" class="view hidden"></section>
+    <section id="v-jr" class="view hidden"></section>
+    <section id="v-set" class="view hidden"></section>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
+<script src="rc-core.js"></script>
+<script src="rc-home.js"></script>
+<script src="rc-fuel.js"></script>
+<script src="rc-owner.js"></script>
+<script src="rc-owner-jobs.js"></script>
+<script src="rc-owner-fuel.js"></script>
+<script src="rc-owner-config.js"></script>
+<script src="rc-owner-month.js"></script>
+<script src="rc-owner-match.js"></script>
+<script src="rc-app.js"></script>
+</body>
+</html>

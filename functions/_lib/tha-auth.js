@@ -137,6 +137,21 @@ export async function accessToken(env) {
   _at = { token: j.access_token, exp: now + (j.expires_in || 3600) };
   return _at.token;
 }
+// (เพิ่มสำหรับรุ่งชัย B2f · ส่วนเพิ่มอย่างเดียว ไม่แตะของเดิม) บัตร service account แบบอ่านไฟล์ Storage อย่างเดียว
+const _atStorage = { v: null };
+export async function storageToken(env) {
+  const now = Math.floor(Date.now() / 1000);
+  if (_atStorage.v && _atStorage.v.exp - 120 > now) return _atStorage.v.token;
+  const k = saKey(env);
+  const assertion = await signJwt(env, { iss: k.client_email, sub: k.client_email, aud: 'https://oauth2.googleapis.com/token',
+    scope: 'https://www.googleapis.com/auth/devstorage.read_only', iat: now, exp: now + 3600 });
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer') + '&assertion=' + assertion });
+  const j = await r.json().catch(function () { return {}; });
+  if (!j.access_token) throw new Error('sa storage token fail ' + r.status);
+  _atStorage.v = { token: j.access_token, exp: now + (j.expires_in || 3600) };
+  return _atStorage.v.token;
+}
 // custom token: uid เดิมของบัญชี + claim บทบาท (developer claims)
 // expSec (ไม่บังคับ): เวลาหมดอายุแบบกำหนดเอง (วินาที) — /api/login ใช้ = เวลา commit + 5 นาที (แบบ r27 ข้อ 2.5)
 export async function customToken(env, uid, claims, expSec) {
