@@ -146,3 +146,58 @@ CONFIG_COMMANDS['absence-set'] = {
       wLog(ctx.opHash.slice(0, 24) + '_a', 'absences', 'edit', b.emp_id + ':' + b.ym, ctx.actor.emp, { days: { from: before, to: b.days } }, null, ctx.now)], result: { emp_id: b.emp_id, ym: b.ym, days: b.days } };
   }
 };
+
+// สถานที่ (ชื่อจุดรับ–ส่ง) — แบบแอปเดิม (v27): เพิ่ม/แก้/ลบได้ เจ้าของ + แอดมิน · ชื่อไม่ซ้ำ (ไม่สนตัวพิมพ์/ช่องว่างหัวท้าย) · พิกัดในไทย 5–25 / 95–110
+//   มีผลกับ "ใครออกค่าแรง" อัตโนมัติ (ปลายทางในรัศมีโรงงาน) เหมือนแอปเดิม — งานที่เจ้าของตั้งบริษัทเองไม่เปลี่ยน
+CONFIG_COMMANDS['place-set'] = {
+  allow: ['opId', 'op', 'id', 'name', 'lat', 'lng', 'radius_m', 'open_t', 'close_t'],
+  paths: function () { return ['rc_config/places']; },
+  noCfg: true,
+  run: async function (ctx, b) {
+    staffOnly(ctx.actor);
+    if (['add', 'edit', 'del'].indexOf(b.op) < 0) throw new Reject('field', 'op ต้องเป็น add/edit/del');
+    const doc = ctx.docs['rc_config/places'], list = items(doc);
+    let i = -1, before = null, p = null;
+    if (b.op !== 'add') { if (typeof b.id !== 'string' || !ID_RE.test(b.id)) throw new Reject('field', 'ไม่มีสถานที่'); i = list.findIndex(function (x) { return x && x.id === b.id; }); if (i < 0) throw new Reject('not_found', 'ไม่พบสถานที่'); before = Object.assign({}, list[i]); }
+    if (b.op === 'del') list.splice(i, 1);
+    else {
+      p = b.op === 'add' ? { id: crypto.randomUUID(), radius_m: 1000, open_t: null, close_t: null } : list[i];
+      if (b.op === 'add' || 'name' in b) { const n = str(b.name, 60, 'ชื่อสถานที่'); if (!n) throw new Reject('field', 'ต้องใส่ชื่อสถานที่'); p.name = n; }
+      if (b.op === 'add' || 'lat' in b || 'lng' in b) {
+        const lat = 'lat' in b ? b.lat : p.lat, lng = 'lng' in b ? b.lng : p.lng;
+        if (typeof lat !== 'number' || typeof lng !== 'number' || !(lat >= 5 && lat <= 25) || !(lng >= 95 && lng <= 110)) throw new Reject('field', 'พิกัดต้องอยู่ในประเทศไทย');
+        p.lat = Math.round(lat * 1e7) / 1e7; p.lng = Math.round(lng * 1e7) / 1e7;
+      }
+      if ('radius_m' in b) { if (!Number.isSafeInteger(b.radius_m) || b.radius_m < 100 || b.radius_m > 5000) throw new Reject('field', 'รัศมี 100–5000 เมตร'); p.radius_m = b.radius_m; }
+      ['open_t', 'close_t'].forEach(function (k) { if (k in b) { if (b[k] !== null && (typeof b[k] !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(b[k]))) throw new Reject('field', 'เวลาต้องเป็น HH:MM'); p[k] = b[k]; } });
+      const key = function (s) { return String(s || '').trim().toLowerCase(); };
+      if (list.some(function (x) { return x && x.id !== p.id && key(x.name) === key(p.name); })) throw new Reject('field', 'ชื่อนี้มีอยู่แล้ว ใช้ชื่ออื่น');
+      p.updated_at = ctx.now; p.updated_by = ctx.actor.emp;
+      if (b.op === 'add') { if (list.length >= 500) throw new Reject('limit', 'สถานที่ครบ 500 แห่งแล้ว'); list.push(p); }
+      if (b.op === 'edit' && stableJson(Object.assign({}, before, { updated_at: 0, updated_by: 0 })) === stableJson(Object.assign({}, p, { updated_at: 0, updated_by: 0 }))) throw new Reject('field', 'ไม่มีอะไรเปลี่ยน');
+    }
+    return { writes: [wSet('rc_config/places', { items: list, updated_at: ctx.now }, opt(doc)),
+      wLog(ctx.opHash.slice(0, 24) + '_p', 'places', b.op, b.op === 'add' ? p.id : b.id, ctx.actor.emp, before ? { from: before, to: p } : null, b.op === 'add' ? p : null, ctx.now)].concat(adminNote(ctx, 'สถานที่ ' + ((p || before).name || ''))),
+      result: { id: b.op === 'add' ? p.id : b.id } };
+  }
+};
+
+// ยืนยันวันหยุด/วันลาของเดือน (แบบแอปเดิม v34) — เจ้าของเท่านั้น · on=false = ยกเลิกการยืนยัน
+CONFIG_COMMANDS['month-confirm'] = {
+  allow: ['opId', 'ym', 'on'],
+  paths: function () { return ['rc_config/month_confirm']; },
+  noCfg: true,
+  run: async function (ctx, b) {
+    ownerOnly(ctx.actor);
+    if (typeof b.ym !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(b.ym)) throw new Reject('field', 'เดือนต้องเป็น YYYY-MM');
+    if (typeof b.on !== 'boolean') throw new Reject('field', 'ต้องระบุยืนยัน/ยกเลิก');
+    const doc = ctx.docs['rc_config/month_confirm'], list = items(doc);
+    const i = list.findIndex(function (m) { return m && m.ym === b.ym; });
+    if (b.on && i >= 0) throw new Reject('field', 'ยืนยันเดือนนี้แล้ว');
+    if (!b.on && i < 0) throw new Reject('field', 'เดือนนี้ยังไม่ได้ยืนยัน');
+    if (b.on) list.push({ ym: b.ym, by_emp: ctx.actor.emp, confirmed_at: ctx.now }); else list.splice(i, 1);
+    if (list.length > 600) throw new Reject('limit', 'รายการเกินเพดาน');
+    return { writes: [wSet('rc_config/month_confirm', { items: list, updated_at: ctx.now }, opt(doc)),
+      wLog(ctx.opHash.slice(0, 24) + '_c', 'month_confirm', b.on ? 'add' : 'del', b.ym, ctx.actor.emp, null, { ym: b.ym, on: b.on }, ctx.now)], result: { ym: b.ym, on: b.on } };
+  }
+};

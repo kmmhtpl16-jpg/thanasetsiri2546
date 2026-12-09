@@ -28,7 +28,26 @@ export function nonNegInt(v, max, name) { if (v === undefined) return undefined;
 export function photos(v, emp, name) {
   if (v === undefined) return undefined;
   if (!Array.isArray(v) || v.length > 12) throw new Reject('field', 'รูป ' + name + ' ผิด');
-  v.forEach(function (p) { if (typeof p !== 'string' || !PHOTO_RE.test(p) || p.slice(0, 36) !== emp) throw new Reject('field', 'รูปต้องอยู่ในโฟลเดอร์ของคนทำงาน'); });
+  const ok = Array.isArray(emp) ? emp : [emp];   // จุดแวะ: เจ้าของ/แอดมินแนบรูปจากโฟลเดอร์ตัวเองได้ด้วย (stopPhotoDirs)
+  v.forEach(function (p) { if (typeof p !== 'string' || !PHOTO_RE.test(p) || ok.indexOf(p.slice(0, 36)) < 0) throw new Reject('field', 'รูปต้องอยู่ในโฟลเดอร์ของคนทำงาน'); });
+  return v.slice();
+}
+// แก้ช่องรูปของรายการเดิม: รูปที่อยู่ในช่องนี้อยู่แล้ว (เช่น แอดมินอีกคนเคยเปลี่ยนไว้) คงไว้ได้ · รูปที่เพิ่มใหม่ต้องมาจากโฟลเดอร์ที่อนุญาต
+// ช่องรูปก่อนแก้ที่หน้าจอเห็น (เปลี่ยน/เอารูปออกทั้งช่อง) · ไม่ตรงกับของจริงตอนบันทึก = มีคนแก้รูปพร้อมกัน → ปฏิเสธ (ไม่เขียนทับรูปที่เพิ่งเพิ่ม)
+export function photosWas(was, row, fields) {
+  if (was === undefined) return;
+  if (!was || typeof was !== 'object' || Array.isArray(was)) throw new Reject('field', 'photos_was ผิดรูป');
+  Object.keys(was).forEach(function (f) {
+    if (fields.indexOf(f) < 0 || !Array.isArray(was[f])) throw new Reject('field', 'photos_was ผิดรูป');
+    if (JSON.stringify(row[f] || []) !== JSON.stringify(was[f])) throw new Reject('state', 'รูปถูกแก้จากเครื่องอื่นแล้ว — ดึงข้อมูลล่าสุดแล้วลองใหม่');
+  });
+}
+export function photosWasNeed(b, fields) { fields.forEach(function (f) { if (f in b && !(b.photos_was && typeof b.photos_was === 'object' && Array.isArray(b.photos_was[f]))) throw new Reject('field', 'แก้รูปต้องส่งรูปเดิมที่เห็น (photos_was.' + f + ')'); }); }
+export function photosKeep(v, dirs, prev, name) {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || v.length > 12) throw new Reject('field', 'รูป ' + name + ' ผิด');
+  const keep = Array.isArray(prev) ? prev : [];
+  v.forEach(function (p) { if (typeof p !== 'string' || !PHOTO_RE.test(p) || (keep.indexOf(p) < 0 && dirs.indexOf(p.slice(0, 36)) < 0)) throw new Reject('field', 'รูปต้องอยู่ในโฟลเดอร์ของคนทำงาน'); });
   return v.slice();
 }
 export function reqId(v, name) { if (typeof v !== 'string' || !ID_RE.test(v)) throw new Reject('field', 'ไม่มี ' + name); return v; }
@@ -334,7 +353,7 @@ COMMANDS['job-close'] = {
 const EDIT_DRIVER = ['material', 'dest', 'label', 'note', 'bill_no', 'photos_start', 'photos_end', 'truck_id', 'km_t'];
 const EDIT_STAFF = EDIT_DRIVER.concat(['job_type', 'job_date', 'nights', 'start_lat', 'start_lng', 'end_lat', 'end_lng']);
 COMMANDS['job-edit'] = {
-  allow: ['opId', 'job_id'].concat(EDIT_STAFF),
+  allow: ['opId', 'job_id', 'cost_owner', 'photos_was'].concat(EDIT_STAFF),   // cost_owner = เจ้าของเท่านั้น (ตรวจใน run)
   paths: function (b) { return CFG_PATHS.concat(['rc_jobs/' + reqId(b.job_id, 'งาน')]); },
   run: async function (ctx, b) {
     const a = ctx.actor, j0 = jobOrReject(ctx.docs['rc_jobs/' + b.job_id], b.job_id);
@@ -342,23 +361,27 @@ COMMANDS['job-edit'] = {
     if (isVoid(j0)) throw new Reject('state', 'งานนี้ถูกยกเลิกแล้ว');
     const fields = Object.keys(b).filter(function (k) { return k !== 'opId' && k !== 'job_id'; });
     if (!fields.length) throw new Reject('field', 'ไม่มีอะไรให้แก้');
-    const allowed = isStaff(a) ? EDIT_STAFF : EDIT_DRIVER;
+    const allowed = isOwner(a) ? EDIT_STAFF.concat(['cost_owner', 'photos_was']) : isStaff(a) ? EDIT_STAFF.concat(['photos_was']) : EDIT_DRIVER;
     const bad = fields.filter(function (k) { return allowed.indexOf(k) < 0; });
     if (bad.length) throw new Reject('field', 'แก้ช่องนี้ไม่ได้: ' + bad.join(', '));
+    if (isStaff(a)) photosWasNeed(b, ['photos_start', 'photos_end']);   // เจ้าของ/แอดมินแทนที่ช่องรูป = ต้องบอกรูปเดิมที่เห็น
+    photosWas(b.photos_was, j0, ['photos_start', 'photos_end']);
     const j = Object.assign({}, j0);
     if ('material' in b) j.material = str(b.material, 100, 'สินค้า');
     if ('dest' in b) j.dest = destVal(b.dest);
     if ('label' in b) j.label = str(b.label, 200, 'ชื่องาน') ?? '';
     if ('note' in b) j.note = str(b.note, 1000, 'หมายเหตุ') ?? '';
     if ('bill_no' in b) j.bill_no = str(b.bill_no, 60, 'เลขบิล');
-    if ('photos_start' in b) j.photos_start = photos(b.photos_start, j0.emp_id, 'เริ่มงาน');
-    if ('photos_end' in b) j.photos_end = photos(b.photos_end, j0.emp_id, 'ปิดงาน');
+    const pdirs = staffPhotoDirs(a, j0.emp_id);
+    if ('photos_start' in b) j.photos_start = photosKeep(b.photos_start, pdirs, j0.photos_start, 'เริ่มงาน');
+    if ('photos_end' in b) j.photos_end = photosKeep(b.photos_end, pdirs, j0.photos_end, 'ปิดงาน');
     if ('km_t' in b) {
       j.km_t = nonNegInt(b.km_t, 100000, 'กม.');
       if (isStaff(a)) j.km_manual = true;   // เจ้าของ/แอดมินตั้งเอง = ระบบไม่คิดทับ
       else { if (j0.km_manual || straightKmT(routePoints(j0, await stopsOf(ctx, j0.id))) !== null) throw new Reject('field', 'ระยะทางคิดจากพิกัดอัตโนมัติ คนขับแก้เองไม่ได้ (ให้เจ้าของแก้)'); j.km_auto = false; }
     }
     if ('nights' in b) j.nights = nonNegInt(b.nights, 60, 'คืน');
+    if ('cost_owner' in b) { if (b.cost_owner !== null && b.cost_owner !== 'rc' && b.cost_owner !== 'ts') throw new Reject('field', 'บริษัทที่ออกค่าแรงไม่ถูกต้อง'); j.cost_owner = b.cost_owner; }   // null = ตามค่าอัตโนมัติ
     ['start_lat', 'end_lat'].forEach(function (f) { if (f in b) j[f] = coord(b[f], -90, 90, f); });
     ['start_lng', 'end_lng'].forEach(function (f) { if (f in b) j[f] = coord(b[f], -180, 180, f); });
     if (!('km_t' in b) && !sameXY(j0, j)) applyAutoKm(j, routePoints(j, await stopsOf(ctx, j.id)));
@@ -384,8 +407,8 @@ COMMANDS['job-edit'] = {
     const before = {}; before[j.id] = j0;
     const pw = [];
     assertDistinct([j.photos_start, j.photos_end], [j0.photos_start, j0.photos_end]);
-    if ('photos_start' in b) await bindPhotos(ctx, j0.emp_id, j.photos_start, j0.photos_start, 'jobs', j.id, 'photos_start', pw);
-    if ('photos_end' in b) await bindPhotos(ctx, j0.emp_id, j.photos_end, j0.photos_end, 'jobs', j.id, 'photos_end', pw);
+    if ('photos_start' in b) await bindPhotosDirs(ctx, pdirs, j.photos_start, j0.photos_start, 'jobs', j.id, 'photos_start', pw);
+    if ('photos_end' in b) await bindPhotosDirs(ctx, pdirs, j.photos_end, j0.photos_end, 'jobs', j.id, 'photos_end', pw);
     const writes = await settle(ctx, before, keys, days, pw, []);
     const saved = days[k1].find(function (x) { return x.id === j.id; });
     return { writes: writes, result: { job_id: j.id, price_st: saved.price_st, priced: saved.priced } };
@@ -500,6 +523,18 @@ COMMANDS['job-unvoid'] = {
 
 // ---------- จุดแวะ ----------
 function stopOrReject(doc, id) { if (!doc) throw new Reject('not_found', 'ไม่พบจุดแวะ'); const s = Object.assign({}, doc); s.id = id; Object.defineProperty(s, '_updateTime', { value: doc._updateTime, enumerable: false }); return s; }
+// รูปจุดแวะ (คุณหลิง 9 ธ.ค. 69: เจ้าของ/แอดมินเพิ่มจุดแวะ + รูปให้งานของคนขับ) · รูปที่เจ้าของถ่ายอยู่โฟลเดอร์เจ้าของ (ช่องอัปออกให้โฟลเดอร์คนขอเท่านั้น)
+//   คนขับ = โฟลเดอร์คนขับของงานเท่านั้น (เหมือนเดิม) · staff = โฟลเดอร์คนขับของงาน + โฟลเดอร์ตัวเอง · ผูกรูปแยกตามโฟลเดอร์ (bindPhotos ตรวจช่อง/เครื่องของเจ้าของโฟลเดอร์)
+// โฟลเดอร์รูปที่รับได้: ของคนทำงาน + (เจ้าของ/แอดมิน) โฟลเดอร์ตัวเอง — เปลี่ยนรูป/แนบรูปแทนคนขับแบบแอปเดิม
+export function staffPhotoDirs(a, ownerEmp) { return isStaff(a) && a.emp && a.emp !== ownerEmp ? [ownerEmp, a.emp] : [ownerEmp]; }
+function stopPhotoDirs(a, j0) { return staffPhotoDirs(a, j0.emp_id); }
+export async function bindPhotosDirs(ctx, dirs, list, old, tbl, rowId, field, pw) {
+  for (const d of dirs) {
+    const mine = function (p) { return typeof p === 'string' && p.slice(0, 36) === d; };
+    await bindPhotos(ctx, d, (list || []).filter(mine), (old || []).filter(mine), tbl, rowId, field, pw);
+  }
+}
+async function bindStopPhotos(ctx, dirs, list, old, rowId, pw) { return bindPhotosDirs(ctx, dirs, list, old, 'job_stops', rowId, 'photos', pw); }
 async function stopSettle(ctx, j0, stopWrites, logs, more) {
   const st = await stopsOf(ctx, j0.id);
   stopWrites.forEach(function (s) { replaceIn(st, s.after); });   // ใช้ค่าหลังแก้ในหน่วยความจำ
@@ -524,17 +559,17 @@ COMMANDS['stop-add'] = {
     if (existing.length >= STOP_MAX) throw new Reject('limit', 'จุดแวะครบ ' + STOP_MAX + ' จุดแล้ว (นับรวมที่ยกเลิก) ติดต่อเจ้าของ');
     const id = crypto.randomUUID();
     const s = { job_id: j0.id, emp_id: j0.emp_id, seq: existing.reduce(function (m, x) { return Math.max(m, x.seq || 0); }, 0) + 1, lat: coord(b.lat, -90, 90, 'lat') ?? null, lng: coord(b.lng, -180, 180, 'lng') ?? null,
-      material: str(b.material, 100, 'สินค้า') ?? null, note: str(b.note, 500, 'หมายเหตุ') ?? null, photos: photos(b.photos, j0.emp_id, 'จุดแวะ') || [],
+      material: str(b.material, 100, 'สินค้า') ?? null, note: str(b.note, 500, 'หมายเหตุ') ?? null, photos: photos(b.photos, stopPhotoDirs(a, j0), 'จุดแวะ') || [],
       pay_st: pay, void: null, at: ctx.now, created_at: ctx.now, created_by: a.emp };
     const after = Object.assign({ id: id }, s);
-    const pw = []; await bindPhotos(ctx, j0.emp_id, s.photos, [], 'job_stops', id, 'photos', pw);
+    const pw = []; await bindStopPhotos(ctx, stopPhotoDirs(a, j0), s.photos, [], id, pw);
     const drv = (await tGet(ctx.env, ctx.tx, ['rc_employees/' + j0.emp_id]))['rc_employees/' + j0.emp_id];
     pw.push(newStop(ctx, j0, s, drv));
     return stopSettle(ctx, j0, [{ after: after, write: wSet('rc_job_stops/' + id, s, { mustNotExist: true }) }], [{ tbl: 'job_stops', action: 'add', row: id, changed: null, snap: s }], pw);
   }
 };
 COMMANDS['stop-edit'] = {
-  allow: ['opId', 'stop_id', 'lat', 'lng', 'material', 'note', 'photos', 'pay_st'],
+  allow: ['opId', 'stop_id', 'lat', 'lng', 'material', 'note', 'photos', 'pay_st', 'photos_was'],
   paths: function (b) { return CFG_PATHS.concat(['rc_job_stops/' + reqId(b.stop_id, 'จุดแวะ')]); },
   run: async function (ctx, b) {
     const a = ctx.actor, s0 = stopOrReject(ctx.docs['rc_job_stops/' + b.stop_id], b.stop_id);
@@ -543,13 +578,21 @@ COMMANDS['stop-edit'] = {
     canTouchStops(a, j0, bkkDate(ctx.nowMs));
     if (isVoid(s0)) throw new Reject('state', 'จุดแวะนี้ถูกยกเลิกแล้ว');
     if ('pay_st' in b && !isOwner(a)) throw new Reject('field', 'แก้ค่าจุดแวะได้เฉพาะเจ้าของ');
+    if ('photos_was' in b && !isStaff(a)) throw new Reject('field', 'แก้ช่องนี้ไม่ได้: photos_was');
+    if (isStaff(a)) photosWasNeed(b, ['photos']);   // เจ้าของ/แอดมินแทนที่รูปจุดแวะ = ต้องบอกรูปเดิมที่เห็น
+    photosWas(b.photos_was, s0, ['photos']);
     const s = Object.assign({}, s0);
     if ('lat' in b) s.lat = coord(b.lat, -90, 90, 'lat'); if ('lng' in b) s.lng = coord(b.lng, -180, 180, 'lng');
     if ('material' in b) s.material = str(b.material, 100, 'สินค้า'); if ('note' in b) s.note = str(b.note, 500, 'หมายเหตุ');
-    if ('photos' in b) s.photos = photos(b.photos, j0.emp_id, 'จุดแวะ');
+    if ('photos' in b) {
+      const dirs = stopPhotoDirs(a, j0), old = s0.photos || [];
+      s.photos = photos(b.photos, dirs.concat(old.map(function (p) { return String(p).slice(0, 36); })), 'จุดแวะ');
+      // รูปเดิมของจุดนี้ (โฟลเดอร์ใดก็ได้) คงไว้ได้ · รูปใหม่ต้องมาจากโฟลเดอร์ที่ผู้แก้แนบได้เท่านั้น (แล้วผูก/ตรวจช่องใน bindStopPhotos)
+      s.photos.forEach(function (p) { if (old.indexOf(p) < 0 && dirs.indexOf(p.slice(0, 36)) < 0) throw new Reject('field', 'รูปต้องอยู่ในโฟลเดอร์ของคนทำงาน'); });
+    }
     if ('pay_st' in b) s.pay_st = nonNegInt(b.pay_st, 10000000, 'ค่าจุดแวะ');
     const ch = diff(s0, s, ['id']); if (!Object.keys(ch).length) throw new Reject('field', 'ไม่มีอะไรเปลี่ยน');
-    const pw = []; if ('photos' in b) await bindPhotos(ctx, j0.emp_id, s.photos, s0.photos, 'job_stops', s0.id, 'photos', pw);
+    const pw = []; if ('photos' in b) await bindStopPhotos(ctx, stopPhotoDirs(a, j0), s.photos, s0.photos, s0.id, pw);
     return stopSettle(ctx, j0, [{ after: s, write: wSet('rc_job_stops/' + s0.id, strip(s), { updateTime: s0._updateTime }) }], [{ tbl: 'job_stops', action: 'edit', row: s0.id, changed: ch, snap: null }], pw);
   }
 };

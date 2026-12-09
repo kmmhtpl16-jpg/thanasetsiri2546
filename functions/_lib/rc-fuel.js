@@ -9,7 +9,7 @@ import * as M from './rc-money.js';
 import { Reject, tGet, tQuery, wSet, wLog, diff } from './rc-store.js';
 import { isStaff, isOwner } from './rc-auth.js';
 import * as N from './rc-notify.js';
-import { bkkDate, addDays, validDate, str, coord, nonNegInt, photos, reqId, reason, CFG_PATHS, strip } from './rc-jobs.js';
+import { bkkDate, addDays, validDate, str, coord, nonNegInt, photos, reqId, reason, CFG_PATHS, strip, staffPhotoDirs, bindPhotosDirs, photosKeep, photosWas, photosWasNeed } from './rc-jobs.js';
 
 const TRUCK_LIMIT = 500;            // เพดานอ่าน: เอกสารน้ำมันต่อคัน (รวมที่ยกเลิก) ที่อ่านได้ในธุรกรรมเดียว — เกิน = ปฏิเสธ ไม่คิดจากข้อมูลไม่ครบ
 const TRUCK_MAX = 400;              // เพดานเพิ่ม/ย้ายเข้า (รวมที่ยกเลิก) < เพดานอ่าน · งบเขียนแย่สุด = 400 ใบ + ประวัติ 3 + ล็อก 2 + op 1 < 450
@@ -121,7 +121,7 @@ FUEL_COMMANDS['fuel-add'] = {
 const EDIT_DRIVER = ['truck_id', 'note', 'lat', 'lng', 'photos_receipt', 'photos_odo'];   // fuel_guard_edit: ห้ามเฉพาะเงิน/ราคา/เลขไมล์/แหล่ง/วันที่/คน
 const EDIT_STAFF = ['truck_id', 'note', 'fuel_date', 'amount_st', 'price_per_l_st', 'odo', 'source', 'lat', 'lng', 'photos_receipt', 'photos_odo'];
 FUEL_COMMANDS['fuel-edit'] = {
-  allow: ['opId', 'fuel_id'].concat(EDIT_STAFF),
+  allow: ['opId', 'fuel_id', 'photos_was'].concat(EDIT_STAFF),
   paths: function (b) { return CFG_PATHS.concat(['rc_fuel/' + reqId(b.fuel_id, 'รายการ')]); },
   run: async function (ctx, b) {
     const a = ctx.actor, cfg = cfgOf(ctx.docs), today = bkkDate(ctx.nowMs);
@@ -135,6 +135,9 @@ FUEL_COMMANDS['fuel-edit'] = {
       const bad = fields.filter(function (k) { return EDIT_DRIVER.indexOf(k) < 0; });
       if (bad.length) throw new Reject('field', 'คนขับแก้ได้แค่ทะเบียนรถกับหมายเหตุ ส่วนจำนวนเงิน ราคาต่อลิตร เลขไมล์ และแหล่งเติม ต้องให้เจ้าของแก้');
     }
+    if (b.photos_was !== undefined && !isStaff(a)) throw new Reject('field', 'แก้ช่องนี้ไม่ได้: photos_was');
+    if (isStaff(a)) photosWasNeed(b, ['photos_receipt', 'photos_odo']);
+    photosWas(b.photos_was, f0, ['photos_receipt', 'photos_odo']);
     const f = Object.assign({}, f0);
     if ('truck_id' in b) f.truck_id = truckOk(cfg, b.truck_id);
     if ('note' in b) f.note = str(b.note, 500, 'หมายเหตุ') ?? '';
@@ -144,8 +147,9 @@ FUEL_COMMANDS['fuel-edit'] = {
     if ('odo' in b) f.odo = nonNegInt(b.odo, 9999999, 'เลขไมล์');
     if ('source' in b) { if (SOURCES.indexOf(b.source) < 0) throw new Reject('field', 'แหล่งเติมไม่ถูกต้อง'); f.source = b.source; }
     if ('lat' in b) f.lat = coord(b.lat, -90, 90, 'lat'); if ('lng' in b) f.lng = coord(b.lng, -180, 180, 'lng');
-    if ('photos_receipt' in b) f.photos_receipt = photos(b.photos_receipt, f0.emp_id, 'ใบเสร็จ');
-    if ('photos_odo' in b) f.photos_odo = photos(b.photos_odo, f0.emp_id, 'เลขไมล์');
+    const pdirs = staffPhotoDirs(a, f0.emp_id);   // เจ้าของ/แอดมินเปลี่ยนรูปด้วยรูปที่ตัวเองถ่ายได้ (แบบแอปเดิม)
+    if ('photos_receipt' in b) f.photos_receipt = photosKeep(b.photos_receipt, pdirs, f0.photos_receipt, 'ใบเสร็จ');
+    if ('photos_odo' in b) f.photos_odo = photosKeep(b.photos_odo, pdirs, f0.photos_odo, 'เลขไมล์');
     // ไล่สายคันเดิม (+ คันใหม่ถ้าย้ายรถ) ในธุรกรรมเดียว
     const trucks = f.truck_id === f0.truck_id ? [f0.truck_id] : [f0.truck_id, f.truck_id];
     const all = {}; for (const t of trucks) all[t] = await loadTruck(ctx, t);
@@ -159,8 +163,8 @@ FUEL_COMMANDS['fuel-edit'] = {
     const c = chain[f.id] || {};
     const pw = [];
     assertDistinct([f.photos_receipt, f.photos_odo], [f0.photos_receipt, f0.photos_odo]);
-    if ('photos_receipt' in b) await bindPhotos(ctx, f0.emp_id, f.photos_receipt, f0.photos_receipt, 'fuel', f.id, 'photos_receipt', pw);
-    if ('photos_odo' in b) await bindPhotos(ctx, f0.emp_id, f.photos_odo, f0.photos_odo, 'fuel', f.id, 'photos_odo', pw);
+    if ('photos_receipt' in b) await bindPhotosDirs(ctx, pdirs, f.photos_receipt, f0.photos_receipt, 'fuel', f.id, 'photos_receipt', pw);
+    if ('photos_odo' in b) await bindPhotosDirs(ctx, pdirs, f.photos_odo, f0.photos_odo, 'fuel', f.id, 'photos_odo', pw);
     // แจ้งแก้รายการเติมน้ำมัน (แบบ tg_fix_fuel) — เฉพาะช่องที่มีผลกับเงิน/การเทียบ
     const drv = f0.emp_id === a.emp ? ctx.docs['rc_employees/' + a.emp] : (await tGet(ctx.env, ctx.tx, ['rc_employees/' + f0.emp_id]))['rc_employees/' + f0.emp_id];
     const nw = N.editFuel(ctx, f0, f, drv, litersC(f), N.minLitersC(cfg.settings)); if (nw) pw.push(nw);
