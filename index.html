@@ -526,7 +526,10 @@ html.mb #mbpCyc .mb-p-fld{display:none;}
 .slp-tag{font-size:11px;background:#e0ecff;color:#1d4ed8;border-radius:6px;padding:1px 6px;}
 .slp-tag.no{background:#fef3c7;color:#92400e;}
 .slp-cell{display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;max-width:110px;vertical-align:top;}
-.slp-tagpn{background:#fff;color:#1f2937;padding:12px 14px;max-height:48vh;overflow:auto;font:14px sans-serif;}
+.slp-tagpn{background:#fff;color:#1f2937;padding:12px 14px 0;max-height:48vh;overflow:auto;-webkit-overflow-scrolling:touch;flex-shrink:0;font:14px sans-serif;}
+/* ปุ่มบันทึกติดล่างแผงเสมอ (คุณหลิง 10 ธ.ค. 69 — เดิมปุ่มอยู่ท้ายรายชื่อ ตกขอบจอมือถือ) */
+.slp-ft{position:sticky;bottom:0;background:#fff;margin:0 -14px;padding:8px 14px calc(env(safe-area-inset-bottom,0px) + 10px);border-top:1px solid #e5e7eb;box-shadow:0 -4px 10px rgba(0,0,0,.06);}
+.slp-ft button{display:block;width:100%;height:48px;border:0;border-radius:10px;background:#2563eb;color:#fff;font:600 16px sans-serif;}
 .slp-tagpn label{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid #e5e7eb;}
 .slp-tagpn label input{width:20px;height:20px;}
 .slp-tagpn .amt{margin-left:auto;font-family:monospace;}
@@ -8543,7 +8546,8 @@ function _slipTagPanel(key, i){
   if(sug.why==='one') h+='<div class="sug">✓ ระบบเลือกให้ (วันนี้เบิกคนเดียว) — ตรวจแล้วกดบันทึก</div>';
   else if(sug.why==='saved') h+='<div class="sug">✓ ติดชื่อแล้ว'+(s.empsBy?(' โดย '+escHtml(String(s.empsBy).replace('@sand.local',''))):'')+'</div>';
   else if(cands.length) h+='<div style="color:#92400e;font-size:12.5px;margin:4px 0">ยังไม่ติดชื่อ — ติ๊กคนที่อยู่ในสลิปนี้ (ติ๊กได้หลายคน = โอนรวม)</div>';
-  if(cands.length) h+='<button type="button" data-tagsave="1" style="margin-top:8px;height:42px;border:0;border-radius:10px;padding:0 16px;background:#2563eb;color:#fff;font:600 15px sans-serif">บันทึกชื่อในสลิป</button>';
+  if(cands.length) h+='<div class="slp-ft"><button type="button" data-tagsave="1">บันทึกชื่อในสลิป</button></div>';
+  else h+='<div style="height:calc(env(safe-area-inset-bottom,0px) + 12px)"></div>';
   return h;
 }
 function prSlipShrink(file){
