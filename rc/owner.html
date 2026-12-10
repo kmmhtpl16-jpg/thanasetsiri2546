@@ -108,6 +108,29 @@ button,input,select,textarea{font:inherit; color:inherit}
 .rc-emb .rc-code{font-size:46px; font-weight:700; letter-spacing:12px}
 .rc-emb .stack{gap:8px}
 .rc-emb .rc-row + .btn{margin-top:10px}
+/* ยอดของฉัน: ก้อนพับได้ + รายการเบิก (9 ธ.ค. 69) */
+details.fold{margin-top:18px; border:1px solid var(--line); border-radius:var(--r); background:var(--surface)}
+details.fold > summary{list-style:none; cursor:pointer; display:flex; align-items:center; gap:10px; padding:13px 15px; min-height:48px}
+details.fold > summary::-webkit-details-marker{display:none}
+details.fold > summary::after{content:"แตะเพื่อเปิด ▾"; margin-left:auto; font-size:13px; color:var(--ink3); white-space:nowrap}
+details.fold[open] > summary::after{content:"ปิด ▴"}
+details.fold > summary .fold-sub{font-size:13px; color:var(--ink2)}
+details.fold[open]{padding:0 12px 12px}
+details.fold[open] > summary{padding:13px 3px}
+.wdcard{margin-top:14px; border:1px solid var(--line); border-radius:var(--r); background:var(--surface); overflow:hidden}
+.wdcard .wd-h{display:flex; align-items:center; gap:8px; padding:12px 15px; font-weight:600; border-bottom:1px solid var(--line)}
+.wdcard .wd-h .r{margin-left:auto; font-family:"IBM Plex Mono",monospace; font-variant-numeric:tabular-nums}
+.wdcard .wd-r{display:flex; align-items:center; gap:10px; padding:11px 15px; border-bottom:1px solid var(--line)}
+.wdcard .wd-r:last-of-type{border-bottom:0}
+.wdcard .wd-d{flex:1; min-width:0}
+.wdcard .wd-d b{font-weight:600}
+.wdcard .wd-k{display:inline-block; margin-left:6px; font-size:12px; padding:1px 8px; border-radius:99px; background:var(--surface2); color:var(--ink2)}
+.wdcard .wd-k.s{background:color-mix(in srgb, #2e7d32 14%, transparent); color:#2e7d32}
+.wdcard .wd-a{font-family:"IBM Plex Mono",monospace; font-variant-numeric:tabular-nums; font-weight:600; white-space:nowrap}
+.wdcard .wd-no{font-size:12px; color:var(--ink3); white-space:nowrap}
+.wdcard .wd-f{padding:10px 15px; font-size:13px; color:var(--ink2); background:var(--surface2)}
+.tile.wdleft .v{color:#2e7d32}
+@media (max-width:480px){#yearTable{font-size:12px; letter-spacing:-.02em} #yearTable th,#yearTable td{padding:8px 4px} details.fold[open]{padding:0 4px 10px} details.fold[open] > summary{padding:13px 8px}}
 .rc-emb .btn{white-space:normal}
 .scat-n{margin-left:auto; background:rgba(255,255,255,.25); border-radius:999px; padding:2px 11px; font-size:13.5px; font-weight:600; white-space:nowrap}
 .scat-n:empty{display:none}
@@ -714,13 +737,18 @@ select.month{width:auto; padding:9px 12px; font-size:15px}
         <select id="minePick" class="month"></select>
       </div>
       <div class="tiles" id="myTiles" style="margin-top:10px"></div>
-      <div class="sec-title">รายการงาน</div>
-      <div class="card" id="myJobs"></div>
-      <button class="btn block hidden" id="mineMore" style="margin-top:12px">ดูรายการเพิ่ม</button>
-
-      <div class="sec-title">สรุปทั้งปี <span class="num" id="yearLabel"></span></div>
-      <div class="tiles" id="yearTiles"></div>
-      <div class="tablewrap" style="margin-top:12px"><table id="yearTable"></table></div>
+      <!-- หน้าตาเดียวกับ index.html (แอปคนขับ) · ใช้ในโหมดลองดูหน้าจอ -->
+      <div id="myWd"></div>
+      <details class="fold" id="foldJobs">
+        <summary><span class="sec-title" style="margin:0">รายการงาน</span><span class="fold-sub" id="foldJobsSub"></span></summary>
+        <div class="card" id="myJobs"></div>
+        <button class="btn block hidden" id="mineMore" style="margin-top:12px">ดูรายการเพิ่ม</button>
+      </details>
+      <details class="fold" id="foldYear">
+        <summary><span class="sec-title" style="margin:0">สรุปทั้งปี <span class="num" id="yearLabel"></span></span><span class="fold-sub" id="foldYearSub"></span></summary>
+        <div class="tiles" id="yearTiles"></div>
+        <div class="tablewrap" style="margin-top:12px"><table id="yearTable"></table></div>
+      </details>
     </section>
 
     <!-- ========== DRIVER: fuel ========== -->

@@ -2070,14 +2070,14 @@ function prvEnter(empId){
   if(SYNC_TIMER){ clearTimeout(SYNC_TIMER); SYNC_TIMER=null; runSync(); }
   if(!PRV.on) PRV.real=me;
   PRV.on=true; me=who;
-  prvClearDrafts(); prvHeadPaint();
+  prvClearDrafts(); pvmReset(); prvHeadPaint();
   go(isStaff(me) ? "today" : "home");
   toast("กำลังดูหน้าจอของ "+me.name+" · กดลองได้ ไม่บันทึกจริง", 3200);
 }
 function prvExit(){
   if(!PRV.on) return;
   me=PRV.real; PRV.real=null; PRV.on=false;
-  prvClearDrafts(); prvHeadPaint();
+  prvClearDrafts(); pvmReset(); prvHeadPaint();
   /* ของที่กดเล่นไว้ยังอยู่ในหน่วยความจำ — ดึงของจริงมาทับให้หมดทุกตาราง */
   setBusy(true);
   bootstrap().then(function(){
@@ -4853,6 +4853,123 @@ function renderMyYear(){
     tile("เบี้ยเลี้ยงทั้งปี", baht(totAllow), workedMonths+" เดือนที่มีงาน") +
     tile("ระยะทางทั้งปี", totKm.toFixed(0), "กิโลเมตร");
 }
+/* =============== หน้า "ยอดของฉัน" ในโหมดลองดูหน้าจอคนขับ (10 ธ.ค. 69 · คุณหลิงสั่ง) ===============
+   Why: คนขับใช้ rc-driver.js แต่โหมดลองวาดด้วยไฟล์นี้ → หน้ายอดของคนขับเปลี่ยนแล้วโหมดลองไม่เปลี่ยนตาม
+   How: ยอดเงิน/รายการเบิก/สลิป ขอจากตัวกลางด้วย view-earnings / view-wd-slip (เจ้าของเท่านั้น · เรียกสูตรของคนขับตัวเดิม)
+   **หน้าตาต้องเหมือน renderMine/renderMyWd/renderMyYear ใน rc-driver.js — แก้ที่นั่นต้องแก้ที่นี่ด้วย** (มีเทสต์เทียบข้อความสองหน้า)
+   ยอดและรูปสลิปอยู่ในหน่วยความจำเท่านั้น · เปลี่ยนคน/ออกจากโหมด = ล้างทันที ผลที่มาช้าไม่วาดทับ */
+var PVM={gen:0, earn:{}, at:{}, img:{}, yr:false};
+var TH_MS=["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
+function pvmReset(){
+  PVM={gen:PVM.gen+1, earn:{}, at:{}, img:{}, yr:false};
+  ["myTiles","myWd","myJobs","yearTiles","yearTable","foldJobsSub","foldYearSub"].forEach(function(k){ $(k).innerHTML=""; });
+  $("foldJobs").open=false; $("foldYear").open=false; mineLimit=10;
+  lbClose(); $("lbBox").innerHTML=""; lbArr=[];   /* รูปสลิปที่เปิดค้าง (Codex r1 ข้อ 1) */
+}
+function pvmGet(m){
+  var g=PVM.gen, e=PVM.earn[m];
+  if(e && (e._p || Date.now()-(PVM.at[m]||0) < 30000)) return e._p || Promise.resolve(e);
+  var done=function(r){ if(g!==PVM.gen) return null; PVM.at[m]=Date.now(); return (PVM.earn[m]=r||{ok:false}); };
+  var p=RC.read("view-earnings",{ym:m, emp:me.id}).then(done, function(){ return done({ok:false, code:"offline"}); });
+  PVM.earn[m]=Object.assign({ok:false}, e||{}, {_p:p});
+  return p;
+}
+function pvmSt(st){ return baht(Number(st||0)/100); }
+function pvmAllow(r){ return Math.max(0,(r.allowanceSt||0)-(r.deductSt||0)); }
+function pvmWdSum(w){ return (w.advanceSt||0)+(w.settleSt||0); }
+function pvmMine(m, list){
+  var g=PVM.gen, r=PVM.earn[m], wait=list.filter(function(j){ return !j.priced; }).length, days=uniqDays(list), h="";
+  if(!r || (!r._p && Date.now()-(PVM.at[m]||0)>=30000)){
+    pvmGet(m).then(function(){ if(g===PVM.gen && PRV.on && tab==="mine" && $("minePick").value===m) renderMine(); });
+    r=PVM.earn[m];
+  }
+  if(!r.ok){
+    h=tile("รวมรับเดือนนี้", r._p?"…":"–", r._p?"กำลังโหลดยอด":esc(r.code==="offline"?"ต้องต่อเน็ตเพื่อดูยอดเงิน":"ดูยอดไม่ได้ "+(r.error||"")), true)+
+      tile("วันที่ออกงาน", days, "วันในเดือนนี้");
+  } else {
+    h=tile("รวมรับเดือนนี้", pvmSt(r.totalSt), "ค่าเที่ยว + เบี้ยเลี้ยง", true)+
+      tile("ค่าเที่ยว", pvmSt(r.jobPaySt), (r.jobCount||0)+" งาน"+(wait?" · รอราคา "+wait:""))+
+      tile("เบี้ยเลี้ยง", pvmSt(pvmAllow(r)), r.leaveDays?"เต็ม "+pvmSt(r.allowanceSt)+" · ลา "+r.leaveDays+" วัน หัก "+pvmSt(r.deductSt):"ไม่มีวันลา")+
+      tile("วันที่ออกงาน", days, "วันในเดือนนี้");
+    var w=r.wd;
+    if(w && w.linked){
+      var st=pvmWdSum(w), n=(w.advanceN||0)+(w.settleN||0);
+      h+=tile("เบิกแล้ว", pvmSt(st), n?n+" ครั้ง · ดูรายการด้านล่าง":"ยังไม่ได้เบิกเดือนนี้")+
+         '<div class="tile wdleft"><div class="k">เหลือรับ (ประมาณ)</div><div class="v">'+pvmSt((r.totalSt||0)-st)+'</div><div class="s">รวมรับ − เบิก · ก่อนหักอื่น ๆ</div></div>';
+    } else h+=tile("ยอดเบิก", "–", w && w.linked===false?"ยังไม่ได้จับคู่ชื่อกับหน้าเงินเดือน (แจ้งเจ้าของ)":"ดูไม่ได้ตอนนี้ ลองใหม่ภายหลัง");
+  }
+  $("myTiles").innerHTML=h;
+  pvmWd(m, r.ok?r.wd:null);
+  $("foldJobsSub").textContent=list.length+" งาน";
+  pvmYear();
+}
+function pvmDate(d){ return /^\d{4}-\d{2}-\d{2}$/.test(String(d||"")) ? esc(fmtDate(d)) : "ไม่ระบุวันที่"; }
+function pvmWd(m, w){
+  var box=$("myWd");
+  if(!w || !w.linked || !Array.isArray(w.items)){ box.innerHTML=""; return; }
+  var slips=Array.isArray(w.slips)?w.slips:null, by={}, used={};
+  (slips||[]).forEach(function(x){ var k=x.c?"c:"+x.c:"d:"+x.d; (by[k]=by[k]||[]).push(x.id); });
+  var btn=function(k){ return '<button class="btn sm ghost" type="button" data-slip="'+esc(k)+'">🧾 สลิป'+(by[k].length>1?" "+by[k].length:"")+'</button>'; };
+  var h='<div class="wdcard"><div class="wd-h">💵 รายการเบิก '+esc(fmtMonth(m))+'<span class="r">รวม '+pvmSt(pvmWdSum(w))+'</span></div>';
+  if(!w.items.length) h+='<div class="wd-r"><div class="wd-d hint">ยังไม่มีรายการเบิกเดือนนี้</div></div>';
+  w.items.forEach(function(it){
+    var k=it.k==="s"?(it.p?"c:"+it.p:""):(it.d?"d:"+it.d:""), has=!!(k && by[k]);
+    if(has) used[k]=1;
+    h+='<div class="wd-r"><div class="wd-d"><b>'+pvmDate(it.d)+'</b>'+
+       (it.k==="s"?'<span class="wd-k s">จ่ายปิดงวด'+(it.p==="1-15"?" 1–15":it.p==="16-end"?" 16–สิ้นเดือน":"")+'</span>':'<span class="wd-k">เบิก</span>')+'</div>'+
+       (has?btn(k):'<span class="wd-no">'+(slips?"ยังไม่มีสลิป":"")+'</span>')+'<span class="wd-a">'+pvmSt(it.st)+'</span></div>';
+  });
+  Object.keys(by).forEach(function(k){
+    if(used[k]) return;
+    h+='<div class="wd-r"><div class="wd-d"><b>'+(k.charAt(0)==="d"?pvmDate(k.slice(2)):"งวด "+(k==="c:1-15"?"1–15":"16–สิ้นเดือน"))+'</b><span class="wd-k">สลิป</span></div>'+btn(k)+'</div>';
+  });
+  h+='<div class="wd-f">ยอดเบิกมาจากโปรแกรมเงินเดือน (ท่าทราย)'+(slips?" · กด 🧾 เพื่อดูสลิปโอน":" · ดูสลิปไม่ได้ตอนนี้")+'</div></div>';
+  box.innerHTML=h;
+  box.querySelectorAll("[data-slip]").forEach(function(b){ b.onclick=function(){ pvmSlips(by[b.getAttribute("data-slip")]||[], b); }; });
+}
+function pvmSlips(ids, b){
+  var g=PVM.gen, emp=me.id, t=b.textContent; b.disabled=true; b.textContent="กำลังเปิด…";
+  Promise.all(ids.map(function(id){
+    if(PVM.img[id]) return PVM.img[id];
+    return RC.read("view-wd-slip",{id:id, emp:emp}).then(function(r){
+      if(!r || !r.ok || typeof r.img!=="string" || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(r.img)) throw new Error((r&&r.error)||"เปิดสลิปไม่ได้");
+      if(g===PVM.gen) PVM.img[id]=r.img;
+      return r.img;
+    });
+  })).then(function(L){ if(g===PVM.gen && PRV.on && tab==="mine" && L.length) zoom(L,0); },
+    function(e){ if(g===PVM.gen) toast("เปิดสลิปไม่ได้: "+((e&&e.message)||"ลองใหม่อีกครั้ง")); })
+   .then(function(){ b.disabled=false; b.textContent=t; });
+}
+function pvmYear(){
+  var g=PVM.gen, y=today().slice(0,4), cur=ym(today()), months=[], miss=[];
+  for(var i=1;i<=12;i++){ var mk=y+"-"+pad(i); if(mk>cur) break; months.push(mk); }
+  var fee=0, allow=0, jobs=0, nights=0, km=0, worked=0, wd=0, known=false, gap=false;
+  var h='<thead><tr><th>เดือน</th><th class="r">งาน</th><th class="r">ค่าเที่ยว</th><th class="r">เบี้ยเลี้ยง</th><th class="r">รวมรับ</th><th class="r">เบิก</th></tr></thead><tbody>';
+  months.forEach(function(mk){
+    var r=PVM.earn[mk], ok=!!(r&&r.ok), any=ok && ((r.jobCount||0)>0 || (r.totalSt||0)>0);
+    if(!r) miss.push(mk);
+    if(any){ worked++; fee+=(r.jobPaySt||0); allow+=pvmAllow(r); jobs+=(r.jobCount||0); }
+    var L=DB.job.filter(function(j){ return j.emp===me.id && ym(j.date)===mk && j.status==="done" && j.priced; });
+    nights+=sum(L,"nights"); km+=sum(L,"km");
+    var dash=ok?"–":(r&&!r._p?"!":"…"), w=ok&&r.wd&&r.wd.linked?r.wd:null, st=w?pvmWdSum(w):0;
+    if(w){ known=true; wd+=st; } else gap=true;
+    if(ok && !any && w && !st && mk!==cur) return;
+    var c=function(v,x){ return '<td class="r num"'+(x||"")+'>'+v+'</td>'; };
+    h+='<tr'+(mk===cur?' style="background:var(--surface2)"':'')+'><td style="white-space:nowrap">'+TH_MS[parseInt(mk.slice(5),10)-1]+'</td>'+
+       c(any?r.jobCount:dash)+c(any?pvmSt(r.jobPaySt):dash)+c(any?pvmSt(pvmAllow(r)):dash)+c(any?pvmSt(r.totalSt):dash,' style="font-weight:600"')+c(w?(st?pvmSt(st):"–"):dash)+'</tr>';
+  });
+  h+='</tbody><tfoot><tr><td>รวมทั้งปี</td><td class="r num">'+jobs+'</td><td class="r num">'+pvmSt(fee)+'</td><td class="r num">'+pvmSt(allow)+'</td><td class="r num">'+pvmSt(fee+allow)+'</td><td class="r num">'+(known?pvmSt(wd)+(gap?"*":""):"–")+'</td></tr></tfoot>';
+  if(known && gap) h='<caption style="caption-side:bottom; text-align:left; padding:8px; font-size:12px; color:var(--ink3)">* ยอดเบิกรวมยังไม่ครบ บางเดือนดูไม่ได้ตอนนี้</caption>'+h;
+  var be=parseInt(y,10)+543;
+  $("yearLabel").textContent=be; $("foldYearSub").textContent="รวมรับ "+pvmSt(fee+allow); $("yearTable").innerHTML=h;
+  $("yearTiles").innerHTML=tile("รวมรับทั้งปี", pvmSt(fee+allow), "ค่าเที่ยว + เบี้ยเลี้ยง ปี "+be, true)+
+    tile("ค่าเที่ยวทั้งปี", pvmSt(fee), jobs+" งาน"+(nights?" · ค้าง "+nights+" คืน":""))+
+    tile("เบี้ยเลี้ยงทั้งปี", pvmSt(allow), worked+" เดือนที่มีงาน")+tile("ระยะทางทั้งปี", km.toFixed(0), "กิโลเมตร");
+  if(!miss.length || PVM.yr) return;
+  PVM.yr=true;   /* ขอทีละเดือน ไม่ยิงพร้อมกัน · เปลี่ยนคน/ออกจากโหมด = หยุดขอเดือนที่เหลือ */
+  miss.reduce(function(p,mk){ return p.then(function(){ return g===PVM.gen && PRV.on ? pvmGet(mk) : null; }); }, Promise.resolve())
+    .then(function(){ if(g!==PVM.gen) return; PVM.yr=false; if(PRV.on && tab==="mine") pvmYear(); });
+}
 function renderMine(){
   monthOptions($("minePick"), true, 3);
   var m=$("minePick").value;
@@ -4862,7 +4979,8 @@ function renderMine(){
   var allow=anyJob ? allowOf(me.id,m) : 0;
   var priced=list.filter(function(j){ return j.priced; });
   var fee=sumPay(priced), wait=list.length-priced.length;
-  $("myTiles").innerHTML=
+  if(PRV.on) pvmMine(m, list);
+  else $("myTiles").innerHTML=
     tile("รวมรับเดือนนี้", baht(fee+allow), "ค่าเที่ยว + เบี้ยเลี้ยง", true) +
     tile("ค่าเที่ยว", baht(fee), list.length+" งาน"+(wait?" · รอราคา "+wait:"")) +
     tile("เบี้ยเลี้ยง", baht(allow), !anyJob?"เดือนนี้ยังไม่มีงาน":(allowNote(m,me.id)+(absNote(me.id,m)?" · "+absNote(me.id,m):""))) +
@@ -4873,7 +4991,7 @@ function renderMine(){
     more.classList.remove("hidden");
     more.textContent="ดูรายการเพิ่ม (เหลืออีก "+(list.length-mineLimit)+")";
   } else more.classList.add("hidden");
-  renderMyYear();
+  if(!PRV.on) renderMyYear();
 }
 function groupTable(tbl,list,keyFn,label,head){
   var g={}; list.forEach(function(j){ var k=keyFn(j); (g[k]=g[k]||[]).push(j); });
