@@ -6,7 +6,7 @@ import * as D from './rc-day.js';
 import { Reject, tGet, tQuery, wSet, wLog, stableJson } from './rc-store.js';
 import { isStaff, isOwner } from './rc-auth.js';
 import { bkkDate, addDays, validDate, str, CFG_PATHS, recalcDays, validRates } from './rc-jobs.js';
-import { thaMyWithdrawals } from './rc-wd.js';
+import { thaMyWithdrawals, thaMySlip } from './rc-wd.js';
 
 // ปฏิทิน/วันลา: เอกสารมีอยู่ = ทุกช่องต้องถูกรูปครบทุกสมาชิก (ผิด = ปฏิเสธ ไม่ข้ามเงียบ ๆ เพราะกระทบวันลา = เงิน)
 function calOf(doc) {
@@ -172,8 +172,27 @@ ADMIN_COMMANDS['my-earnings'] = {
     // ยอดที่เบิกแล้วของเดือนนี้ (หน้าเบิกเงินเดือนท่าทราย · คนในบัตรเท่านั้น) · อ่านไม่ได้ = wd null (ยอดรายได้ยังตอบตามปกติ)
     // จำกัดเวลารวม 8 วิ: ช้า/ค้าง = ไม่โชว์ยอดเบิก แต่ยอดรายได้ต้องกลับไปเสมอ
     let wd = null, tmr = null;
-    try { wd = await Promise.race([thaMyWithdrawals(ctx.env, me, b.ym), new Promise(function (res, rej) { tmr = setTimeout(function () { rej(new Error('wd timeout')); }, 8e3); })]); } catch (err) { wd = null; } finally { if (tmr) clearTimeout(tmr); }
+    try { const dl = Date.now() + 7700; wd = await Promise.race([thaMyWithdrawals(ctx.env, me, b.ym, dl), new Promise(function (res, rej) { tmr = setTimeout(function () { rej(new Error('wd timeout')); }, 8e3); })]); } catch (err) { wd = null; } finally { if (tmr) clearTimeout(tmr); }
     return { writes: [], result: { ym: b.ym, asOf: ctx.now, jobPaySt: x.job_pay_st, jobCount: x.job_count, allowanceSt: x.allowance_st, leaveDays: x.leave_days, deductSt: x.deduct_st, totalSt: x.total_st, wd: wd } };
+  }
+};
+
+// รูปสลิปโอน 1 ใบของคนขับ (9 ธ.ค. 69 · คุณหลิงเลือก "ติดชื่อในสลิป") — อ่านอย่างเดียว · คนขับเท่านั้น · เห็นเฉพาะสลิปที่เจ้าของติดชื่อตัวเอง
+// ไม่มี/ไม่ใช่ของตัวเอง/ยังไม่จับคู่ = ตอบ not_found เหมือนกัน (ไม่บอกว่าสลิปใบนั้นมีอยู่) · อ่านไม่ได้ = retry
+ADMIN_COMMANDS['my-wd-slip'] = {
+  readOnly: true,
+  noCfg: true,
+  allow: ['id'],
+  paths: function () { return []; },
+  run: async function (ctx, b) {
+    if (ctx.actor.role !== 'driver') throw new Reject('forbidden', 'ดูสลิปได้เฉพาะคนขับ');
+    if (typeof b.id !== 'string' || !/^[A-Za-z0-9]{1,40}$/.test(b.id)) throw new Reject('field', 'รหัสสลิปไม่ถูกต้อง');
+    let r = null, tmr = null;
+    try { r = await Promise.race([thaMySlip(ctx.env, ctx.actor.emp, b.id), new Promise(function (res, rej) { tmr = setTimeout(function () { rej(new Error('slip timeout')); }, 9e3); })]); }
+    catch (err) { throw new Reject('retry', 'เปิดสลิปไม่ได้ ลองใหม่อีกครั้ง'); }
+    finally { if (tmr) clearTimeout(tmr); }
+    if (!r) throw new Reject('not_found', 'ไม่พบสลิปนี้');
+    return { writes: [], result: { img: r.img, w: r.w, h: r.h } };
   }
 };
 
