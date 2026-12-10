@@ -196,6 +196,30 @@ ADMIN_COMMANDS['my-wd-slip'] = {
   }
 };
 
+// โหมดลองดูหน้าจอคนขับ (10 ธ.ค. 69 · คุณหลิงสั่ง) — เจ้าของเท่านั้น · อ่านอย่างเดียว
+// เรียกคำสั่งของคนขับตัวเดิมแทนคนที่เลือก → ตัวเลข/สลิปตรงกับที่คนขับเห็นเสมอ (ไม่มีสูตรชุดที่สอง)
+// ตรวจสิทธิ์เจ้าของก่อนอ่านข้อมูลใด ๆ · คนที่เลือกต้องเป็นคนขับที่ยังทำงานอยู่ (ตรงกับตัวเลือกบนหน้าจอ)
+async function asDriver(ctx, emp) {
+  if (!isOwner(ctx.actor)) throw new Reject('forbidden', 'ดูหน้าจอคนขับได้เฉพาะเจ้าของ');
+  if (typeof emp !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(emp)) throw new Reject('field', 'รหัสคนขับไม่ถูกต้อง');
+  const e = (await tGet(ctx.env, ctx.tx, ['rc_employees/' + emp]))['rc_employees/' + emp];
+  if (!e || e.role !== 'driver' || e.status !== 'active') throw new Reject('not_found', 'ไม่พบคนขับคนนี้');
+  return Object.assign({}, ctx, { actor: { emp: emp, sid: null, uid: null, role: 'driver', name: e.name } });
+}
+ADMIN_COMMANDS['view-earnings'] = {
+  readOnly: true,
+  allow: ['ym', 'emp'],
+  paths: ADMIN_COMMANDS['my-earnings'].paths,
+  run: async function (ctx, b) { return ADMIN_COMMANDS['my-earnings'].run(await asDriver(ctx, b.emp), { ym: b.ym }); }
+};
+ADMIN_COMMANDS['view-wd-slip'] = {
+  readOnly: true,
+  noCfg: true,
+  allow: ['id', 'emp'],
+  paths: ADMIN_COMMANDS['my-wd-slip'].paths,
+  run: async function (ctx, b) { return ADMIN_COMMANDS['my-wd-slip'].run(await asDriver(ctx, b.emp), { id: b.id }); }
+};
+
 // ยอดรายได้คนขับ (แทน Edge Function tha-driver-earnings) — อ่านอย่างเดียว · เจ้าของเท่านั้น
 ADMIN_COMMANDS['tha-earnings'] = {
   readOnly: true,
