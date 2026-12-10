@@ -70,6 +70,11 @@
     var uid = empId ? 'rc_' + empId : null;
     pushStateCheck(uid);   // Codex PUSH r14
     var mustClear = localStorage.getItem(NEEDCLEAR) === '1' || (uid && localStorage.getItem(SEEN) && localStorage.getItem(SEEN) !== uid);
+    if (mustClear) localStorage.setItem(NEEDCLEAR, '1');   // จำไว้จนกว่าจะล้างสำเร็จจริง (หน้าโหลดใหม่กลางทางก็ยังล้างครั้งหน้า) · เขียนไม่ได้ = โยน error ไม่เปิดต่อ
+    // รอบก่อนที่เก็บข้อมูลในเครื่องค้าง (จอขาว 10 ธ.ค. 69) → รอบนี้ไม่ใช้ที่เก็บนั้นเลย อ่านจากระบบอย่างเดียว
+    // (ไม่แตะ SEEN: รอบนี้ไม่ได้สร้างที่เก็บใหม่ → ครั้งหน้ายังเทียบกับเจ้าของที่เก็บตัวจริงได้)
+    if (noCache()) { fbReady = Promise.resolve(); return fbReady; }
+    var stopWatch = RC.afterVisible(10, function () { if (setNoCache()) location.reload(); });   // ค้างเกิน 10 วิ = โหลดใหม่แบบไม่ใช้ที่เก็บ (ตั้งธงไม่ได้ = ไม่โหลด กันวน)
     var pre = mustClear ? db.clearPersistence().then(function () { jdel(NEEDCLEAR); }, function () { /* หน้าต่างอื่นยังเปิด cache อยู่ → ไม่เปิด cache รอบนี้ */ return 'nocache'; }) : Promise.resolve();
     fbReady = pre.then(function (x) {
       if (uid) localStorage.setItem(SEEN, uid);
@@ -77,8 +82,13 @@
       // cache ในเครื่อง: เปิดดูงานล่าสุดตอนเน็ตหลุดได้ (แบบข้อ 4.8)
       return db.enablePersistence({ synchronizeTabs: false }).catch(function () {});
     });
+    fbReady.then(stopWatch, stopWatch);
     return fbReady;
   }
+  // ธง "ไม่ใช้ที่เก็บในเครื่อง" มีผล 2 นาทีในหน้าต่างนี้ (พอให้ /rc/ → หน้าเจ้าของ ไม่ค้างซ้ำ) · ระหว่างธงมีผลไม่มีตัวจับเวลา = ไม่โหลดวน
+  var NOCACHE = 'rc.nocache';
+  function setNoCache() { try { sessionStorage.setItem(NOCACHE, String(Date.now())); return noCache(); } catch (e) { return false; } }
+  function noCache() { try { var a = Date.now() - (+sessionStorage.getItem(NOCACHE) || 0); return a >= 0 && a < 120000; } catch (e) { return false; } }
   // สถานะแจ้งเตือนเด้ง (ดู rc-owner.js / rc-sw.js) · ลบ = แจ้งเตือนที่มาถึงเครื่องนี้ขึ้นแบบไม่มีชื่อคนขับ
   var PUSH_CACHE = 'rc-push-state', PUSH_URL = './__push_dev';
   function pushStateClear() { try { return caches.open(PUSH_CACHE).then(function (c) { return c.delete(PUSH_URL); }).catch(function () {}); } catch (e) { return Promise.resolve(); } }
@@ -104,6 +114,16 @@
 
   // ---------- สถานะ + เหตุการณ์ ----------
   var RC = { DEV: DEV, me: null, listeners: {} };
+  // ทำ fn เมื่อหน้าจอถูกเปิดดูอยู่ครบ sec วินาที (พับแอปไว้ = ไม่นับ) · คืนฟังก์ชันยกเลิก
+  RC.afterVisible = function (sec, fn) {
+    var n = 0, t = setInterval(function () { if (document.hidden) return; if (++n >= sec) { clearInterval(t); fn(); } }, 1000);
+    return function () { clearInterval(t); };
+  };
+  // ปุ่ม "เปิดใหม่" ตอนเข้าแอปค้าง (ไม่ลบเครื่อง ไม่ลบรายการที่รอส่ง) · ครั้งแรก = โหลดหน้าใหม่ธรรมดา (เน็ตช้า/ไม่มีเน็ตยังเข้าแบบออฟไลน์ได้) · กดซ้ำใน 2 นาที = ไม่ใช้ที่เก็บในเครื่อง
+  RC.restart = function () {
+    try { var a = Date.now() - (+sessionStorage.getItem('rc.restartAt') || 0); if (a >= 0 && a < 120000) setNoCache(); sessionStorage.setItem('rc.restartAt', String(Date.now())); } catch (e) {}
+    location.reload();
+  };
   RC.on = function (ev, fn) { (RC.listeners[ev] = RC.listeners[ev] || []).push(fn); };
   function emit(ev, x) { (RC.listeners[ev] || []).forEach(function (f) { try { f(x); } catch (e) { console.error(e); } }); }
   var GEN = 0;   // รุ่นของตัวตนในหน้านี้ · เปลี่ยนคน/ออก = รุ่นใหม่ → ผลของคำขอรุ่นเก่าที่กลับมาทีหลังถูกทิ้ง

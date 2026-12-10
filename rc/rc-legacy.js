@@ -536,8 +536,21 @@ function lgDevBlock() {
   });
 }
 /* เข้าแอป: เครื่องที่ผูกไว้แล้วในระบบใหม่ (ล็อกอิน PIN ที่หน้าแอปหลัก) */
+/* หน้ารอเข้าแอป (10 ธ.ค. 69 — เดิมจอว่างทั้งจอถ้าเข้าระบบค้าง): บอกว่ากำลังทำอะไร · นานเกิน 12 วิ = มีปุ่มเปิดใหม่ */
+function lgWait() {
+  var w = document.createElement('div'), p = document.createElement('p'), b = document.createElement('button');
+  w.id = 'bootView'; w.className = 'login';
+  var im = $('markImg'); if (im) { im = im.cloneNode(false); im.removeAttribute('id'); w.appendChild(im); }
+  p.className = 'hint'; p.style.margin = '16px 0'; p.textContent = 'กำลังเข้าแอป…'; w.appendChild(p);
+  b.className = 'btn primary big block hidden'; b.type = 'button'; b.textContent = 'เปิดใหม่';
+  b.onclick = function () { b.disabled = true; p.textContent = 'กำลังเปิดใหม่…'; RC.restart(); }; w.appendChild(b);
+  document.body.insertBefore(w, document.body.firstChild);
+  var stop = RC.afterVisible(12, function () { p.textContent = 'เข้าแอปนานกว่าปกติ — กด "เปิดใหม่" ได้เลย ไม่ต้องล็อกอินใหม่'; b.classList.remove('hidden'); });
+  return function () { stop(); w.remove(); };
+}
 function lgBoot() {
   $('loginView').classList.add('hidden');
+  var waitDone = lgWait();
   var back = function (why) { try { if (why) sessionStorage.setItem('rc.why', why); sessionStorage.setItem('rc.legacyBack', String(Date.now())); } catch (e) {} location.replace('./?legacy=0'); };
   RC.on('signedout', function () { back(''); });
   RC.single(false).then(function (ok) {
@@ -548,7 +561,7 @@ function lgBoot() {
       var e = RC.me; me = { id: e.emp, name: e.name, nickname: null, role: e.role };
       AUTH.token = 'rc'; AUTH.exp = Date.now() + 864e5;
       $('logoutBtn').onclick = function () { var b = $('logoutBtn'); if (!b.dataset.arm) { b.dataset.arm = '1'; setTimeout(function () { delete b.dataset.arm; }, 5000); toast('กดอีกครั้งเพื่อออก'); return; } RC.logout().then(function (x) { if (x && x.ok === false) toast(x.error, 7000); }); };
-      enterApp(); setBusy(true);
+      waitDone(); enterApp(); setBusy(true);
       LG.ready = new Promise(function (res, rej) { lgListen(res, rej); });
       return LG.ready.then(bootstrap).then(function () { setBusy(false); enterApp(); lgQueueGuard(true); RC.on('queue', function () { setTimeout(lgQueueGuard, 600); }); RC.on('failed', function () { setTimeout(lgQueueGuard, 600); }); RC.on('sent', function () { setTimeout(lgQueueGuard, 600); }); });   // เปิดหน้าแรกตามข้อมูลจริง (มีงานรอราคา = หน้ารอใส่ราคา) แบบแอปเดิม
     });
