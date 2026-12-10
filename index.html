@@ -498,6 +498,39 @@ select{color-scheme:light;}
 .pr-subtab{padding:8px 18px;border:1px solid var(--border);border-radius:20px;font-size:13px;font-weight:600;cursor:pointer;color:var(--text-secondary);background:var(--bg-card);transition:all 0.2s;font-family:var(--font);}
 .pr-subtab:hover{color:var(--text-primary);border-color:var(--border-light);}
 .pr-subtab.active{background:var(--accent-amber-dim);border-color:rgba(21,128,61,.5);color:var(--accent-amber);}
+/* 9 ธ.ค. 69: แท็บใน "เบิก / จ่ายเงิน" + ชิปใน "สรุปเงินเดือน" */
+.pr-inner{display:flex;gap:4px;background:var(--bg-surface);border:1px solid var(--border);border-radius:12px;padding:4px;margin:-8px 0 16px;max-width:520px;}
+.pr-inner button{flex:1;border:0;background:none;border-radius:9px;padding:9px 10px;font-family:var(--font);font-size:13.5px;font-weight:600;color:var(--text-secondary);cursor:pointer;}
+.pr-inner button.on{background:var(--bg-card);color:var(--text-primary);font-weight:800;box-shadow:0 1px 3px rgba(0,0,0,.12);}
+.pr-chips{display:flex;gap:8px;flex-wrap:wrap;margin:-8px 0 16px;}
+.pr-chips button{border:1px solid var(--border);background:var(--bg-card);border-radius:20px;padding:8px 16px;font-family:var(--font);font-size:13.5px;font-weight:600;color:var(--text-secondary);cursor:pointer;}
+.pr-chips button.on{background:var(--accent-amber);border-color:var(--accent-amber);color:#fff;}
+html.mb .pr-inner,html.mb .pr-chips{margin:12px 0 4px;max-width:none;}
+html.mb .pr-inner button,html.mb .pr-chips button{font-size:14.5px;padding:10px 12px;}
+html.mb #mbpCyc .mb-p-fld{display:none;}
+/* การ์ด "ยอดที่ต้องโอนวันนี้" (โอนรวม) + ติดชื่อในสลิป */
+.wx-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;margin-top:14px;}
+.wx-h{font-weight:800;font-size:14.5px;margin-bottom:2px;}
+.wx-sub{font-size:11.5px;color:var(--text-secondary);margin-bottom:8px;}
+.wx-row{border-top:1px solid var(--border);padding:9px 0;}
+.wx-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.wx-nm{font-weight:700;flex:1;min-width:120px;}
+.wx-amt{font-family:var(--font-mono);font-weight:800;color:var(--accent-amber);}
+.wx-grp{border:1px solid var(--accent-blue);border-radius:10px;padding:9px 11px;margin:6px 0;}
+.wx-mem{display:flex;justify-content:space-between;font-size:12.5px;color:var(--text-secondary);padding:2px 0 2px 22px;}
+.wx-warn{font-size:11.5px;color:var(--accent-amber);margin-top:4px;}
+.wx-ok{font-size:11.5px;color:var(--accent-green);margin-top:4px;}
+.wx-btn{border:1px solid var(--border);background:var(--bg-surface);border-radius:8px;padding:5px 10px;font-family:var(--font);font-size:12px;cursor:pointer;color:var(--text-primary);}
+.slp-tagw{font-size:12px;color:#92400e;background:#fef3c7;border-radius:8px;padding:6px 10px;margin:0 0 8px;display:inline-block;}
+.slp-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;}
+.slp-tag{font-size:11px;background:#e0ecff;color:#1d4ed8;border-radius:6px;padding:1px 6px;}
+.slp-tag.no{background:#fef3c7;color:#92400e;}
+.slp-cell{display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;max-width:110px;vertical-align:top;}
+.slp-tagpn{background:#fff;color:#1f2937;padding:12px 14px;max-height:48vh;overflow:auto;font:14px sans-serif;}
+.slp-tagpn label{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid #e5e7eb;}
+.slp-tagpn label input{width:20px;height:20px;}
+.slp-tagpn .amt{margin-left:auto;font-family:monospace;}
+.slp-tagpn .sug{color:#15803d;font-size:12.5px;margin:4px 0;}
 .pr-content{display:none;}
 .pr-content.active{display:block;}
 .emp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-bottom:20px;}
@@ -1443,16 +1476,25 @@ select{color-scheme:light;}
     <section class="tab-pane" id="tp6" style="padding:16px;">
       <div style="margin-bottom:8px;">
         <h2 style="font-size:16px;font-weight:800;color:var(--gold);">👷 เงินเดือนพนักงาน</h2>
-        <p style="font-size:11px;color:var(--muted);margin-top:2px;">บันทึกเวลาทำงาน — เบิกเงิน — สรุปรายเดือน</p>
+        <p style="font-size:11px;color:var(--muted);margin-top:2px;">บันทึกเวลาทำงาน — เบิก / จ่ายเงิน — สรุปเงินเดือน</p>
       </div>
 
+      <!-- 9 ธ.ค. 69: รวมหน้าย่อย 6 → 4 (เบิก+ประวัติ = เบิก/จ่ายเงิน · สรุปรายเดือน+ตามงวด = สรุปเงินเดือน)
+           แผง pr-wd / pr-pay / pr-sum / pr-cyc ยังอยู่ครบ — prSwitch('wd'|'pay'|'sum'|'cyc') เดิมยังใช้ได้ -->
       <div class="pr-subtabs">
-        <button class="pr-subtab active" onclick="prSwitch('att')">📅 บันทึกเวลาทำงาน</button>
-        <button class="pr-subtab" onclick="prSwitch('wd')">💸 บันทึกเบิกเงิน</button>
-        <button class="pr-subtab" onclick="prSwitch('sum')">📋 สรุปรายเดือน</button>
-        <button class="pr-subtab" onclick="prSwitch('cyc')">💰 สรุปเงินเดือน (ตามงวด)</button>
-        <button class="pr-subtab" onclick="prSwitch('pay')">💰 ประวัติการจ่าย</button>
-        <button class="pr-subtab" onclick="prSwitch('reg')">🗂️ ทะเบียนพนักงาน</button>
+        <button class="pr-subtab active" data-pr="att" onclick="prSwitch('att')">📅 บันทึกเวลาทำงาน</button>
+        <button class="pr-subtab" data-pr="money" onclick="prSwitch('money')">💸 เบิก / จ่ายเงิน</button>
+        <button class="pr-subtab" data-pr="salary" onclick="prSwitch('salary')">💰 สรุปเงินเดือน</button>
+        <button class="pr-subtab" data-pr="reg" onclick="prSwitch('reg')">🗂️ ทะเบียนพนักงาน</button>
+      </div>
+      <div id="prMoneyTabs" class="pr-inner" style="display:none">
+        <button type="button" data-in="wd" onclick="prSwitch('wd')">บันทึกเบิกวันนี้</button>
+        <button type="button" data-in="pay" onclick="prSwitch('pay')">ประวัติ + สลิป</button>
+      </div>
+      <div id="prSalChips" class="pr-chips" style="display:none">
+        <button type="button" data-ch="m" onclick="prSalChip('m')">ทั้งเดือน</button>
+        <button type="button" data-ch="1-15" onclick="prSalChip('1-15')">รอบ 1 (1–15)</button>
+        <button type="button" data-ch="16-end" onclick="prSalChip('16-end')">รอบ 2 (16–สิ้นเดือน)</button>
       </div>
 
       <!-- A: บันทึกเวลาทำงาน -->
@@ -1515,6 +1557,7 @@ select{color-scheme:light;}
         </div>
         <div id="wdPerHint" class="wd-per-hint"></div>
         <div id="wdPanel"></div>
+        <div id="wdXfer"></div>
       </div>
 
       <!-- PAY: ประวัติการจ่าย -->
@@ -1540,8 +1583,8 @@ select{color-scheme:light;}
       <!-- CYC: สรุปเงินเดือน (ตามงวด) — ยอด "รอรับ" แยกจาก "เบิก" -->
       <div id="pr-cyc" class="pr-content">
         <div class="filter-row" style="margin-bottom:16px;align-items:center;flex-wrap:wrap;">
-          <label>งวด</label>
-          <select id="cycPeriodSel" class="filter-input" onchange="renderCycleSummary()">
+          <label style="display:none">งวด</label>
+          <select id="cycPeriodSel" class="filter-input" style="display:none" onchange="renderCycleSummary()">
             <option value="1-15">รอบที่ 1 (1–15) — จ่ายกลางเดือน</option>
             <option value="16-end">รอบที่ 2 (16–สิ้นเดือน) — จ่ายสิ้นเดือน</option>
           </select>
@@ -2242,6 +2285,11 @@ select{color-scheme:light;}
       <label class="form-label">คนขับในโปรแกรมรุ่งชัย (ใช้ดึงรายได้ถึงวันนี้)</label>
       <select id="fRcEmp" class="form-input"><option value="">— ยังไม่จับคู่ —</option></select>
       <div id="fRcEmpHint" style="font-size:11px;color:var(--text-secondary);margin-top:4px;">เบิกได้รวมทั้งเดือนไม่เกิน 2 เท่าของรายได้ถึงวันนี้ · ยังไม่จับคู่ = ใช้วงเงินด้านบนแทน</div>
+    </div>
+    <div class="form-row" id="fPayToRow">
+      <label class="form-label">โอนเข้าบัญชีของ</label>
+      <select id="fPayTo" class="form-input"><option value="">— บัญชีตัวเอง —</option></select>
+      <div style="font-size:11px;color:var(--text-secondary);margin-top:4px;">ตั้งครั้งเดียว · หน้าเบิกจะรวมยอดคนที่โอนบัญชีเดียวกันให้ (การ์ด "ยอดที่ต้องโอนวันนี้") · ไม่เก็บเลขบัญชี</div>
     </div>
     <div class="form-row">
       <label class="form-label" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
@@ -3361,18 +3409,53 @@ function totalWithdrawn(empId, ym, period) {
 // ══════════════════════════════════════════════════════════
 //  SUB-TAB SWITCHING
 // ══════════════════════════════════════════════════════════
+// 9 ธ.ค. 69: หน้าย่อยเหลือ 4 ปุ่ม — 'money' = เบิก/จ่ายเงิน (แท็บใน wd | pay) · 'salary' = สรุปเงินเดือน (ชิป sum | cyc รอบ 1/2)
+//   ชื่อเดิม 'wd','pay','sum','cyc' ยังเรียกได้ (เมนูซ้าย/แจ้งเตือนสลิป/โค้ดเดิม) → ไปหน้ารวม + แท็บ/ชิปที่ถูก
+var prSubLast = { money: 'wd', salary: 'sum' };
+function prSubGroup(tab){ return (tab === 'wd' || tab === 'pay') ? 'money' : (tab === 'sum' || tab === 'cyc') ? 'salary' : tab; }
 function prSwitch(tab) {
-  document.querySelectorAll('.pr-subtab').forEach((b, i) => {
-    b.classList.toggle('active', ['att','wd','sum','cyc','pay','reg'][i] === tab);
+  if (tab === 'money') tab = prSubLast.money || 'wd';
+  if (tab === 'salary') tab = prSubLast.salary || 'sum';
+  if (['att','wd','pay','sum','cyc','reg'].indexOf(tab) < 0) tab = 'att';
+  const grp = prSubGroup(tab);
+  if (grp === 'money' || grp === 'salary') prSubLast[grp] = tab;
+  // เดือนที่ดูอยู่ ตามไปอีกแท็บ/ชิปในหน้าเดียวกัน (sumMonth↔cycMonth · wdMonth↔payHistMonth)
+  const prev = document.querySelector('#tp6 .pr-content.active');
+  const prevId = prev ? prev.id.replace('pr-', '') : '';
+  const MON = { wd: 'wdMonth', pay: 'payHistMonth', sum: 'sumMonth', cyc: 'cycMonth' };
+  if (prevId && prevId !== tab && MON[prevId] && MON[tab] && prSubGroup(prevId) === grp) {
+    const a = document.getElementById(MON[prevId]), b = document.getElementById(MON[tab]);
+    if (a && b && a.value) b.value = a.value;
+  }
+  document.querySelectorAll('.pr-subtab').forEach(b => {
+    b.classList.toggle('active', b.dataset.pr === grp);
   });
   document.querySelectorAll('.pr-content').forEach(c => c.classList.remove('active'));
   document.getElementById('pr-' + tab)?.classList.add('active');
+  const mt = document.getElementById('prMoneyTabs'), sc = document.getElementById('prSalChips');
+  if (mt) { mt.style.display = grp === 'money' ? '' : 'none'; mt.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.in === tab)); }
+  if (sc) sc.style.display = grp === 'salary' ? '' : 'none';
   if (tab === 'att') renderAttList();
   if (tab === 'wd')  renderWdPanel();
   if (tab === 'sum') renderPayrollSummary();
-  if (tab === 'cyc') renderCycleSummary();
+  if (tab === 'cyc') renderCycleSummary();   // ส่วน sync ของ renderCycleSummary ตั้งรอบตามวันที่ครั้งแรก → ไฮไลต์ชิปหลังเรียก
   if (tab === 'pay') renderPayHistory();
   if (tab === 'reg') renderEmpRegistry();
+  prSalChipMark();
+}
+function prSalChipMark(){
+  const sc = document.getElementById('prSalChips'); if (!sc) return;
+  const cyc = document.getElementById('pr-cyc'), per = document.getElementById('cycPeriodSel');
+  const ch = (cyc && cyc.classList.contains('active')) ? (per ? per.value : '16-end') : 'm';
+  sc.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.ch === ch));
+}
+// ชิปในหน้าสรุปเงินเดือน: ทั้งเดือน = ตารางสรุปรายเดือนเดิม · รอบ 1/รอบ 2 = สรุปตามงวดเดิม (มีปุ่มจ่ายปิดงวด + สลิปงวด)
+function prSalChip(ch){
+  if (ch !== '1-15' && ch !== '16-end') { prSwitch('sum'); return; }
+  const per = document.getElementById('cycPeriodSel');
+  if (per) per.value = ch;
+  _cycInit = true;   // เลือกรอบเองแล้ว — ไม่ให้ตั้งตามวันที่ทับ
+  prSwitch('cyc');
 }
 
 async function renderPayHistory() {
@@ -3410,6 +3493,7 @@ async function renderPayHistory() {
       <div style="font-size:11px;color:var(--text-secondary);">${ym} | ${prWithdrawals.length} รายการ | ${dates.length} ครั้ง</div>
     </div>
   </div>`;
+  if (curRole === 'admin') { const _un = prSlipUntagged(); if (_un) html += `<div style="max-width:520px;margin:0 auto 10px;">${prSlipUntaggedBar(_un)}</div>`; }
 
   dates.forEach(date => {
     const rows = byDate[date];
@@ -3434,7 +3518,7 @@ async function renderPayHistory() {
         <tbody>
           ${sortedEmps.map(({name, amt}) => `
           <tr style="border-top:1px solid var(--border);">
-            <td style="padding:7px 16px;color:var(--text-primary);">${name}</td>
+            <td style="padding:7px 16px;color:var(--text-primary);">${escHtml(name)}</td>
             <td style="padding:7px 16px;text-align:right;font-family:var(--font-mono);font-weight:700;color:var(--accent-amber);">${fmtBaht(amt)} ฿</td>
           </tr>`).join('')}
           <tr style="border-top:2px solid var(--border);background:var(--bg-surface);">
@@ -3591,7 +3675,7 @@ function renderEmpCheckList() {
       }).join('') + `</div>` : '';
     return `<div class="att-emp-item"><label style="display:flex;align-items:center;gap:10px;padding:8px 14px;cursor:${already?'default':'pointer'};transition:background 0.15s;" onmouseover="this.style.background='var(--bg-card-hover)'" onmouseout="this.style.background=''" ${already ? 'title="บันทึกแล้ว — แก้ไขที่รายการลงงานด้านขวา (✏️)"' : ''}>
       <input type="checkbox" id="chk_${emp.id}" style="width:15px;height:15px;accent-color:var(--accent-amber);cursor:pointer;" ${already ? 'checked disabled data-saved="1"' : (on ? 'checked' : '')} onchange="attChkChanged('${emp.id}')">
-      <span style="font-size:14px;font-weight:${already?'700':'400'};color:${already?'var(--accent-green)':'var(--text-primary)'};">${emp.nickname}</span>
+      <span style="font-size:14px;font-weight:${already?'700':'400'};color:${already?'var(--accent-green)':'var(--text-primary)'};">${escHtml(emp.nickname)}</span>
       ${already ? '<span style="font-size:10px;color:var(--accent-green);margin-left:auto;">✓ บันทึกแล้ว</span>' : ''}
     </label>${chips}</div>`;
   }).join('');
@@ -3941,8 +4025,8 @@ async function renderWdPanel() {
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
           <label style="display:flex;align-items:center;gap:8px;cursor:pointer;min-width:120px;">
             <input type="checkbox" id="wdchk_${emp.id}" style="width:16px;height:16px;accent-color:var(--accent-amber);">
-            <div class="emp-avatar-sm">${emp.nickname.charAt(0)}</div>
-            <span style="font-size:14px;font-weight:700;">${emp.nickname}</span>
+            <div class="emp-avatar-sm">${escHtml(String(emp.nickname).charAt(0))}</div>
+            <span style="font-size:14px;font-weight:700;">${escHtml(emp.nickname)}</span>
           </label>
           <div style="display:flex;align-items:center;gap:6px;background:var(--bg-surface);padding:6px 12px;border-radius:var(--radius-sm);">
             <span style="font-size:11px;color:var(--text-secondary);">${R.label}</span>
@@ -3991,6 +4075,98 @@ async function renderWdPanel() {
         </div>` : ''}
       </div>`;
     }).join('') + '</div>';
+  prXferRender();   // การ์ด "ยอดที่ต้องโอนวันนี้" (โอนรวม) — แสดงอย่างเดียว ไม่บันทึกอะไร
+}
+
+// ══ โอนรวม (9 ธ.ค. 69) — employees.payTo = รหัสพนักงานเจ้าของบัญชีที่โอนเข้า (ว่าง = บัญชีตัวเอง) ══
+//  กติกา: เฉพาะคนที่ทำงานอยู่ · ปลายทางพักงาน/ไม่มีในทะเบียน/ตัวเอง = ถือว่าบัญชีตัวเอง
+//  ต่อกันหลายทอด (A→B→C) = รวมให้ทอดเดียว (A เข้าบัญชี B) แล้วเตือนให้ไปแก้ในทะเบียน · ไม่เก็บเลขบัญชี
+function prPayToResolve(list){
+  const by = {}; (list || []).forEach(e => { if (e && e.id) by[e.id] = e; });
+  const nn = e => String((e && e.nickname) || (e && e.id) || '');
+  const out = {};
+  (list || []).forEach(e => {
+    if (!e || !e.id) return;
+    let to = e.id, warn = '';
+    const t = e.payTo ? String(e.payTo) : '';
+    if (t && t !== e.id && e.active) {
+      const te = by[t];
+      if (!te) warn = 'ตั้งโอนเข้าบัญชีคนที่ไม่มีในทะเบียน — ถือว่าโอนเข้าบัญชีตัวเอง';
+      else if (!te.active) warn = 'บัญชีที่ตั้งไว้ (' + nn(te) + ') พักงานอยู่ — ถือว่าโอนเข้าบัญชีตัวเอง';
+      else {
+        to = t;
+        const t2 = te.payTo ? String(te.payTo) : '';
+        if (t2 && t2 !== te.id && by[t2] && by[t2].active)
+          warn = nn(te) + ' ตั้งโอนต่อเข้าบัญชี ' + nn(by[t2]) + ' อีกทอด — ระบบรวมให้ทอดเดียว (เข้าบัญชี ' + nn(te) + ') · ตรวจในทะเบียนพนักงาน';
+      }
+    }
+    out[e.id] = { to, warn };
+  });
+  return out;
+}
+// รวมยอดตามบัญชีปลายทาง · wds = รายการเบิก (ไม่รวมจ่ายปิดงวด) → [{to, holder, members:[{id,nick,amt,warn}], total, group}]
+function prXferGroups(wds, emps){
+  emps = emps || prEmployees || [];
+  const res = prPayToResolve(emps), by = {}, amt = {}, order = [];
+  emps.forEach(e => { by[e.id] = e; });
+  (wds || []).forEach(w => {
+    if (!w || !w.empId || w.kind === 'settle') return;
+    if (!(w.empId in amt)) { amt[w.empId] = 0; order.push(w.empId); }
+    amt[w.empId] += (+w.amount || 0);
+  });
+  const rank = id => { const i = emps.findIndex(e => e.id === id); return i < 0 ? 1e9 : i; };
+  order.sort((a, b) => rank(a) - rank(b));
+  const g = {}, gOrder = [];
+  order.forEach(id => {
+    const a = Math.round(amt[id] * 100) / 100; if (!(a > 0)) return;
+    const r = res[id] || { to: id, warn: '' };
+    if (!g[r.to]) { g[r.to] = { to: r.to, holder: String((by[r.to] && by[r.to].nickname) || r.to), members: [], total: 0 }; gOrder.push(r.to); }
+    g[r.to].members.push({ id, nick: String((by[id] && by[id].nickname) || id), amt: a, warn: r.warn });
+    g[r.to].total = Math.round((g[r.to].total + a) * 100) / 100;
+  });
+  return gOrder.map(k => { const x = g[k]; x.group = x.members.length > 1 || x.members[0].id !== x.to; return x; });
+}
+// การ์ด "ยอดที่ต้องโอนวันนี้" ในหน้าเบิก — ใช้รายการเบิกที่ลงวันที่วันนี้ (ของเดือนที่เปิดอยู่)
+var _prXferSeq = 0;
+async function prXferRender(){
+  const box = document.getElementById('wdXfer'); if (!box) return;
+  const seq = ++_prXferSeq;
+  const mb = document.getElementById('mbpWd');
+  if (mb && document.documentElement.classList.contains('mb')) { if (box.parentNode !== mb) mb.appendChild(box); }
+  else { const wp = document.getElementById('wdPanel'); if (wp && box.previousElementSibling !== wp) wp.after(box); }
+  const today = todayYMD();
+  if (!(prWithdrawals || []).some(w => w.date === today && w.kind !== 'settle')) { box.innerHTML = ''; return; }
+  const ym = (document.getElementById('wdMonth') || {}).value || currentYM();
+  await prLoadSlips(ym);   // โหลดใหม่ทุกครั้ง (หลังแนบสลิปจากการ์ดจะเห็นสถานะทันที)
+  if (seq !== _prXferSeq) return;   // มีการวาดใหม่กว่าระหว่างรอ — ทิ้งผลนี้ (Codex PR r1)
+  if (((document.getElementById('wdMonth') || {}).value || currentYM()) !== ym) return;
+  const wds = (prWithdrawals || []).filter(w => w.date === today && w.kind !== 'settle');   // อ่านหลังรอโหลดสลิป (ข้อมูลชุดล่าสุด · Codex PR r2)
+  if (!wds.length) { box.innerHTML = ''; return; }
+  const adm = typeof curRole === 'undefined' || curRole === 'admin';
+  const groups = prXferGroups(wds, prEmployees);
+  const slips = (prSlips[today] || []);
+  const hasSlip = ids => slips.filter(s => _slipTagged(s) && s.emps.length === ids.length && ids.every(id => s.emps.indexOf(id) >= 0)).length;   // ชุดชื่อตรงกันพอดี
+  const grand = groups.reduce((s, x) => s + x.total, 0);
+  const btn = (ids, lbl) => adm ? `<button type="button" class="wx-btn" data-xemps="${escHtml(ids.join(','))}">${lbl}</button>` : '';
+  const html = groups.map(x => {
+    const ids = x.members.map(m => m.id), n = hasSlip(ids);
+    const st = n ? `<div class="wx-ok">🧾 มีสลิปติดชื่อแล้ว ${n} ใบ</div>` : '';
+    const warns = x.members.filter(m => m.warn).map(m => `<div class="wx-warn">⚠️ ${escHtml(m.nick)}: ${escHtml(m.warn)}</div>`).join('');
+    if (!x.group) {
+      const m = x.members[0];
+      return `<div class="wx-row"><div class="wx-top"><span class="wx-nm">${escHtml(m.nick)} <small style="font-weight:400;color:var(--text-secondary)">โอนเข้าบัญชีตัวเอง</small></span><span class="wx-amt">${fmtBaht(x.total)} ฿</span>${btn(ids, '📎 แนบสลิป')}</div>${warns}${st}</div>`;
+    }
+    return `<div class="wx-grp" data-xgrp="${escHtml(x.to)}"><div class="wx-top"><span class="wx-nm">🔗 โอนรวม: บัญชี${escHtml(x.holder)}</span><span class="wx-amt">${fmtBaht(x.total)} ฿</span></div>`
+      + x.members.map(m => `<div class="wx-mem"><span>✓ ${escHtml(m.nick)}</span><span>${fmtBaht(m.amt)}</span></div>`).join('')
+      + warns + st
+      + `<div style="margin-top:6px">${btn(ids, '🧾 แนบสลิป (ติดชื่อ ' + ids.length + ' คนให้เอง)')}</div></div>`;
+  }).join('');
+  box.innerHTML = `<div class="wx-card"><div class="wx-h">💸 ยอดที่ต้องโอนวันนี้ · เบิกวันที่ ${isoToBE(today)}</div>
+    <div class="wx-sub">ระบบรวมยอดคนที่โอนบัญชีเดียวกันให้ · ตั้งกลุ่มครั้งเดียวในทะเบียนพนักงาน "โอนเข้าบัญชีของ" (การ์ดใช้การตั้งค่าปัจจุบัน — ถ้าเพิ่งแก้ทะเบียน ตรวจยอดที่โอนไปแล้วอีกครั้ง)</div>${html}
+    <div class="wx-row" style="display:flex;justify-content:space-between;font-weight:800;"><span>รวมโอนวันนี้ (${groups.length} ยอด)</span><span class="wx-amt">${fmtBaht(Math.round(grand * 100) / 100)} ฿</span></div></div>`;
+  box.querySelectorAll('[data-xemps]').forEach(b => {
+    b.onclick = () => prSlipPick(today, { emps: b.getAttribute('data-xemps').split(',').filter(Boolean), month: ym });
+  });
 }
 
 function checkWdOverdraw(empId, earned) {
@@ -4089,7 +4265,7 @@ async function renderPayrollSummary() {
   await prLoadSettlements(ym);
 
   const active = prEmployees.filter(e => e.active);
-  let totalPayroll = 0;
+  let totalPayroll = 0, tripEst = 0;
 
   const rows = active.map(emp => {
     const e1 = calcPeriodEarned(emp.id, ym, '1-15');
@@ -4121,19 +4297,37 @@ async function renderPayrollSummary() {
       return count;
     })();
 
+    // คนขับวิ่งเที่ยวที่ยังไม่ปิดเดือน (ค่าแรงขึ้น 0 → คงเหลือติดลบหลอก) · 9 ธ.ค. 69
+    // แสดงรายได้ถึงวันนี้จากแอปค่าเที่ยว (cache เดิมของ rcEarnOf) ติด * · ยังไม่มีในเครื่อง = "—" + ปุ่มดึง
+    // แสดงอย่างเดียว — ยอดที่บันทึกตอนปิดงวด/รวมรายจ่ายค่าแรง ไม่เปลี่ยน
+    const tripOpen = prIsTrip(emp) && !prTripIncome(emp.id, ym).entered;
+    const rcE = tripOpen ? rcEarnOf(emp, ym) : null;
+    let c2 = `${fmtBaht(e2)} ฿`, cTot = `${fmtBaht(totalEarned)} ฿`, cRem = `${fmtBaht(remaining)} ฿`, remNeg = remaining < 0;
+    if (tripOpen) {
+      if (rcE) {
+        const est = Math.round(((+rcE.total || 0) - social - w1 - w2) * 100) / 100;
+        tripEst++;
+        c2 = '—';   // รายได้จากแอปเป็นยอดทั้งเดือนถึงวันนี้ แยกรอบไม่ได้ → แสดงเฉพาะช่องรวม (Codex PR r1)
+        cTot = `${fmtBaht(+rcE.total || 0)}* ฿`; cRem = `${fmtBaht(est)}* ฿`; remNeg = est < 0;
+      } else {
+        const fb = emp.rcEmpId ? ` <button type="button" data-mbkeep="1" class="btn btn-ghost" style="font-size:11px;padding:2px 8px;" onclick="prSumFetchRc()">ดึงรายได้</button>` : ` <small style="color:var(--text-secondary)">(ยังไม่จับคู่รุ่งชัย)</small>`;
+        c2 = '—'; cTot = '—' + fb; cRem = '—'; remNeg = false;
+      }
+    }
+
     return `<tr>
       <td><div style="display:flex;align-items:center;gap:8px;">
-        <div class="emp-avatar-sm" style="width:28px;height:28px;font-size:12px;">${emp.nickname.charAt(0)}</div>
-        <span onclick="openEmpDetail('${emp.id}','${ym}')" style="cursor:pointer;border-bottom:1px dashed var(--accent-blue);color:var(--accent-blue);" title="ดูรายละเอียดรายคน">${emp.nickname}</span>
+        <div class="emp-avatar-sm" style="width:28px;height:28px;font-size:12px;">${escHtml(String(emp.nickname).charAt(0))}</div>
+        <span onclick="openEmpDetail('${emp.id}','${ym}')" style="cursor:pointer;border-bottom:1px dashed var(--accent-blue);color:var(--accent-blue);" title="ดูรายละเอียดรายคน">${escHtml(emp.nickname)}</span>${prIsTrip(emp) ? ' <small style="background:#fef3c7;color:#92400e;border-radius:6px;padding:1px 6px;">วิ่งเที่ยว</small>' : ''}
       </div></td>
       <td class="mono">${wDays} วัน</td>
       <td class="num-amber">${fmtBaht(e1)} ฿</td>
-      <td class="num-amber">${fmtBaht(e2)} ฿</td>
+      <td class="num-amber">${c2}</td>
       <td style="font-family:var(--font-mono);color:var(--accent-purple);">${specialTotal > 0 ? fmtBaht(specialTotal) + ' ฿' : '–'}</td>
-      <td class="num-amber" style="font-weight:800;">${fmtBaht(totalEarned)} ฿</td>
+      <td class="num-amber" style="font-weight:800;">${cTot}</td>
       <td class="num-red">${social > 0 ? '875 ฿' : '–'}</td>
       <td style="font-family:var(--font-mono);color:var(--accent-blue);">${fmtBaht(w1+w2)} ฿</td>
-      <td style="font-family:var(--font-mono);color:${remaining<0?'var(--accent-red)':'var(--accent-green)'};">${fmtBaht(remaining)} ฿</td>
+      <td style="font-family:var(--font-mono);color:${remNeg?'var(--accent-red)':'var(--accent-green)'};">${cRem}</td>
     </tr>`;
   });
 
@@ -4164,7 +4358,16 @@ async function renderPayrollSummary() {
           </tfoot>
         </table>
       </div>
-    </div>`;
+    </div>
+    ${tripEst ? `<div id="sumTripNote" style="font-size:12px;color:var(--text-secondary);margin-top:8px;">* รายได้ถึงวันนี้จากแอปค่าเที่ยว (คนขับวิ่งเที่ยว ยังไม่ปิดเดือน) — แสดงอย่างเดียว ยังไม่รวมใน "รวมรายจ่ายบริษัท" · ยอดจริงกรอกตอนจ่ายปิดงวดรอบ 2</div>` : ''}`;
+}
+// ปุ่ม "ดึงรายได้" ในสรุปเงินเดือน (คนขับวิ่งเที่ยว) — ใช้ตัวดึงเดิม rcEnsureEarnings (ใช้บัตรผ่านของคนที่ล็อกอินอยู่ ไม่เปิดหน้าต่างใหม่)
+async function prSumFetchRc(){
+  const ym = (document.getElementById('sumMonth') || {}).value || currentYM();
+  toast('⏳ กำลังดึงรายได้คนขับจากแอปค่าเที่ยว…');
+  const r = await rcEnsureEarnings(ym, true);
+  if (r && !r.ok) toast('❌ ' + (r.error || 'ดึงไม่ได้'));
+  await renderPayrollSummary();
 }
 
 async function exportPayrollPDF() {
@@ -4351,8 +4554,8 @@ async function renderCycleSummary(){
 
   const body = rows.map(r=>`<tr>
       <td><div style="display:flex;align-items:center;gap:8px;">
-        <div class="emp-avatar-sm" style="width:28px;height:28px;font-size:12px;">${r.emp.nickname.charAt(0)}</div>
-        <span onclick="openEmpDetail('${r.emp.id}','${ym}')" style="cursor:pointer;border-bottom:1px dashed var(--accent-blue);color:var(--accent-blue);" title="ดูรายละเอียดรายคน">${r.emp.nickname}</span>
+        <div class="emp-avatar-sm" style="width:28px;height:28px;font-size:12px;">${escHtml(String(r.emp.nickname).charAt(0))}</div>
+        <span onclick="openEmpDetail('${r.emp.id}','${ym}')" style="cursor:pointer;border-bottom:1px dashed var(--accent-blue);color:var(--accent-blue);" title="ดูรายละเอียดรายคน">${escHtml(r.emp.nickname)}</span>
       </div></td>
       <td class="mono">${r.wDays} วัน</td>
       <td class="num-amber">${fmtBaht(r.earned)} ฿</td>
@@ -4635,19 +4838,25 @@ function exportCyclePDF(){
 // ══════════════════════════════════════════════════════════
 //  D: ทะเบียนพนักงาน
 // ══════════════════════════════════════════════════════════
+function prPayToLabel(emp){
+  if (!emp || !emp.payTo || emp.payTo === emp.id) return '';
+  const t = prEmployees.find(e => e.id === emp.payTo);
+  return 'โอนเข้าบัญชีของ ' + (t ? t.nickname : emp.payTo) + ((!t || !t.active) ? ' (พักงาน/ไม่มี — ใช้บัญชีตัวเอง)' : '');
+}
 function renderEmpRegistry() {
   const list = document.getElementById('empRegList');
   if (!list) return;
   list.innerHTML = prEmployees.map(emp => `
     <div class="emp-reg-card ${emp.active ? '' : 'inactive'}">
       <div style="display:flex;align-items:center;gap:12px;">
-        <div class="emp-avatar-sm">${emp.nickname.charAt(0)}</div>
+        <div class="emp-avatar-sm">${escHtml(String(emp.nickname).charAt(0))}</div>
         <div>
-          <div style="font-size:14px;font-weight:700;">${emp.nickname} ${emp.fullName ? `<span style="font-weight:400;font-size:12px;color:var(--text-secondary);">(${emp.fullName})</span>` : ''}</div>
+          <div style="font-size:14px;font-weight:700;">${escHtml(emp.nickname)} ${emp.fullName ? `<span style="font-weight:400;font-size:12px;color:var(--text-secondary);">(${escHtml(emp.fullName)})</span>` : ''}</div>
           <div style="font-size:11px;color:var(--text-secondary);">
             ${prTypeLabel(emp)} | ${fmtBaht(emp.rate)} ฿${prIsTrip(emp)?' วงเงินเบิก/เดือน':''}
             ${emp.socialSecurity ? ' | <span style="color:var(--accent-blue);">ปกส ✓</span>' : ''}
-            ${(emp.specialRoles||[]).length > 0 ? ' | งานพิเศษ: ' + emp.specialRoles.map(r => r.name).join(', ') : ''}
+            ${(emp.specialRoles||[]).length > 0 ? ' | งานพิเศษ: ' + escHtml(emp.specialRoles.map(r => r.name).join(', ')) : ''}
+            ${prPayToLabel(emp) ? ' | 🔗 ' + escHtml(prPayToLabel(emp)) : ''}
           </div>
         </div>
       </div>
@@ -4705,6 +4914,22 @@ function openEmpModal(id) {
     document.getElementById('fPhotoAtt').checked = true;
     setEmpType('daily');
   }
+  prFillPayTo(id || '');
+}
+// ช่อง "โอนเข้าบัญชีของ" (9 ธ.ค. 69) — สร้างด้วย DOM (ชื่อไม่ผ่าน innerHTML) · เลือกได้เฉพาะคนที่ทำงานอยู่ ไม่ใช่ตัวเอง
+function prFillPayTo(id){
+  const sel = document.getElementById('fPayTo'); if (!sel) return;
+  const emp = id ? prEmployees.find(e => e.id === id) : null;
+  const cur = (emp && emp.payTo) ? String(emp.payTo) : '';
+  const opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; };
+  sel.innerHTML = '';
+  sel.appendChild(opt('', '— บัญชีตัวเอง —'));
+  prEmployees.filter(e => e.active && e.id !== id).forEach(e => sel.appendChild(opt(e.id, 'บัญชีของ ' + e.nickname + (e.fullName ? ' (' + e.fullName + ')' : ''))));
+  if (cur && cur !== id && ![].some.call(sel.options, o => o.value === cur)) {
+    const t = prEmployees.find(e => e.id === cur);
+    sel.appendChild(opt(cur, (t ? t.nickname : cur) + ' — พักงาน/ไม่มีแล้ว (ระบบถือว่าบัญชีตัวเอง)'));
+  }
+  sel.value = (cur && cur !== id) ? cur : '';
 }
 
 function empRateFromToggle() {
@@ -4807,6 +5032,10 @@ async function saveEmployee() {
     specialRoles, active: true
   };
   if (rateHistory.length) emp.rateHistory = rateHistory;
+  // โอนเข้าบัญชีของ (โอนรวม) · ว่าง/ตัวเอง = ไม่เก็บ
+  const ptSel = document.getElementById('fPayTo');
+  const payTo = ptSel ? String(ptSel.value || '') : String((oldEmp && oldEmp.payTo) || '');
+  if (payTo && payTo !== id && (prEmployees.some(e => e.id === payTo) || (oldEmp && oldEmp.payTo === payTo))) emp.payTo = payTo;   // ปลายทางถูกลบแต่ไม่ได้เปลี่ยนช่อง = คงค่าเดิม
   // ไม่ต้องลงเวลาด้วยรูป (30 ต.ค. 69) · เก็บเฉพาะตอนไม่ติ๊ก → พนักงานเดิมยังขึ้นในหน้าถ่ายรูปเหมือนเดิม
   // (คนขับวิ่งเที่ยวซ่อนช่องนี้ แต่ยังเก็บค่าไว้ ถ้าสลับกลับเป็นรายวัน/รายเดือนจะได้ไม่หาย)
   if (!document.getElementById('fPhotoAtt').checked) emp.noPhotoAtt = true;
@@ -8232,8 +8461,90 @@ function _slipLbl(k){
   return (typeof isoToBE==='function'?isoToBE(k):k);
 }
 function _slipRefresh(){
-  var c=document.getElementById('pr-cyc');
-  if(c && c.classList.contains('active') && typeof renderCycleSummary==='function') renderCycleSummary(); else renderPayHistory();
+  var c=document.getElementById('pr-cyc'), w=document.getElementById('pr-wd');
+  if(c && c.classList.contains('active') && typeof renderCycleSummary==='function') renderCycleSummary();
+  else if(w && w.classList.contains('active') && typeof prXferRender==='function') prXferRender();   // แนบจากการ์ดโอนรวมในหน้าเบิก
+  else renderPayHistory();
+}
+/* ══ ติดชื่อในสลิป (9 ธ.ค. 69) — wd_slips เพิ่มช่อง emps:[thaEmpId] + empsAt + empsBy (ไม่แตะรูป)
+   สลิปที่ไม่ติดชื่อ คนขับจะไม่เห็นในแอป · รายชื่อให้ติ๊ก = คนที่เบิกวันนั้น (สลิปงวด = คนในงวดนั้น)
+   ระบบเดาให้: (ก) วันนั้นเบิกคนเดียว → คนนั้น (ข) แนบจากการ์ดโอนรวม → ติดทั้งกลุ่มตอนแนบ (ค) อื่น ๆ ไม่ติ๊กให้ */
+function _slipEmpName(id){ var e=(prEmployees||[]).find(function(x){ return x.id===id; }); return e?String(e.nickname||id):String(id); }
+function prSlipCands(key, list){
+  var WL=Array.isArray(list)?list:(prWithdrawals||[]);   // list = รายการเบิกที่อ่านสดจากฐาน (ใช้ตอนตรวจก่อนบันทึก)
+  var by={}, order=[];
+  var add=function(w){ if(!w||!w.empId) return; if(!(w.empId in by)){ by[w.empId]=0; order.push(w.empId); } by[w.empId]+=(+w.amount||0); };
+  if(_slipIsCyc(key)){
+    var p=String(key).split('_'), ym=p[1], per=p[2];
+    var st=WL.filter(function(w){ return w.month===ym && w.period===per && w.kind==='settle'; });
+    st.forEach(add);   // ยังไม่ปิดงวด = ยังไม่มีรายชื่อ → ติดชื่อสลิปงวดได้หลังกดจ่ายปิดงวด (รายชื่อ = คนที่ได้รับเงินปิดงวดจริง · Codex PR r4)
+  } else {
+    WL.filter(function(w){ return w.date===key && w.kind!=='settle'; }).forEach(add);
+  }
+  return order.map(function(id){ return {id:id, nick:_slipEmpName(id), amt:Math.round(by[id]*100)/100}; });
+}
+function _slipTagged(s){ return !!(s && Array.isArray(s.emps) && s.emps.length); }
+// ชื่อที่ติ๊กไว้ให้ในหน้าติดชื่อ: ติดแล้ว = ตามที่บันทึก · ยังไม่ติด + มีคนเดียว = คนนั้น · อื่น ๆ = ว่าง
+function prSlipSuggest(key, s, cands){
+  if(_slipTagged(s)) return { ids:s.emps.slice(), why:'saved' };
+  cands=cands||prSlipCands(key);
+  if(cands.length===1) return { ids:[cands[0].id], why:'one' };
+  return { ids:[], why:'' };
+}
+function prSlipUntagged(key){
+  var n=0;
+  Object.keys(prSlips).forEach(function(k){ if(k==='__err' || (key!=null && k!==key)) return; (prSlips[k]||[]).forEach(function(s){ if(!_slipTagged(s)) n++; }); });
+  return n;
+}
+function prSlipUntaggedBar(n){
+  return n>0 ? '<div class="slp-tagw">⚠️ ยังไม่ติดชื่อ '+n+' ใบ · สลิปที่ไม่ติดชื่อ คนขับจะไม่เห็น</div>' : '';
+}
+// บันทึกชื่อในสลิป: แก้เฉพาะ emps/empsAt/empsBy ของเอกสารนั้น · รับเฉพาะคนที่อยู่ในรายชื่อของวัน/งวดนั้น (หรือที่ติดไว้เดิม)
+//   ref = รหัสเอกสารสลิป (หน้าดูสลิปส่งรหัส ไม่ใช่ลำดับ — กันเขียนผิดใบถ้ารายการโหลดใหม่ระหว่างเปิด · Codex PR r2) หรือเลขลำดับ
+// อ่านรายการเบิกของเดือนนั้นสดจากฐาน (ไม่แตะตัวแปรกลางของหน้า) — ใช้ตรวจรายชื่อก่อนเขียน (Codex PR r3)
+async function _slipFreshWd(ym){
+  if(!/^\d{4}-\d{2}$/.test(String(ym||''))) return null;
+  try{ var sn=await prDb().collection('withdrawals').where('month','==',ym).get(); return sn.docs.map(function(d){ return Object.assign({fsId:d.id}, d.data()); }); }
+  catch(e){ console.warn('slip fresh wd', e); return null; }
+}
+async function prSlipTagSave(key, ref, ids){
+  if(typeof curRole!=='undefined' && curRole!=='admin'){ toast('❌ เฉพาะเจ้าของ/CFO'); return false; }
+  var lst=prSlips[key]||[], s=(typeof ref==='string')?lst.find(function(x){ return x && x.id===ref; }):lst[ref];
+  if(!s||!s.id){ toast('❌ ไม่พบสลิปใบนี้แล้ว — เปิดหน้าใหม่แล้วลองอีกครั้ง'); return false; }
+  var ok={}, cyc=_slipIsCyc(key), fresh=await _slipFreshWd(cyc?String(key).split('_')[1]:(s.month||String(key).slice(0,7)));
+  // ตรวจกับรายการเบิกล่าสุดในฐานเท่านั้น · อ่านไม่ได้ = ไม่บันทึก (ไม่ใช้ข้อมูลค้างในหน้า · Codex PR r4)
+  if(!fresh){ toast('❌ อ่านรายการเบิกล่าสุดไม่ได้ — ยังไม่ได้บันทึกชื่อ ลองใหม่อีกครั้ง'); return false; }
+  var cands=prSlipCands(key, fresh);
+  cands.forEach(function(c){ ok[c.id]=1; });   // ชื่อที่ติดไว้เดิมแต่ไม่มีรายการแล้ว = คงไว้ไม่ได้ (Codex PR r5)
+  var emps=[]; (ids||[]).forEach(function(id){ id=String(id); if(ok[id] && emps.indexOf(id)<0) emps.push(id); });
+  if((ids||[]).some(function(id){ return !ok[String(id)]; })){ toast('⚠️ รายการเบิกเปลี่ยนไปแล้ว มีชื่อที่ไม่ได้เบิกในวัน/งวดนี้ — เปิดสลิปใหม่แล้วติ๊กอีกครั้ง'); return false; }
+  var patch={ emps:emps, empsAt:new Date().toISOString(), empsBy:(typeof curEmail!=='undefined'?curEmail:'') };
+  try{
+    var cur=await prDb().collection('wd_slips').doc(s.id).get();   // อีกเครื่องแก้ชื่อไปก่อน → ไม่เขียนทับ
+    if(!cur.exists){ toast('❌ สลิปใบนี้ถูกลบแล้ว'); return false; }
+    var cd=cur.data()||{};
+    if(String(cd.empsAt||'')!==String(s.empsAt||'')){ toast('⚠️ มีคนแก้ชื่อในสลิปนี้ไปแล้ว — เปิดใหม่เพื่อดูล่าสุด'); return false; }
+    await prDb().collection('wd_slips').doc(s.id).update(patch);
+    s.emps=emps; s.empsAt=patch.empsAt; s.empsBy=patch.empsBy;
+    toast(emps.length?('✅ ติดชื่อในสลิปแล้ว: '+emps.map(_slipEmpName).join(', ')):'✅ เอาชื่อออกจากสลิปแล้ว');
+    return true;
+  }catch(e){ toast('❌ '+(e.message||e)); return false; }
+}
+function _slipTagPanel(key, i){
+  var s=(prSlips[key]||[])[i]; if(!s) return '';
+  var cands=prSlipCands(key), sug=prSlipSuggest(key, s, cands), on={};
+  sug.ids.forEach(function(id){ on[id]=1; });
+  (Array.isArray(s.emps)?s.emps:[]).forEach(function(id){ if(!cands.some(function(c){ return c.id===id; })) cands.push({id:id, nick:_slipEmpName(id), amt:null, extra:true}); });
+  var h='<div style="font-weight:700;margin-bottom:4px">🏷️ สลิปนี้ของใคร</div>';
+  if(!cands.length) h+='<div style="color:#6b7280;font-size:13px">'+(_slipIsCyc(key)?'ติดชื่อสลิปงวดได้หลังกด "ยืนยันจ่าย &amp; ปิดงวด" (รายชื่อ = คนที่ได้รับเงินปิดงวด)':'ไม่มีรายการเบิกของวันนี้ให้เลือก')+'</div>';
+  h+=cands.map(function(c){ return c.extra
+      ? '<label style="opacity:.6"><input type="checkbox" disabled><span>'+escHtml(c.nick)+' <small style="color:#b91c1c">(ติดไว้เดิม แต่ไม่มีรายการเบิกแล้ว — กดบันทึกจะเอาออก)</small></span><span class="amt"></span></label>'
+      : '<label><input type="checkbox" data-emp="'+escHtml(c.id)+'"'+(on[c.id]?' checked':'')+'><span>'+escHtml(c.nick)+'</span><span class="amt">'+fmtBaht(c.amt)+'</span></label>'; }).join('');
+  if(sug.why==='one') h+='<div class="sug">✓ ระบบเลือกให้ (วันนี้เบิกคนเดียว) — ตรวจแล้วกดบันทึก</div>';
+  else if(sug.why==='saved') h+='<div class="sug">✓ ติดชื่อแล้ว'+(s.empsBy?(' โดย '+escHtml(String(s.empsBy).replace('@sand.local',''))):'')+'</div>';
+  else if(cands.length) h+='<div style="color:#92400e;font-size:12.5px;margin:4px 0">ยังไม่ติดชื่อ — ติ๊กคนที่อยู่ในสลิปนี้ (ติ๊กได้หลายคน = โอนรวม)</div>';
+  if(cands.length) h+='<button type="button" data-tagsave="1" style="margin-top:8px;height:42px;border:0;border-radius:10px;padding:0 16px;background:#2563eb;color:#fff;font:600 15px sans-serif">บันทึกชื่อในสลิป</button>';
+  return h;
 }
 function prSlipShrink(file){
   return new Promise(function(res,rej){
@@ -8256,27 +8567,47 @@ function prSlipShrink(file){
     rd.readAsDataURL(file);
   });
 }
-function prSlipPick(date){
+function prSlipPick(date, opt){
   if(typeof curRole!=='undefined' && curRole!=='admin'){ toast('❌ เฉพาะเจ้าของ/CFO ที่แนบสลิปได้'); return; }
+  /* แนบจากการ์ดโอนรวม (9 ธ.ค. 69): opt.emps = คนในกลุ่ม → ติดชื่อตอนสร้างเลย · opt.month = เดือนของรายการเบิก
+     รับเฉพาะคนที่เบิกวันนั้นจริง (กันติดชื่อผิดคน) */
+  opt=opt||{};
+  var _okE={}; if(Array.isArray(opt.emps) && !_slipIsCyc(date)) prSlipCands(date).forEach(function(c){ _okE[c.id]=1; });
+  var _emps=Array.isArray(opt.emps)?opt.emps.map(String).filter(function(id,k,a){ return _okE[id] && a.indexOf(id)===k; }):[];
+  var _om=/^\d{4}-\d{2}$/.test(opt.month||'')?opt.month:'';
+  if(Array.isArray(opt.emps) && (!_emps.length || _emps.length!==opt.emps.filter(function(id,k,a){ return a.indexOf(id)===k; }).length)){
+    toast('⚠️ รายชื่อในการ์ดไม่ตรงกับรายการเบิกวันนี้แล้ว — เปิดหน้าเบิกใหม่แล้วแนบอีกครั้ง'); _slipRefresh(); return; }
   /* iPhone (Safari): ช่องเลือกไฟล์ที่ไม่ได้อยู่ในหน้า → เลือกรูปแล้วเงียบ (onchange ไม่ทำงาน) — ต้องแปะไว้ในหน้าก่อนกด (31 ต.ค.69) */
   var old=document.getElementById('slipFileInp'); if(old) old.remove();
-  var inp=document.createElement('input'); inp.type='file'; inp.accept='image/*'; inp.multiple=true; inp.id='slipFileInp';
+  var inp=document.createElement('input'); inp.type='file'; inp.accept='image/*'; inp.multiple=!_emps.length; inp.id='slipFileInp';   // ติดชื่อให้ = ทีละใบ
   inp.style.cssText='position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;';
   document.body.appendChild(inp);
   inp.onchange=async function(){
     var files=[].slice.call(inp.files||[]);
     // ไม่ลบช่องทันที (ไฟล์บน iPhone อาจอ่านไม่ได้ถ้าลบก่อน) — กดแนบครั้งถัดไปค่อยลบของเก่า
     if(!files.length) return;
+    if(_emps.length){   // แนบแบบติดชื่อให้: ใบเดียว + ยืนยันชื่อก่อนบันทึก (Codex PR r1)
+      files=files.slice(0,1);
+      var _okE2={}; prSlipCands(date).forEach(function(c){ _okE2[c.id]=1; });
+      if(_emps.some(function(id){ return !_okE2[id]; })){ toast('⚠️ รายการเบิกของวันนี้เปลี่ยนไป — เปิดการ์ดใหม่แล้วแนบอีกครั้ง'); _slipRefresh(); return; }
+      if(!(await uiConfirm('สลิปใบนี้คือการโอนให้ '+_emps.map(_slipEmpName).join(' + ')+' ใช่ไหม?\nกดยืนยัน = ติดชื่อทุกคนนี้ในสลิป (คนขับจะเห็นสลิปนี้)\nถ้าไม่ใช่ กดยกเลิก แล้วแนบใหม่ที่การ์ดที่ถูกต้อง'))) return;
+    }
     toast('⏳ กำลังย่อและบันทึกสลิป '+files.length+' ใบ…');
     var ok=0;
     for(var i=0;i<files.length;i++){
       try{
         var r=await prSlipShrink(files[i]);
-        var _hm=(document.getElementById('payHistMonth')||{}).value; // สลิปอยู่เดือนเดียวกับหน้าประวัติที่เปิด (จ่ายปิดงวดต้นเดือนถัดไปก็ยังเห็น)
+        var _hm=_om||(document.getElementById('payHistMonth')||{}).value; // สลิปอยู่เดือนเดียวกับหน้าประวัติที่เปิด (จ่ายปิดงวดต้นเดือนถัดไปก็ยังเห็น)
         var _cy=_slipIsCyc(date);
         if(_cy) _hm=String(date).split('_')[1];
-        await prDb().collection('wd_slips').add({date:(_cy?todayYMD():date), month:(/^\d{4}-\d{2}$/.test(_hm||'')?_hm:date.slice(0,7)), cycle:(_cy?date:''), img:r.img, w:r.w, h:r.h, bytes:r.bytes,
-          createdAt:new Date().toISOString(), createdBy:(typeof curEmail!=='undefined'?curEmail:'')});
+        var _doc={date:(_cy?todayYMD():date), month:(/^\d{4}-\d{2}$/.test(_hm||'')?_hm:date.slice(0,7)), cycle:(_cy?date:''), img:r.img, w:r.w, h:r.h, bytes:r.bytes,
+          createdAt:new Date().toISOString(), createdBy:(typeof curEmail!=='undefined'?curEmail:'')};
+        if(_emps.length){ _doc.emps=_emps.slice(); _doc.empsAt=_doc.createdAt; _doc.empsBy=_doc.createdBy; }
+        if(_emps.length){ var _fw=await _slipFreshWd(_om||date.slice(0,7));   // ตรวจซ้ำกับฐานล่าสุดหลังกดยืนยัน · อ่านไม่ได้ = ไม่แนบ
+          if(!_fw){ toast('❌ อ่านรายการเบิกล่าสุดไม่ได้ — ยังไม่ได้แนบ ลองใหม่อีกครั้ง'); break; }
+          var _okE3={}; prSlipCands(date, _fw).forEach(function(c){ _okE3[c.id]=1; });
+          if(_emps.some(function(id){ return !_okE3[id]; })){ toast('⚠️ รายการเบิกของวันนี้เปลี่ยนไประหว่างยืนยัน — ยังไม่ได้แนบ ลองใหม่'); break; } }
+        await prDb().collection('wd_slips').add(_doc);
         ok++;
       }catch(e){ toast('❌ '+(e.message||e)+(String(e.message||'').indexOf('ermission')>=0?' (ต้องเพิ่มสิทธิ์ wd_slips ใน Firebase rules)':'')); break; }
     }
@@ -8292,9 +8623,18 @@ function prSlipView(date,i){
     +'<button type="button" data-x="1" style="height:42px;border:0;border-radius:10px;padding:0 14px;background:rgba(255,255,255,.2);color:#fff;font:600 15px sans-serif">✕ ปิด</button>'
     +'<span style="flex:1">สลิป '+(i+1)+'/'+prSlips[date].length+' · '+_slipLbl(date)+'</span>'
     +(typeof curRole==='undefined'||curRole==='admin'?'<button type="button" data-del="1" style="height:42px;border:0;border-radius:10px;padding:0 14px;background:#c0392b;color:#fff;font:600 14px sans-serif">🗑️ ลบ</button>':'')
-    +'</div><div style="flex:1;overflow:auto;-webkit-overflow-scrolling:touch;display:flex;align-items:flex-start;justify-content:center;padding:8px"><img src="'+s.img+'" style="max-width:100%;height:auto;background:#fff"></div>';
+    +'</div><div style="flex:1;overflow:auto;-webkit-overflow-scrolling:touch;display:flex;align-items:flex-start;justify-content:center;padding:8px"><img src="'+s.img+'" style="max-width:100%;height:auto;background:#fff"></div>'
+    +((typeof curRole==='undefined'||curRole==='admin')?'<div class="slp-tagpn" data-tagpn="1">'+_slipTagPanel(date,i)+'</div>':'');
   document.body.appendChild(ov);
   ov.querySelector('[data-x]').onclick=function(){ ov.remove(); };
+  var tsv=ov.querySelector('[data-tagsave]');
+  if(tsv) tsv.onclick=async function(){
+    var ids=[].slice.call(ov.querySelectorAll('[data-tagpn] input[data-emp]:checked')).map(function(x){ return x.getAttribute('data-emp'); });
+    tsv.disabled=true;
+    var done=await prSlipTagSave(date,s.id,ids);
+    tsv.disabled=false;
+    if(done){ ov.remove(); _slipRefresh(); }
+  };
   var del=ov.querySelector('[data-del]');
   if(del) del.onclick=async function(){
     if(!(await uiConfirm('ลบสลิปใบนี้?'))) return;
@@ -8322,7 +8662,9 @@ function prSlipBox(date, title){
   if(!list.length && !adm) return '';
   return '<div class="slp-box">'
     +(title?'<div style="font-weight:700;font-size:13px;margin-bottom:8px;">'+title+'</div>':'')
-    +(list.length?'<div class="slp-grid">'+list.map(function(s,i){ return '<button type="button" class="slp-th" onclick="prSlipView(\''+date+'\','+i+')"><img src="'+s.img+'" alt="สลิป '+(i+1)+'" loading="lazy"></button>'; }).join('')+'</div>':'')
+    +(adm?prSlipUntaggedBar(prSlipUntagged(date)):'')
+    +(list.length?'<div class="slp-grid">'+list.map(function(s,i){ return '<span class="slp-cell"><button type="button" class="slp-th" onclick="prSlipView(\''+date+'\','+i+')"><img src="'+s.img+'" alt="สลิป '+(i+1)+'" loading="lazy"></button>'
+      +'<span class="slp-tags">'+(_slipTagged(s)?s.emps.map(function(id){ return '<span class="slp-tag">'+escHtml(_slipEmpName(id))+'</span>'; }).join(''):(adm?'<span class="slp-tag no" onclick="prSlipView(\''+date+'\','+i+')" style="cursor:pointer">🏷️ ติดชื่อ</span>':''))+'</span></span>'; }).join('')+'</div>':'')
     +'<div class="slp-act">'
     +(adm?'<button type="button" class="slp-btn" onclick="prSlipPick(\''+date+'\')">📎 แนบสลิป</button>':'')
     +(list.length?'<button type="button" class="slp-btn slp-go" onclick="prSlipShare(\''+date+'\')">📤 ส่งต่อ / ดาวน์โหลด ('+list.length+' ใบ)</button>':'<span class="slp-mut">ยังไม่มีสลิป</span>')
@@ -8353,8 +8695,8 @@ function prSlipListen(){
 function prSlipGo(){
   prSlipMarkSeen();
   try{
-    var i=(window.sbItems||[]).findIndex(function(x){ return x && x.label==='ประวัติการจ่าย'; });
-    if(i>=0 && typeof sbRunIdx==='function'){ sbRunIdx(i); return; }
+    var i=(window.sbItems||[]).findIndex(function(x){ return x && x.label==='เบิก / จ่ายเงิน'; });
+    if(i>=0 && typeof sbRunIdx==='function'){ sbRunIdx(i); if(typeof prSwitch==='function') prSwitch('pay'); return; }
   }catch(e){}
   if(typeof goTab==='function') goTab(6);
   if(typeof prSwitch==='function') prSwitch('pay');
@@ -11371,7 +11713,7 @@ html.mb #editCustModal .modal-actions .btn-gold{background:var(--m-green);color:
   }
   function isActive(n,b){ return n===5 ? b.classList.contains('btn-gold') : b.classList.contains('active'); }
   function clean(t){ return (t||'').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu,'').replace(/\s+/g,' ').trim(); }
-  function subIcon(t){ return /ใบจ่าย|เบิกเงิน|ประวัติการจ่าย|เรต|สรุปเงินเดือน/.test(t)?I.baht : /รายงาน|สรุป|ต้นทุน/.test(t)?I.chart : /รุ่งชัย/.test(t)?I.link : /ทะเบียนรถ|ค่าน้ำมันรถ/.test(t)?I.fr : /ทะเบียนพนักงาน/.test(t)?I.cust : /เวลา/.test(t)?I.cal : /เบิกจากถัง/.test(t)?I.down : /รับเข้า/.test(t)?I.fuel : I.doc; }
+  function subIcon(t){ return /ใบจ่าย|เบิกเงิน|จ่ายเงิน|ประวัติการจ่าย|เรต|สรุปเงินเดือน/.test(t)?I.baht : /รายงาน|สรุป|ต้นทุน/.test(t)?I.chart : /รุ่งชัย/.test(t)?I.link : /ทะเบียนรถ|ค่าน้ำมันรถ/.test(t)?I.fr : /ทะเบียนพนักงาน/.test(t)?I.cust : /เวลา/.test(t)?I.cal : /เบิกจากถัง/.test(t)?I.down : /รับเข้า/.test(t)?I.fuel : I.doc; }
   function syncPicker(n){
     var pk=$('mbPk'+n); if(!pk) return;
     var a=subBtns(n).filter(function(b){ return isActive(n,b); })[0];
@@ -15515,9 +15857,8 @@ function tpBillXlsx(){
         ['น้ำมัน',{t:7},0,'เรือ / แม็กโคร / รถ'],
         {g:'เงินเดือน', lv:3, open:0, kids:[
           ['บันทึกเวลาทำงาน',{t:6,p:'att'},0],
-          ['บันทึกเบิกเงิน',{t:6,p:'wd'},0],
-          ['จ่ายเงินเดือน / ปิดงวด',{t:6,p:'cyc'},0,'รอบ 1–15 · รอบ 16–สิ้นเดือน'],
-          ['ประวัติการจ่าย',{t:6,p:'pay'},0],
+          ['เบิก / จ่ายเงิน',{t:6,p:'wd'},0,'บันทึกเบิกวันนี้ · ประวัติ + สลิป'],
+          ['สรุปเงินเดือน',{t:6,p:'salary'},0,'ทั้งเดือน · รอบ 1 · รอบ 2 · ปิดงวด'],
           ['ทะเบียนพนักงาน',{t:6,p:'reg'},0]
         ]}
       ]},
@@ -15619,6 +15960,17 @@ function tpBillXlsx(){
     var _goTab=window.goTab;
     window.goTab=function(n){ _goTab(n); if(!cur || cur.go.t!==n){ var f=ITEMS.filter(function(x){ return x.go.t===n && (!x.adm||isAdm()); })[0]; if(f) mark(f); } };
     var _ar=window.applyRole; if(typeof _ar==='function') window.applyRole=function(){ _ar(); sbApplyRole(); };
+    /* หน้าเงินเดือน 4 หน้า (9 ธ.ค. 69): กดปุ่มหน้าย่อยบนจอ → ไฮไลต์เมนูซ้าย/ชื่อหน้าให้ตรงหน้ารวม */
+    var _ps=window.prSwitch;
+    if(typeof _ps==='function') window.prSwitch=function(){
+      var r=_ps.apply(this, arguments);
+      try{
+        var a=document.querySelector('#tp6 .pr-subtab.active'), g=a&&a.dataset.pr;
+        var f=g&&ITEMS.filter(function(x){ var p=x.go.p; return x.go.t===6 && !x.adm && (g==='money'?(p==='wd'||p==='pay'):p===g); })[0];
+        if(f && cur!==f) mark(f);
+      }catch(e){}
+      return r;
+    };
     mark(ITEMS.filter(function(x){return x.go.t===1;})[0]);
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', init); else init();
@@ -15931,6 +16283,7 @@ html.mb #empModalOverlay .type-toggle .type-btn{flex:1;}
         if(i>0) td.dataset.c=i;
         if(cfg.right.indexOf(i)>=0) td.classList.add('mb-r');
         if(cfg.ell.indexOf(i)>=0) td.classList.add('mb-ell');
+        if(td.querySelector('[data-mbkeep]')) return;   // ช่องที่มีปุ่ม (เช่น ดึงรายได้คนขับ) คงไว้ ไม่แปลงเป็นข้อความ
         var nm = i===0 ? td.querySelector('[onclick*="openEmpDetail"]') : null;   // ตัดตัวอักษรย่อหน้าชื่อออก
         var v = clean((nm?nm.textContent:td.textContent)).replace(/\s*฿$/,'');
         td.textContent=v;
@@ -16329,6 +16682,7 @@ html.mb #empModalOverlay .type-toggle .type-btn{flex:1;}
       };
     });
     wdHist(ym,per); wdNote();
+    var xf=$('wdXfer'); if(xf && xf.parentNode!==$('mbpWd')) $('mbpWd').appendChild(xf);   // การ์ดโอนรวม ต่อท้ายหน้าเบิกมือถือ
   }
   function wdHist(ym,per){
     var rows=WD().filter(function(w){ return w.month===ym && w.period===per; })
@@ -16507,7 +16861,8 @@ html.mb #empModalOverlay .type-toggle .type-btn{flex:1;}
       '<div class="mb-p-hero"><div class="mb-p-hb"><div class="mb-p-hs">ยอดเบิกรวมทั้งเดือน</div>'
       + '<div class="mb-p-hn">'+fb(tot)+'<i>฿</i></div></div>'
       + '<div class="mb-p-hf"><div><div class="l">รายการ</div><div class="v">'+all.length+' รายการ</div></div>'
-      +   '<div><div class="l">จ่าย</div><div class="v">'+dates.length+' ครั้ง</div></div></div></div>';
+      +   '<div><div class="l">จ่าย</div><div class="v">'+dates.length+' ครั้ง</div></div></div></div>'
+      + ((typeof curRole==='undefined'||curRole==='admin') && typeof prSlipUntagged==='function' ? '<div style="margin-top:10px">'+prSlipUntaggedBar(prSlipUntagged())+'</div>' : '');
     var box=$('mbpPayList');
     if(!dates.length){ box.innerHTML='<div class="mb-p-empty">ไม่มีรายการเบิกในเดือนนี้</div>'; return; }
     box.innerHTML=dates.map(function(d,k){
@@ -16563,6 +16918,7 @@ html.mb #empModalOverlay .type-toggle .type-btn{flex:1;}
       + '<div class="mb-p-kv"><span>ขึ้นทะเบียน ปกส</span><b>'+(e.socialSecurity?'ใช่ · หัก 875 ฿/เดือน':'ไม่')+'</b></div>'
       + (sp?'<div class="mb-p-kv"><span>งานพิเศษ</span><b>'+esc(sp)+'</b></div>':'')
       + (e.startDate?'<div class="mb-p-kv"><span>เริ่มงาน</span><b>'+be(e.startDate)+'</b></div>':'')
+      + (typeof prPayToLabel==='function' && prPayToLabel(e)?'<div class="mb-p-kv"><span>โอนรวม</span><b>'+esc(prPayToLabel(e))+'</b></div>':'')
       + '<div class="mb-p-kv last"><span>สถานะ</span><b>'+(e.active?'ทำงานอยู่':'พักงาน')+'</b></div></div>'
       + '<button class="mb-shbtn pri" data-a="edit">แก้ไขข้อมูล</button>'
       + '<button class="mb-shbtn'+(e.active?' red':'')+'" data-a="toggle">'+(e.active?'พักงาน (ไม่ขึ้นในรายชื่อลงงาน)':'เปิดกลับมาทำงาน')+'</button>'
@@ -16603,6 +16959,7 @@ html.mb #empModalOverlay .type-toggle .type-btn{flex:1;}
   function leave(){
     modalText(false);
     untransform();
+    var xf=$('wdXfer'), wp=$('wdPanel'); if(xf && wp && xf.previousElementSibling!==wp) wp.after(xf);
     try{
       if($('pr-sum') && $('pr-sum').classList.contains('active') && typeof renderPayrollSummary==='function') renderPayrollSummary();
       if($('pr-cyc') && $('pr-cyc').classList.contains('active') && typeof renderCycleSummary==='function') renderCycleSummary();
