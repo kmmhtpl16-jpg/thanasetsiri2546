@@ -9,7 +9,7 @@
 // เข้ารหัสตาม RFC 8291 (aes128gcm) + VAPID RFC 8292 ด้วย WebCrypto ล้วน (ไม่มีไลบรารีเพิ่ม)
 import { withTx5, tGet, tQuery, wSet, wPatch, Reject } from './rc-store.js';
 import { randomHex, sha256hex } from './tha-auth.js';
-import { isOwner } from './rc-auth.js';
+import { isStaff } from './rc-auth.js';
 import { scan, cursorRead, cursorSave, progress, interleave } from './rc-scan.js';
 
 const MIN = 60e3, HOUR = 60 * MIN;
@@ -111,19 +111,20 @@ export async function sendOne(env, keys, dev, text, nowMs) {
 }
 
 // ---------- คิว ----------
+// aud = ส่งถึงใคร (10 ธ.ค. 69 คุณหลิงเลือก): 'staff' = เจ้าของ + แอดมิน (ลงงานใหม่) · ไม่ระบุ/ค่าอื่น/คิวเก่า = เจ้าของเท่านั้น (ขอเข้าแอป · งานรอใส่ราคา)
 // เขียนในธุรกรรมของเหตุการณ์ · id ต้องคงที่ต่อเหตุการณ์ (ส่งซ้ำ = mustNotExist ชน → ใช้ร่วมกับ outbox Telegram ที่ id คงที่แบบเดียวกัน)
 export function pushEnq(id, o, nowIso) {
   if (!/^[A-Za-z0-9_-]{4,80}$/.test(id)) throw new Error('push id');
-  return wSet('rc_push_outbox/' + id, { kind: o.kind, title: oneLine(o.title, 60), body: oneLine(o.body, 140), tag: oneLine(o.tag || id, 40), url: '/rc/', only_emp: o.only_emp || null, only_dev: o.only_dev || null,
+  return wSet('rc_push_outbox/' + id, { kind: o.kind, title: oneLine(o.title, 60), body: oneLine(o.body, 140), tag: oneLine(o.tag || id, 40), url: '/rc/', aud: o.aud === 'staff' ? 'staff' : 'owner', only_emp: o.only_emp || null, only_dev: o.only_dev || null,
     created_at: nowIso, at: nowIso, status: 'pending', tries: 0, done: [], lease_id: null, lease_until: null }, { mustNotExist: true });
 }
 // เครื่องยังส่งได้ไหม: session ของเครื่องยังใช้ได้ (ไม่ยกเลิก · อนุมัติแล้ว · ไม่หมดอายุ) + พนักงานเป็นเจ้าของ active
 function devAlive(d, s, e, nowMs) {
-  return !!(d && s && e && s.emp_id === d.emp_id && s.revoked === false && s.pending_approval === false && (s.expires_ms || ms(s.expires_at)) > nowMs && e.status === 'active' && e.role === 'owner');
+  return !!(d && s && e && s.emp_id === d.emp_id && s.revoked === false && s.pending_approval === false && (s.expires_ms || ms(s.expires_at)) > nowMs && e.status === 'active' && (e.role === 'owner' || e.role === 'admin'));
 }
 // เครื่องที่ส่งได้ ณ ตอนนี้ (อ่านในธุรกรรม) · คืน { live: [{ id, endpoint, p256dh, auth, sid }], stale: [เครื่องที่ล็อกอินหมดสิทธิ์แล้ว] }
 // Codex PUSH r1 ข้อ 7: เครื่องที่ session/พนักงานหมดสิทธิ์ → ผู้เรียกปิดทิ้ง (active:false) ไม่ให้กินที่ 50 รายการ
-async function liveDevices(env, tx, nowMs, onlyEmp, onlyDev) {
+async function liveDevices(env, tx, nowMs, onlyEmp, onlyDev, aud) {
   const devs = await tQuery(env, tx, 'rc_push_devices', { active: true }, PUSH.DEV_MAX, { upTo: true });
   if (!devs.length) return { live: [], stale: [] };
   const paths = [];
@@ -133,6 +134,7 @@ async function liveDevices(env, tx, nowMs, onlyEmp, onlyDev) {
   const live = [], stale = [];
   devs.forEach(function (d) {
     if (!okDev(d)) { stale.push(d); return; }
+    if (aud !== 'staff' && g['rc_employees/' + d.emp_id].role !== 'owner') return;   // เรื่องของเจ้าของ: เครื่องแอดมินไม่ได้รับ (บทบาทอ่านสดในธุรกรรมนี้ · ไม่ปิดเครื่อง)
     if (onlyEmp && d.emp_id !== onlyEmp) return;
     if (onlyDev && d._id !== onlyDev) return;
     live.push({ id: d._id, endpoint: d.endpoint, p256dh: d.p256dh, auth: d.auth, sid: d.sid, tok: typeof d.tok === 'string' ? d.tok : '' });
@@ -150,7 +152,7 @@ export async function pushDeliver(env, keys, id, nowMs0) {
     if (d.status === 'sending' && ms(d.lease_until) > now) return { writes: [], result: null };
     if (now - ms(d.created_at) > PUSH.MAX_AGE || (d.tries || 0) >= PUSH.MAX_TRIES) return { writes: [wPatch(path, { status: 'dead', dead_at: iso(now), lease_id: null, lease_until: null }, { updateTime: d._updateTime })], result: 'dead' };
     const done = Array.isArray(d.done) ? d.done : [];
-    const L = await liveDevices(env, tx, now, d.only_emp || null, d.only_dev || null);
+    const L = await liveDevices(env, tx, now, d.only_emp || null, d.only_dev || null, d.aud);
     const offW = L.stale.map(function (x) { return wPatch('rc_push_devices/' + x._id, { active: false, off_at: iso(now), off_reason: 'session' }, { updateTime: x._updateTime }); });
     const skip = Array.isArray(d.skip) ? d.skip : [];   // Codex PUSH r3: เครื่องที่ผู้ให้บริการปฏิเสธ (403/อื่น ๆ) ไม่ส่งซ้ำในรอบลองใหม่
     const devs = L.live.filter(function (x) { return done.indexOf(x.id) < 0 && skip.indexOf(x.id) < 0; });
@@ -224,7 +226,7 @@ export async function pushSweep(env, nowMs, dl, late) {
 }
 
 // ---------- คำสั่งเจ้าของ (/api/rc/<คำสั่ง>) ----------
-function ownerOnly(ctx) { if (!isOwner(ctx.actor)) throw new Reject('forbidden', 'เฉพาะเจ้าของ'); }
+function staffOnly(ctx) { if (!isStaff(ctx.actor)) throw new Reject('forbidden', 'เฉพาะเจ้าของ/แอดมิน'); }
 async function devId(endpoint) { return 'pd_' + (await sha256hex('rc_push|' + endpoint)).slice(0, 40); }
 // เครื่องนี้ (เอกสารปัจจุบัน) เปิดอยู่ให้ "ล็อกอินอื่น" ที่ยังมีสิทธิ์ไหม (ใช้ตอนสมัคร + push-info)
 async function heldByOther(ctx, cur) {
@@ -239,7 +241,7 @@ PUSH_COMMANDS['push-info'] = {
   readOnly: true, allow: ['endpoint'], noCfg: true,
   paths: function () { return []; },
   run: async function (ctx, b) {
-    ownerOnly(ctx);
+    staffOnly(ctx);
     const keys = await vapidKeys(ctx.env);
     let mine = false, busy = false, tok = null;
     if (b.endpoint !== undefined) {
@@ -257,7 +259,7 @@ PUSH_COMMANDS['push-sub'] = {
   allow: ['opId', 'op', 'endpoint', 'p256dh', 'auth', 'hold'], noCfg: true,
   paths: function () { return []; },
   run: async function (ctx, b) {
-    ownerOnly(ctx);
+    staffOnly(ctx);
     if (b.op !== 'add' && b.op !== 'del' && b.op !== 'hold') throw new Reject('field', 'คำสั่งไม่ถูกต้อง');
     if (b.hold !== undefined && (b.op === 'del' || typeof b.hold !== 'string' || !/^[0-9a-f]{16,64}$/.test(b.hold))) throw new Reject('field', 'รหัสการจองไม่ถูกต้อง');
     if (!endpointOk(b.endpoint)) throw new Reject('field', 'ปลายทางแจ้งเตือนไม่ถูกต้อง (รองรับเฉพาะ Apple / Google / Mozilla / Microsoft)');
@@ -319,11 +321,11 @@ PUSH_COMMANDS['push-test'] = {
   allow: ['opId', 'endpoint'], noCfg: true, after: 'push_kick',
   paths: function () { return []; },
   run: async function (ctx, b) {
-    ownerOnly(ctx);
+    staffOnly(ctx);
     if (!endpointOk(b.endpoint)) throw new Reject('field', 'ปลายทางแจ้งเตือนไม่ถูกต้อง');
     const did = await devId(b.endpoint), p = 'rc_push_devices/' + did, d = (await tGet(ctx.env, ctx.tx, [p]))[p];
     if (!d || d.active !== true || d.emp_id !== ctx.actor.emp || d.sid !== ctx.actor.sid) throw new Reject('state', 'เครื่องนี้ยังไม่ได้เปิดแจ้งเตือน');
     const id = 'test_' + ctx.opHash.slice(0, 32);
-    return { writes: [pushEnq(id, { kind: 'test', title: '🔔 ทดสอบแจ้งเตือน', body: 'แอปค่าเที่ยวเด้งเตือนเครื่องนี้ได้แล้ว', tag: 'rc-test', only_emp: ctx.actor.emp, only_dev: did }, ctx.now)], result: { queued: true, push_ids: [id] } };
+    return { writes: [pushEnq(id, { kind: 'test', title: '🔔 ทดสอบแจ้งเตือน', body: 'แอปค่าเที่ยวเด้งเตือนเครื่องนี้ได้แล้ว', tag: 'rc-test', aud: 'staff', only_emp: ctx.actor.emp, only_dev: did }, ctx.now)], result: { queued: true, push_ids: [id] } };
   }
 };

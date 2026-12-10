@@ -7,6 +7,7 @@ import { OWNER_SOURCES, daySummary, flatKmOf, isAuto, monthMerge, repriceDay, st
 import { Reject, tGet, tQuery, wSet, wPatch, wLog, diff } from './rc-store.js';
 import { isStaff, isOwner, only } from './rc-auth.js';
 import { routePoints, straightKmT } from './rc-geo.js';
+import { pushEnq, oneLine } from './rc-push.js';
 import { newJob, newStop, voidJob, flatRelabel, flatRestore } from './rc-notify.js';   // C2 r8: เดิม import * as N (ตัวรวมไม่รับ namespace import)
 
 export const JOB_TYPES = ['ส่งสินค้า', 'รับสินค้า', 'ทั่วไป', 'อื่นๆ'];
@@ -303,7 +304,17 @@ export function waitIn(ctx, b) {
     wait_lat: coord(b.wait_lat, -90, 90, 'lat') ?? null, wait_lng: coord(b.wait_lng, -180, 180, 'lng') ?? null, wait_place: place, wait_flag: flag || null };
 }
 
+// เด้งมือถือเจ้าของ + แอดมินเมื่อลงงานใหม่ (คุณหลิงขอ 10 ธ.ค. 69) · บนจอล็อก: ชื่อคนขับ · ประเภทงาน (จากรายการ) · ทะเบียน · ไม่มีเงิน ไม่มีข้อความที่พิมพ์เอง
+// อยู่ในธุรกรรมเดียวกับงาน (ส่งซ้ำ/งานไม่ผ่าน = ไม่เด้ง) · ส่งจริงหลัง commit (after: push_kick) · ล้ม = cron ส่งแทน
+function pushNewJob(ctx, job, today) {
+  const id = 'new_' + job.id.replace(/-/g, ''), e = ctx.docs['rc_employees/' + job.emp_id], t = ctx.cfg.trucks.find(function (x) { return x && x.id === job.truck_id; });
+  const d = job.job_date.split('-');
+  const body = [oneLine(e ? (e.nickname || e.name) : '–', 40), job.job_type === 'ทั่วไป' ? 'งานทั่วไป' : job.job_type].concat(t ? [oneLine(t.plate, 20)] : [], job.job_date !== today ? ['ลงย้อนหลังวันที่ ' + Number(d[2]) + '/' + Number(d[1])] : []).join(' · ');
+  return { id: id, w: pushEnq(id, { kind: 'new_job', aud: 'staff', title: '🚚 ลงงานใหม่', body: body, tag: id }, ctx.now) };
+}
+
 COMMANDS['job-open'] = {
+  after: 'push_kick',
   allow: ['opId', 'job_type', 'truck_id', 'material', 'dest', 'label', 'note', 'bill_no', 'start_lat', 'start_lng', 'photos_start', 'job_date', 'status', 'nights',
     'wait_at', 'wait_from', 'wait_lat', 'wait_lng', 'wait_place', 'wait_flag'],
   paths: function (b, t) { return CFG_PATHS.concat(['rc_active/' + t.emp]).concat(b && b.wait_at !== undefined ? ['rc_config/places'] : []); },
@@ -346,9 +357,11 @@ COMMANDS['job-open'] = {
     const extra = status === 'active' ? [wActive(ctx, a.emp, id)] : [];
     await bindPhotos(ctx, a.emp, job.photos_start, [], 'jobs', id, 'photos_start', extra);
     extra.push(newJob(ctx, job, ctx.docs['rc_employees/' + a.emp]));
+    let pn = null; try { pn = pushNewJob(ctx, job, today); } catch (e) {}   // สร้างข้อความเด้งไม่ได้ (ข้อมูลรถ/ชื่อเพี้ยน) = ลงงานได้ตามปกติ ไม่เด้ง
+    if (pn) extra.push(pn.w);
     const writes = await settle(ctx, before, [k], days, extra, []);
     const saved = days[k].find(function (x) { return x.id === id; });
-    return { writes: writes, result: { job_id: id, price_st: saved.price_st, priced: saved.priced } };
+    return { writes: writes, result: { job_id: id, price_st: saved.price_st, priced: saved.priced, push_ids: pn ? [pn.id] : [] } };
   }
 };
 
