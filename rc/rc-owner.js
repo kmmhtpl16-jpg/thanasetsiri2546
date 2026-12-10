@@ -24,6 +24,7 @@
   function thDate(d) { var p = String(d || '').split('-'); return p.length === 3 ? Number(p[2]) + '/' + Number(p[1]) : ''; }
   function baht(st) { return (Number(st || 0) / 100).toLocaleString('th-TH', { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
   function isOwner() { return RC.me && RC.me.role === 'owner'; }
+  function isStaff() { return !!(RC.me && (RC.me.role === 'owner' || RC.me.role === 'admin')); }
   var O = { drafts: {}, toast: function () {}, emps: [], trucks: [], waiting: null, today: null, unsub: [], hosts: {}, open: null, busy: false };
   function empName(id) { var e = O.emps.find(function (x) { return x.id === id; }); return e ? (e.nickname || e.name || '') : '(ไม่ทราบชื่อ)'; }
   function plate(id) { var t = O.trucks.find(function (x) { return x.id === id; }); return t ? t.plate : ''; }
@@ -300,7 +301,7 @@
     return row;
   }
   // ================= ตั้งค่า › แจ้งเตือนเด้งเครื่องนี้ (Web Push · 3 ธ.ค. 69) =================
-  // เฉพาะเจ้าของ · เด้งเมื่อ: มีคนขอเข้าแอป · งานรอใส่ราคา · เครื่องผูกกับการล็อกอินนี้ (ออก/ถูกยกเลิกเครื่อง = หยุดเด้งเอง)
+  // เจ้าของ: ลงงานใหม่ · มีคนขอเข้าแอป · งานรอใส่ราคา · แอดมิน: ลงงานใหม่อย่างเดียว (10 ธ.ค. 69) · เครื่องผูกกับการล็อกอินนี้ (ออก/ถูกยกเลิกเครื่อง = หยุดเด้งเอง)
   // Codex PUSH r11: lock = กำลังปิด/เปิดอยู่ (ล็อกปุ่มทั้งการ์ดจนจบทุกขั้น ไม่ใช่แค่ช่วงเรียก API)
   // left = endpoint ที่ปิดที่ระบบแล้วแต่ยกเลิกในเบราว์เซอร์ไม่สำเร็จ (จำไว้ในเครื่อง) → ก่อนเปิดใหม่ต้องยกเลิกให้ได้ก่อน ไม่เอากลับมาใช้
   var PU = { info: null, sub: null, reg: null, err: '', gen: 0, lock: false };
@@ -324,7 +325,7 @@
   // คืน 'same' | 'diff' | 'unknown' (เบราว์เซอร์ไม่บอกกุญแจ) · Codex PUSH r3: ไม่เดาว่าตรง
   function keyState(sub, key) { try { var k = sub && sub.options && sub.options.applicationServerKey; if (!k) return 'unknown'; return b64(k) === key ? 'same' : 'diff'; } catch (e) { return 'unknown'; } }
   function loadPush() {
-    if (!isOwner() || !pushSupported() || iosNeedsHome()) { RENDER.set(); return; }
+    if (!isStaff() || !pushSupported() || iosNeedsHome()) { RENDER.set(); return; }
     var g = ++PU.gen;
     navigator.serviceWorker.register('rc-sw.js', { scope: './' }).then(function (reg) { PU.reg = reg; return reg.pushManager.getSubscription(); }).then(function (sub) {
       if (g !== PU.gen) return; PU.sub = sub;
@@ -394,7 +395,7 @@
   }
   function pushCard() {
     var c = el('div', { cls: 'card pad', style: 'margin-bottom:12px' }, [el('h3', { text: '🔔 แจ้งเตือนเด้งเครื่องนี้' }),
-      el('p', { cls: 'hint', text: 'เด้งเมื่อมีคนขอเข้าแอป และเมื่อมีงานรอใส่ราคา · บนจอล็อกขึ้นชื่อคนขับ ไม่มียอดเงิน' })]);
+      el('p', { cls: 'hint', text: (isOwner() ? 'เด้งเมื่อคนขับลงงานใหม่ · มีคนขอเข้าแอป · มีงานรอใส่ราคา' : 'เด้งเมื่อคนขับลงงานใหม่') + ' · บนจอล็อกขึ้นชื่อคนขับ ไม่มียอดเงิน' })]);
     if (!pushSupported()) { c.appendChild(el('p', { cls: 'rc-muted', text: 'เบราว์เซอร์นี้รับแจ้งเตือนไม่ได้ (iPhone ต้อง iOS 16.4 ขึ้นไป)' })); return c; }
     if (iosNeedsHome()) { c.appendChild(el('p', { cls: 'rc-muted', text: 'iPhone: กดปุ่มแชร์ ⬆️ → "เพิ่มไปยังหน้าจอโฮม" แล้วเปิดแอปจากไอคอนค่าเที่ยว (ต้องล็อกอินในไอคอนนั้นอีกครั้ง) จึงจะเปิดแจ้งเตือนได้' })); return c; }
     if (PU.err) { c.appendChild(el('p', { cls: 'rc-muted', text: PU.err })); }
@@ -460,7 +461,7 @@
         el('button', { cls: 'btn big block primary', type: 'button', text: 'จำแล้ว ปิด', on: { click: function () { SET.pin = null; RENDER.set(); } } })]));
       return;
     }
-    if (isOwner()) v.appendChild(pushCard());
+    if (isStaff()) v.appendChild(pushCard());
     if (isOwner()) {
       var pc = el('div', { cls: 'card pad' }, [el('h3', { text: '📱 เครื่องรออนุมัติ' }), el('p', { cls: 'hint', text: 'อนุมัติเฉพาะคำขอที่คนขับเพิ่งทำ และบอกต่อหน้า หรือเจ้าของโทรกลับเบอร์คนขับที่บันทึกไว้เองแล้วคนขับยืนยัน (อย่าเชื่อเบอร์แปลกที่โทรมา) · ไม่มีใครติดต่อมา หรือไม่แน่ใจ = ปฏิเสธ' })]);
       if (SET.pending === null) pc.appendChild(el('p', { cls: 'rc-muted', text: 'กำลังโหลด…' }));
