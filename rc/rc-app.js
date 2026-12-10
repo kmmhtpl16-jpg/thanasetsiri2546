@@ -173,15 +173,40 @@
   }
   // เจ้าของ/แอดมิน → หน้าจอแบบแอปเดิม (owner.html) · ?tab=set|jr = เปิดหน้าจัดการของระบบใหม่ที่หน้าเดิมไม่มี (มาจากปุ่มในหน้าเดิม)
   var WANT = (/[?&]tab=(set|jr)(?:&|$)/.exec(location.search) || [])[1] || '';
-  function legacyGo() {
+  function legacyGo(q) {
     var at = 0; try { at = +sessionStorage.getItem('rc.legacyBack') || 0; } catch (e) {}
     if (Date.now() - at < 60000) return false;   // หน้าเดิมเพิ่งเด้งกลับมา (เข้าไม่ได้) → ใช้หน้าใหม่ กันวนไปมา
     if (/[?&]legacy=0(?:&|$)/.test(location.search)) return false;   // ธงในลิงก์ (ไม่พึ่ง sessionStorage)
-    location.replace('owner.html'); return true;
+    location.replace('owner.html' + (q || '')); return true;
   }
+  // เปิดจากแจ้งเตือน: คำขอเข้าแอป = หน้าตั้งค่า ตรงคำขอนั้น · เรื่องงาน = ปล่อยให้ owner.html อ่านต่อ
+  var OUT = false;
   function startApp() {
+    if (RC.me.role === 'driver' || EARN) return startNow();
+    return RC.nav.peek().then(function (t) {
+      if (OUT) return;
+      if (RC.me.role === 'driver') return startNow();   // บทบาทเปลี่ยนระหว่างรอ
+      if (t) WANT = '';   // ทุกเรื่องไปจบที่ owner.html (หน้าตั้งค่าอยู่ที่นั่นที่เดียว)
+      if (t && t.k === 'req' && RC.me.role === 'owner') { if (legacyGo()) return; RC.nav.claim(t); WANT = 'set'; startNow(); window.RCOwner.focusReq(t.id); return; }
+      startNow();
+    });
+  }
+  function navCheck() {
+    if (OUT || EARN || !RC.me || RC.me.role === 'driver' || $('appView').classList.contains('hidden')) return;
+    RC.nav.peek().then(function (t) {
+      if (!t || OUT || RC.me.role === 'driver' || !RC.nav.claim(t)) return;
+      if (t.k === 'req' && RC.me.role !== 'owner') return;
+      var run = function () {
+        if (OUT || !RC.me || RC.me.role === 'driver') return;
+        RC.nav.save(t.tag).then(function () { if (!legacyGo()) { RC.nav.drop(); if (t.k === 'req') { if (RC.me && RC.me.role === 'owner') { go('set'); window.RCOwner.focusReq(t.id); } return; } toast('เปิดหน้างานไม่ได้ตอนนี้ ลองเปิดแอปใหม่'); } });
+      };
+      if (RC.nav.typing() || window.RCOwner.busy()) RC.nav.bar(run); else run();
+    });
+  }
+  function startNow() {
     var me = RC.me;
     if (me.role !== 'driver' && !WANT && !EARN && legacyGo()) return;
+    if (me.role !== 'driver' && WANT === 'set' && !EARN && legacyGo('?tab=set')) return;   // หน้าตั้งค่าเหลือที่เดียว (10 ธ.ค. 69) · หน้านี้เป็นตัวสำรองเมื่อเปิด owner.html ไม่ได้
     detachTabs();   // เริ่มใหม่ (เช่น บทบาทเปลี่ยน) = ปิดแท็บเดิมก่อน
     show('loginView', false); show('appView', true);
     $('meName').textContent = me.name || '';
@@ -195,6 +220,7 @@
     var t = $('tabs'); t.textContent = '';
     if (WANT && RC.me.role !== 'driver') t.appendChild(el('button', { cls: 'tab', role: 'tab', 'aria-selected': 'false', on: { click: function () { location.replace('owner.html'); } } }, ['← หน้าหลัก']));
     tabsFor(RC.me).forEach(function (x) {
+      if (WANT === 'jr' && RC.me.role !== 'driver' && x[0] !== 'jr' && !/[?&]legacy=0(?:&|$)/.test(location.search)) return;   // หน้าเทียบบิล: ไม่โชว์แท็บซ้ำกับหน้าหลัก
       t.appendChild(el('button', { cls: 'tab', role: 'tab', 'aria-selected': x[0] === tab ? 'true' : 'false', on: { click: function () { go(x[0]); } } }, [x[1]]));
     });
   }
@@ -283,7 +309,7 @@
   RC.on('me', function (x) { if (x && x.roleChanged) startApp(); else { $('meName').textContent = RC.me.name || ''; paintNet(); } });
   RC.on('failed', function (it) { toast('ส่งไม่ผ่าน: ' + it.label + ' — ' + (it.err && it.err.error || '')); });
   // ถูกยกเลิก/ปิดใช้งาน: หยุดอ่านทันที ปิดหน้าจอข้อมูล (core จะล้างเครื่องแล้วโหลดหน้าใหม่)
-  RC.on('signedout', function () { unsub.forEach(function (f) { f(); }); unsub = []; detachTabs(); JOBS = OPEN = null; window.RCDriver.wipe(); VIEWS.forEach(function (v) { if (DRIVER_TABS.indexOf(v) < 0) $('v-' + v).textContent = ''; }); show('appView', false); show('loginView', true); say('กำลังล้างข้อมูลในเครื่อง…', true); });
+  RC.on('signedout', function () { OUT = true; unsub.forEach(function (f) { f(); }); unsub = []; detachTabs(); JOBS = OPEN = null; window.RCDriver.wipe(); VIEWS.forEach(function (v) { if (DRIVER_TABS.indexOf(v) < 0) $('v-' + v).textContent = ''; }); show('appView', false); show('loginView', true); say('กำลังล้างข้อมูลในเครื่อง…', true); });
   window.addEventListener('online', paintNet); window.addEventListener('offline', paintNet);
 
   function boot() {
@@ -303,6 +329,7 @@
       b.onclick = function () { b.textContent = 'ลองใหม่'; show('retryBtn', false); RC.single(true).then(function (x) { if (x === true) boot(); else single(); }); };
     }, function () { say('เปิดแอปไม่ได้ ลองโหลดหน้าใหม่', true); });
   }
+  RC.nav.watch(navCheck);
   document.addEventListener('DOMContentLoaded', function () {
     $('pinGo').addEventListener('click', pinGo);
     $('setupGo').addEventListener('click', setupGo);

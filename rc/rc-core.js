@@ -91,7 +91,7 @@
   function noCache() { try { var a = Date.now() - (+sessionStorage.getItem(NOCACHE) || 0); return a >= 0 && a < 120000; } catch (e) { return false; } }
   // สถานะแจ้งเตือนเด้ง (ดู rc-owner.js / rc-sw.js) · ลบ = แจ้งเตือนที่มาถึงเครื่องนี้ขึ้นแบบไม่มีชื่อคนขับ
   var PUSH_CACHE = 'rc-push-state', PUSH_URL = './__push_dev';
-  function pushStateClear() { try { return caches.open(PUSH_CACHE).then(function (c) { return c.delete(PUSH_URL); }).catch(function () {}); } catch (e) { return Promise.resolve(); } }
+  function pushStateClear() { try { return caches.open(PUSH_CACHE).then(function (c) { return c.delete(PUSH_URL).then(function () { return c.delete('./__push_nav'); }); }).catch(function () {}); } catch (e) { return Promise.resolve(); } }
   // เปิดแอปด้วยผู้ใช้คนอื่น (หรือยังไม่ล็อกอิน) = ลบสถานะของคนเดิม
   function pushStateCheck(uid) {
     try { return caches.open(PUSH_CACHE).then(function (c) { return c.match(PUSH_URL).then(function (r) { return r ? r.text() : ''; }).then(function (s) {
@@ -123,6 +123,64 @@
   RC.restart = function () {
     try { var a = Date.now() - (+sessionStorage.getItem('rc.restartAt') || 0); if (a >= 0 && a < 120000) setNoCache(); sessionStorage.setItem('rc.restartAt', String(Date.now())); } catch (e) {}
     location.reload();
+  };
+  // ---------- กดแจ้งเตือนแล้วไปถึงเรื่องนั้น (10 ธ.ค. 69) ----------
+  // rc-sw.js จด tag ที่กดไว้ใน Cache → หน้าเว็บอ่านที่นี่ · อายุ 2 นาที · รับเฉพาะ 3 แบบที่รู้จัก · แค่พาไปดู ไม่อนุมัติ/แก้อะไรให้
+  var NAV = RC.nav = {}, NAV_URL = './__push_nav', NAV_RE = /^(req|job|new)_([A-Za-z0-9_-]{8,32})$/;
+  function navCache(fn) { try { return Promise.race([caches.open(PUSH_CACHE).then(fn).catch(function () { return null; }), new Promise(function (r) { setTimeout(function () { r(null); }, 1500); })]); } catch (e) { return Promise.resolve(null); } }   // อ่านค้าง = ไม่พาไปไหน แอปเปิดตามปกติ
+  NAV.peek = function () {
+    return navCache(function (c) { return c.match(NAV_URL).then(function (r) { return r ? r.text() : ''; }); }).then(function (s) {
+      var o = null, m; try { o = JSON.parse(s); } catch (e) {}
+      if (!o || typeof o.t !== 'string' || !(m = NAV_RE.exec(o.t))) return null;
+      var age = Date.now() - o.at; if (!(age >= -5000 && age < 120000)) { NAV.drop(); return null; }
+      return { tag: o.t, k: m[1], id: m[2], at: o.at };
+    });
+  };
+  // รับเรื่องนี้ไปทำครั้งเดียว (กลับมาหน้าจอ 1 ครั้งมีหลายสัญญาณพร้อมกัน)
+  var claimed = 0;
+  NAV.claim = function (t) { if (claimed === t.at) return false; claimed = t.at; NAV.drop(t.at); return true; };
+  // ลบเฉพาะรายการที่รับไปแล้ว (at ตรงกัน · ไม่ระบุ = ลบเลย) — กดแจ้งเตือนใหม่ระหว่างนั้นต้องไม่หาย (Codex NAV r1)
+  var dropping = Promise.resolve();
+  NAV.drop = function (at) {
+    dropping = navCache(function (c) {
+      if (at === undefined) return c.delete(NAV_URL);
+      return c.match(NAV_URL).then(function (r) { return r ? r.text() : ''; }).then(function (s) { var o = null; try { o = JSON.parse(s); } catch (e) {} return o && o.at === at ? c.delete(NAV_URL) : null; });
+    });
+    return dropping;
+  };
+  NAV.save = function (tag) { return dropping.then(function () { return navCache(function (c) { return c.put(NAV_URL, new Response(JSON.stringify({ t: tag, at: Date.now() }))); }); }); };
+  // เรียก fn เมื่อกลับมาหน้าจอ / service worker บอกว่าเพิ่งกดแจ้งเตือน (ดูซ้ำอีกครั้งเผื่อจดเสร็จทีหลัง)
+  NAV.watch = function (fn) {
+    var go = function () { if (document.hidden) return; fn(); setTimeout(function () { if (!document.hidden) fn(); }, 1000); };
+    document.addEventListener('visibilitychange', go); window.addEventListener('pageshow', go);
+    if (navigator.serviceWorker && navigator.serviceWorker.addEventListener) navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.rcNav === 1) go(); });
+  };
+  // กำลังพิมพ์/มีช่องที่เพิ่งแก้ค้างบนจอ → ไม่กระโดดหนี
+  var touched = [];
+  ['input', 'change'].forEach(function (ev) { document.addEventListener(ev, function (e) { if (e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && touched.indexOf(e.target) < 0) { touched = touched.filter(function (x) { return x.isConnected; }); touched.push(e.target); } }, true); });
+  NAV.typing = function () {
+    var a = document.activeElement;
+    if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return true;
+    return touched.some(function (x) { return x.isConnected && x.offsetParent && x.value && !x.disabled && !/^(checkbox|radio|date|month)$/.test(x.type); });
+  };
+  // แถบล่างจอ: ให้เลือกเองว่าจะไปดูเมื่อไหร่ (fn คืน false = ยังไปไม่ได้ คงแถบไว้)
+  NAV.bar = function (fn) {
+    var old = document.getElementById('navBar'); if (old) old.remove();
+    var b = document.createElement('div'); b.id = 'navBar'; b.className = 'card pad';
+    b.style.cssText = 'position:fixed; left:10px; right:10px; bottom:calc(12px + env(safe-area-inset-bottom)); z-index:9000; max-width:520px; margin:0 auto; box-shadow:0 6px 24px rgba(0,0,0,.25)';
+    var p = document.createElement('p'); p.style.margin = '0 0 8px'; p.textContent = '🔔 เปิดเรื่องที่แจ้งเตือนเลยไหม — ตอนนี้มีรายการที่กำลังกรอกค้างอยู่ ถ้าไป ที่กรอกค้างอาจหาย'; b.appendChild(p);
+    [['ไปดูเลย', 'btn primary', function () { if (fn() !== false) b.remove(); }], ['ไว้ก่อน', 'btn ghost', function () { b.remove(); }]].forEach(function (x) {
+      var t = document.createElement('button'); t.type = 'button'; t.className = x[1]; t.textContent = x[0]; t.style.marginRight = '8px'; t.onclick = x[2]; b.appendChild(t); });
+    document.body.appendChild(b);
+  };
+  // เลื่อนไปที่ find() · เลื่อนซ้ำเผื่อหน้ายังขยับ (การ์ด/รูปโหลดทีหลัง) · แตะจอเมื่อไหร่หยุดทันที
+  NAV.scroll = function (find) {
+    var stop = false, off = function () { stop = true; };
+    ['touchstart', 'wheel', 'mousedown', 'keydown'].forEach(function (ev) { window.addEventListener(ev, off, { once: true, passive: true }); });
+    [0, 400, 1200, 2500].forEach(function (ms) { setTimeout(function () { var e = stop ? null : find(); if (!e) return;
+      var bar = document.querySelector('.topbar'), top = (bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0) + 10, r = e.getBoundingClientRect();
+      if (r.height > (innerHeight - top) * 0.7) window.scrollBy(0, r.top - top); else e.scrollIntoView({ block: 'center' });   // การ์ดสูง = ให้เห็นหัวการ์ด (ชื่อ/ทะเบียน) ก่อน
+    }, ms); });
   };
   RC.on = function (ev, fn) { (RC.listeners[ev] = RC.listeners[ev] || []).push(fn); };
   function emit(ev, x) { (RC.listeners[ev] || []).forEach(function (f) { try { f(x); } catch (e) { console.error(e); } }); }

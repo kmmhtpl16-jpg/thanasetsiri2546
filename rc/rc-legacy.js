@@ -521,19 +521,74 @@ function lgRest(path, opt) {
   }
   return Promise.reject(new Error(LG_NOT_YET));
 }
-/* ตั้งค่า › เครื่องที่ผูก: ระบบใหม่ใช้ PIN + เจ้าของอนุมัติเครื่อง (อยู่หน้าจัดการของแอปหลัก) */
+/* ตั้งค่า › เครื่อง · PIN · แจ้งเตือนเด้ง (10 ธ.ค. 69 รวมหน้าตั้งค่าเหลือหน้าเดียว): ใช้โค้ดชุดเดียวกับหน้าใหม่ (rc-owner.js) ฝังในหมวดนี้ */
+var LG_SET_ON = false;
+function lgSetLeave() { if (LG_SET_ON) { LG_SET_ON = false; if (window.RCOwner && RCOwner.embedLeave) RCOwner.embedLeave(); } }
 function lgDevBlock() {
   var blk = $('devBlock'); if (!blk) return;
-  var staff = isStaff(me); blk.classList.toggle('hidden', !staff); if (!staff) return;
-  var body = blk.querySelector('.scat-body .card'); if (!body || body.dataset.lg) return;
-  body.dataset.lg = '1'; body.innerHTML = '';
-  var hs = blk.querySelector('.scat-head span:nth-child(2)'); if (hs) hs.textContent = 'เครื่อง · PIN · แจ้งเตือนเด้ง'; blk.setAttribute('data-t', 'เครื่อง · PIN · แจ้งเตือนเด้ง');
-  var p = document.createElement('p'); p.className = 'hint'; p.style.margin = '0';
-  p.textContent = 'ระบบใหม่: เข้าแอปด้วย PIN 6 หลัก · เครื่องใหม่ต้องให้เจ้าของกดอนุมัติ · มือถือหาย ให้เจ้าของกด "ยกเลิกเครื่อง" ทันที';
-  body.appendChild(p);
-  [['📱 อนุมัติเครื่อง / ยกเลิกเครื่อง / ล้าง PIN / แจ้งเตือนเด้ง', './?tab=set'], ['🧾 เทียบบิลจิราวัฒน์', './?tab=jr']].forEach(function (x) {
-    var a = document.createElement('a'); a.className = 'btn block'; a.href = x[1]; a.textContent = x[0]; a.style.marginTop = '8px'; body.appendChild(a);
+  var staff = isStaff(me), frz = $('frzBlock'), more = $('cfgMore'), can = !!(window.RCOwner && RCOwner.embed); blk.classList.toggle('hidden', !staff);
+  if (frz) frz.classList.toggle('hidden', !(can && isOwner(me) && !PRV.on)); if (more) more.classList.toggle('hidden', !(can && staff && !PRV.on));
+  if (!staff) return;
+  var body = blk.querySelector('.scat-body'); if (!body) return;
+  if (!body.dataset.lg) {
+    body.dataset.lg = '1'; body.innerHTML = '<div id="devHost" class="rc-emb"></div>';
+    var hs = blk.querySelector('.scat-head span:nth-child(2)'); if (hs) hs.textContent = 'เครื่อง · PIN · แจ้งเตือนเด้ง'; blk.setAttribute('data-t', 'เครื่อง · PIN · แจ้งเตือนเด้ง');
+  }
+  var host = $('devHost');
+  if (PRV.on) { lgSetLeave(); host.innerHTML = '<p class="hint">โหมดลองดูหน้าจอ — ส่วนนี้ปิดไว้ (เป็นปุ่มจริงของเจ้าของ)</p>'; return; }
+  if (!can) {   /* หน้าเว็บเก่าค้างในเครื่อง (ยังไม่มีไฟล์ชุดใหม่) → ไปหน้าสำรอง */
+    host.innerHTML = '<a class="btn block" href="./?tab=set&legacy=0">📱 อนุมัติเครื่อง / ยกเลิกเครื่อง / ล้าง PIN / แจ้งเตือนเด้ง</a>'; return; }
+  if (LG_SET_ON || tab !== 'set') return;   /* วาดหน้าตั้งค่าซ้ำ (เช่นหลังบันทึก) = ไม่แตะของที่เปิดค้างในหมวดนี้ */
+  LG_SET_ON = true; RCOwner.embed({ dev: host, more: more, freeze: $('frzHost') }, toast);
+}
+/* กดแจ้งเตือนแล้วไปถึงเรื่องนั้น (10 ธ.ค. 69): รอใส่ราคา/ลงงานใหม่ = การ์ดงานนั้น · ขอเข้าแอป = หน้าตั้งค่าของ /rc/ · แค่พาไปดู ไม่แก้อะไรให้ */
+var LG_HIT = null;
+function lgHitOn(j) { return !!(LG_HIT && LG_HIT.id === j.id && Date.now() - LG_HIT.at < 60000); }
+function lgSaving() { return LG_SYNCING || LG_CMDN > 0 || !!SYNC_TIMER; }
+/* กำลังทำอะไรค้างบนจอไหม (แยกจาก lgBusyUi เพราะตัวนั้นเช็กกล่องรูปขยายผิดตัว = บอกว่าไม่ว่างตลอด → ไม่แตะในงานนี้) */
+function lgNavBusy() {
+  var v = document.querySelector('.view:not(.hidden)'), ask = document.activeElement;
+  return PRV.on || lgSaving() || RC.nav.typing() || !!(LG_SET_ON && RCOwner.busy()) || !!(v && v.querySelector('.jobedit:not(.hidden)')) || $('lb').classList.contains('on') || !!(ask && /^(INPUT|SELECT|TEXTAREA)$/.test(ask.tagName));
+}
+/* ยังเป็นคนเดิมและยังเป็นเจ้าของ/แอดมินอยู่ (ออก/เปลี่ยนบทบาทระหว่างรอ = ไม่พาไป) */
+function lgNavWho() { var w = PRV.on ? PRV.real : me; return !!(w && RC.me && RC.me.emp === w.id && RC.me.role === w.role && RC.me.role !== 'driver'); }
+function lgNavCheck() {
+  RC.nav.peek().then(function (t) {
+    if (!t || !lgNavWho() || !RC.nav.claim(t)) return;
+    var run = function () {
+      if (!lgNavWho()) return;
+      if (lgSaving()) { toast('กำลังบันทึกอยู่ รอสักครู่แล้วกดอีกครั้ง'); return false; }
+      if (PRV.on) { RC.nav.save(t.tag).then(function () { location.reload(); }); return; }   /* อยู่ในโหมดลองดูหน้าจอคนขับ → โหลดใหม่ด้วยข้อมูลจริงก่อน */
+      if (t.k === 'req') { if (isOwner(me)) { go('set'); if (LG_SET_ON) RCOwner.focusReq(t.id); } return; }
+      lgNavJob(t, 0, tab);
+    };
+    if (t.k === 'req' && !isOwner(PRV.on ? PRV.real : me)) return;
+    if (lgNavBusy()) RC.nav.bar(run); else run();
   });
+}
+function lgNavJob(t, n, from, fresh) {
+  if (!lgNavWho()) return;
+  if (LG_LOCKED) { setTimeout(function () { lgNavJob(t, Math.max(n, 1), from); }, 400); return; }   /* จอถูกบังอยู่ (กำลังดึงข้อมูล/บันทึก) → รอให้เสร็จก่อน ไม่ดึงซ้อน (Codex NAV r3) */
+  if (n && !fresh && (tab !== from || lgNavBusy())) return;   /* ระหว่างรอข้อมูล ผู้ใช้ไปทำอย่างอื่นแล้ว = ไม่กระโดด */
+  var L = DB.job.filter(function (j) { var id = String(j.id).replace(/-/g, ''); return t.k === 'new' ? id === t.id : id.slice(0, 8) === t.id; });
+  var W = isOwner(me) ? waiting() : [], j = L.filter(function (x) { return W.indexOf(x) >= 0; })[0], w = !!j;
+  /* หาไม่เจอ หรืองานรอราคายังไม่ขึ้นคิว + มีข้อมูลใหม่จากระบบที่ยังไม่ขึ้นจอ → เอาเข้ามาก่อน (เจออยู่แล้ว = ไปเลย ไม่ต้องรอโหลดรูป) */
+  if ((!L.length || (t.k === 'job' && !w && !fresh)) && LG.dirty && !lgSaving()) {
+    LG.dirty = false;
+    /* ข้อมูลชุดใหม่แทนชุดเดิมแล้ว ต้องวาดจอใหม่ทันทีเสมอ (ไม่งั้นปุ่มบนจอยังผูกกับงานชุดเก่า = กดบันทึกแล้วหาย) */
+    lgLock('กำลังเปิดงานที่แจ้งเตือน…', [lgReloadBtn()]);   /* บังจอไว้: ดึงข้อมูลรวมลิงก์รูป (รอเน็ต) ถ้าปล่อยให้กรอกระหว่างนี้ ที่กรอกจะหาย (Codex NAV r2) */
+    bootstrap().then(function () { lgUnlock(); buildTabs(); render(); lgNavJob(t, n, from, true); }, function () { lgUnlock(); LG.dirty = true; toast('ดึงข้อมูลล่าสุดไม่ได้ ลองกดแจ้งเตือนใหม่'); }); return;
+  }
+  if (!L.length) {   /* เพิ่งลงงาน ข้อมูลอาจยังมาไม่ถึงเครื่อง */
+    if (n < 20) { if (!n) toast('กำลังเปิดงานที่แจ้งเตือน…'); setTimeout(function () { lgNavJob(t, n + 1, from); }, 500); }
+    else toast('ไม่พบงานนี้ — อาจถูกลบไปแล้ว', 5000);
+    return;
+  }
+  j = j || L[0];
+  LG_HIT = { id: j.id, at: Date.now() };
+  if (!w) $('dayPick').value = j.date;
+  go(w ? 'wait' : 'today');
+  RC.nav.scroll(function () { if (tab !== (w ? 'wait' : 'today') || lgNavBusy()) return null; var els = document.querySelectorAll('[data-job="' + j.id + '"]'); for (var i = 0; i < els.length; i++) if (els[i].offsetParent) return els[i]; return null; });
 }
 /* เข้าแอป: เครื่องที่ผูกไว้แล้วในระบบใหม่ (ล็อกอิน PIN ที่หน้าแอปหลัก) */
 /* หน้ารอเข้าแอป (10 ธ.ค. 69 — เดิมจอว่างทั้งจอถ้าเข้าระบบค้าง): บอกว่ากำลังทำอะไร · นานเกิน 12 วิ = มีปุ่มเปิดใหม่ */
@@ -563,7 +618,7 @@ function lgBoot() {
       $('logoutBtn').onclick = function () { var b = $('logoutBtn'); if (!b.dataset.arm) { b.dataset.arm = '1'; setTimeout(function () { delete b.dataset.arm; }, 5000); toast('กดอีกครั้งเพื่อออก'); return; } RC.logout().then(function (x) { if (x && x.ok === false) toast(x.error, 7000); }); };
       waitDone(); enterApp(); setBusy(true);
       LG.ready = new Promise(function (res, rej) { lgListen(res, rej); });
-      return LG.ready.then(bootstrap).then(function () { setBusy(false); enterApp(); lgQueueGuard(true); RC.on('queue', function () { setTimeout(lgQueueGuard, 600); }); RC.on('failed', function () { setTimeout(lgQueueGuard, 600); }); RC.on('sent', function () { setTimeout(lgQueueGuard, 600); }); });   // เปิดหน้าแรกตามข้อมูลจริง (มีงานรอราคา = หน้ารอใส่ราคา) แบบแอปเดิม
+      return LG.ready.then(bootstrap).then(function () { setBusy(false); enterApp(); if (/[?&]tab=set(?:&|$)/.test(location.search)) go('set'); lgQueueGuard(true); RC.nav.watch(lgNavCheck); lgNavCheck(); RC.on('queue', function () { setTimeout(lgQueueGuard, 600); }); RC.on('failed', function () { setTimeout(lgQueueGuard, 600); }); RC.on('sent', function () { setTimeout(lgQueueGuard, 600); }); });   // เปิดหน้าแรกตามข้อมูลจริง (มีงานรอราคา = หน้ารอใส่ราคา) แบบแอปเดิม
     });
   }).catch(function () { back(''); });   // เข้าไม่ได้ทุกกรณี (รวม RC.enter ล้ม) = กลับหน้าใหม่
 }
@@ -1512,7 +1567,7 @@ function syncBadge(state){
   el.title = state==="bad" ? "บันทึกขึ้นคลาวด์ไม่สำเร็จ" : (state==="busy" ? "กำลังบันทึก…" : "บันทึกแล้ว");
 }
 
-function runSync(){ lgSync(); }
+function runSync(){ SYNC_TIMER = null; lgSync(); }
 
 
 /* ---------- โครงว่างตอนหน้าเว็บเพิ่งเปิด (ยังไม่ล็อกอิน) ---------- */
@@ -2078,6 +2133,7 @@ function buildTabs(){
   });
 }
 function go(k){
+  if(k!=="set") lgSetLeave();
   tab=k;
   var vs=document.querySelectorAll(".view");
   for(var i=0;i<vs.length;i++) vs[i].classList.add("hidden");
@@ -3072,6 +3128,7 @@ function suspectCount(filter){
 /* ป้ายบนการ์ด: เพิ่งแก้ (เขียว) / น่าสงสัย (เหลือง) — host = ส่วนเนื้อการ์ด, card = ตัวการ์ดทั้งใบ */
 function fixBadges(j, host, card, S){
   card.setAttribute("data-job", j.id);
+  if(lgHitOn(j)) card.classList.add("justfixed");   /* มาจากแจ้งเตือน */
   if(fixMarkOn(j)){
     card.classList.add("justfixed");
     var ok=document.createElement("div"); ok.className="fixdone"; ok.textContent=fixMarkText();
@@ -6293,16 +6350,21 @@ function renderSettings(){
       return '<option'+(z===x.size?' selected':'')+'>'+esc(z)+'</option>';
     }).join("");
     if(sizes.indexOf(x.size)<0) opts='<option selected>'+esc(x.size)+'</option>'+opts;
-    t+='<tr><td>'+esc(x.plate)+'</td>' +
+    t+='<tr'+(x.active===false?' style="opacity:.55"':'')+'><td>'+esc(x.plate)+(x.active===false?' <span class="hint">(ปิดใช้)</span>':'')+'</td>' +
        '<td><select data-size-t="'+x.id+'">'+opts+'</select></td>' +
        '<td><select data-drv-t="'+x.id+'">'+drvOptions(x.driver||"")+'</select></td>' +
        '<td class="r"><input type="checkbox" data-co-t="'+x.id+'" style="width:20px; height:20px"'+(x.company?' checked':'')+'></td>' +
        '<td class="r"><button class="btn sm ghost" data-ren-t="'+x.id+'">แก้ทะเบียน</button> ' +
-       '<button class="btn sm ghost" data-del-t="'+x.id+'">ลบ</button></td></tr>';
+       '<button class="btn sm ghost" data-off-t="'+x.id+'">'+(x.active===false?"เปิดใช้":"ปิดใช้")+'</button></td></tr>';
   });
   $("truckTable").innerHTML=t+'</tbody>';
   fillSelect($("tSize"), sizes, function(x){return x;}, function(x){return x;}, true);
-  wireDel("data-del-t", DB.truck);
+  /* ระบบใหม่ไม่ลบรถ ใช้ปิดใช้/เปิดใช้แทน (ปุ่มลบเดิมกดแล้วไม่สำเร็จ · 10 ธ.ค. 69) */
+  document.querySelectorAll("[data-off-t]").forEach(function(b){
+    var x=find(DB.truck, b.getAttribute("data-off-t")); if(!x) return;
+    var run=function(){ x.active=(x.active===false); save(); render(); toast(x.active?("เปิดใช้รถ "+x.plate+" แล้ว"):("ปิดใช้รถ "+x.plate+" แล้ว")); };
+    if(x.active===false) b.onclick=run; else armBtn(b,"แน่ใจ? กดอีกครั้ง",run);
+  });
   wireTruckEdit();
   setNavPaint();
 }
@@ -7645,8 +7707,8 @@ $("tSizeAdd").onclick=function(){
 };
 $("eAdd").onclick=function(){
   var n=$("eName").value.trim(); if(!n){ toast("กรอกชื่อก่อน"); return; }
-  DB.emp.push({id:uid("e"), name:n, role:$("eRole").value, line:"@"+uid("u")});
-  save(); $("eName").value=""; render(); renderLogin();
+  DB.emp.push({id:uid("e"), name:n, nickname:($("eNick")?$("eNick").value.trim():"")||null, role:$("eRole").value, line:"@"+uid("u")});
+  save(); $("eName").value=""; if($("eNick")) $("eNick").value=""; render(); renderLogin();
 };
 $("tAdd").onclick=function(){
   var n=$("tPlate").value.trim(); if(!n){ toast("กรอกทะเบียนก่อน"); return; }

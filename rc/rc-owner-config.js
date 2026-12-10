@@ -9,18 +9,19 @@
   var C = { settings: null, cal: null, abs: null, rates: null, mats: null, freeze: null, unsub: [], busy: false, open: {}, rdraft: null, fzArm: false };
   function start() {
     stop(); var db = RC.db();
-    var on = function (doc, key, pick) { C.unsub.push(db.collection('rc_config').doc(doc).onSnapshot(function (s) { C[key] = s.exists ? pick(s.data()) : pick({}); if (!O.formOpen && !C.busy) { if (O.hosts.set) RENDER.set(); if (O.hosts.rates) RENDER.rates(); if (O.hosts.wait && RENDER.wait) RENDER.wait(); } }, function () {})); };   // รอใส่ราคา: ปุ่มราคาตามระยะต้องใช้ค่าตั้ง (โหลดทีหลังงานได้)
+    var on = function (doc, key, pick) { C.unsub.push(db.collection('rc_config').doc(doc).onSnapshot(function (s) { C[key] = s.exists ? pick(s.data()) : pick({}); if (C.emb) { if (!C.busy) paintEmb(true); return; } if (!O.formOpen && !C.busy) { if (O.hosts.set) RENDER.set(); if (O.hosts.rates) RENDER.rates(); if (O.hosts.wait && RENDER.wait) RENDER.wait(); } }, function () {})); };   // รอใส่ราคา: ปุ่มราคาตามระยะต้องใช้ค่าตั้ง (โหลดทีหลังงานได้)
     on('settings', 'settings', function (d) { return d.values || {}; });
+    on('freeze', 'freeze', function (d) { var f = { on: d.on === true, reason: d.reason || '', at: typeof d.at === 'string' ? d.at : '', rev: typeof d.rev === 'string' ? d.rev : '' }; if (C.fzArm && (!C.fzPlan || C.fzPlan.rev !== f.rev)) { C.fzArm = false; C.fzPlan = null; } return f; });   // สวิตช์เปลี่ยนระหว่างรอยืนยัน = ยกเลิกการยืนยัน
+    if (C.emb) return;   // หน้าตั้งค่ารวมใช้แค่สองเอกสารนี้
     on('calendar', 'cal', function (d) { return { holidays: d.holidays || [], work: d.work || [] }; });
     on('absences', 'abs', function (d) { return d.items || []; });
     on('rate_book', 'rates', function (d) { return d.items || []; });
     on('materials', 'mats', function (d) { return d.items || []; });
-    on('freeze', 'freeze', function (d) { var f = { on: d.on === true, reason: d.reason || '', at: typeof d.at === 'string' ? d.at : '', rev: typeof d.rev === 'string' ? d.rev : '' }; if (C.fzArm && (!C.fzPlan || C.fzPlan.rev !== f.rev)) { C.fzArm = false; C.fzPlan = null; } return f; });   // สวิตช์เปลี่ยนระหว่างรอยืนยัน = ยกเลิกการยืนยัน
   }
   function stop() { C.unsub.forEach(function (f) { f(); }); C.unsub = []; }
   function act(cmd, body, okMsg, after) {
     if (C.busy) return; C.busy = true;
-    RC.call(cmd, body).then(function (r) { C.busy = false; if (r.ok) { O.formOpen = false; O.toast(okMsg); if (after) after(r); } else O.toast(r.error || 'ทำไม่สำเร็จ'); RENDER.set(); if (O.hosts.rates) RENDER.rates(); },
+    RC.call(cmd, body).then(function (r) { C.busy = false; if (r.ok) { O.formOpen = false; O.toast(okMsg); if (after) after(r); } else O.toast(r.error || 'ทำไม่สำเร็จ'); if (C.emb) { paintEmb(); return; } RENDER.set(); if (O.hosts.rates) RENDER.rates(); },
       function () { C.busy = false; O.toast('ไม่แน่ใจว่าสำเร็จไหม ตรวจค่าแล้วค่อยลองใหม่'); });
   }
   function section(key, title, body) {
@@ -48,15 +49,18 @@
         act('settings-set', { key: k[0], value: s }, 'บันทึก ' + k[1] + ' แล้ว');
       } } }) : null));
     });
-    if (own) {   // กติกาเหมาวันงานทั่วไปตามระยะ (4 ธ.ค. 69) · 0 = กติกาเดิม (เหมาทุกระยะ) · มีผลกับวันที่เริ่มคิดหลังบันทึก
-      var fk = el('input', { type: 'text', cls: 'rc-in', inputmode: 'numeric', maxlength: '4' }); fk.value = v.flat_km == null ? '0' : String(v.flat_km);
+    if (own) flatRow(c, v);
+    var q = el('select', { cls: 'rc-sel' }); ['ประหยัด', 'ปกติ', 'ชัด'].forEach(function (x) { q.appendChild(el('option', { value: x, text: x })); }); q.value = v.image_quality || 'ประหยัด';
+    c.appendChild(row('คุณภาพรูปที่คนขับถ่าย (ชัด = ไฟล์ใหญ่ขึ้น)', q, el('button', { cls: 'btn sm', type: 'button', text: 'บันทึก', on: { click: function () { act('settings-set', { key: 'image_quality', value: q.value }, 'บันทึกคุณภาพรูปแล้ว'); } } })));
+  }
+  function flatRow(c, v) {
+    {   // กติกาเหมาวันงานทั่วไปตามระยะ (4 ธ.ค. 69) · 0 = กติกาเดิม (เหมาทุกระยะ) · มีผลกับวันที่เริ่มคิดหลังบันทึก
+      var fk = el('input', { type: 'text', cls: 'rc-in', inputmode: 'numeric', maxlength: '4', 'data-k': 'flat' }); fk.value = v.flat_km == null ? '0' : String(v.flat_km);
       c.appendChild(row('วันงานทั่วไป: งานส่ง/รับไม่เกินกี่ กม. นับเป็นงานเหมา (0 = ทุกระยะแบบเดิม)', fk, el('button', { cls: 'btn sm', type: 'button', text: 'บันทึก', on: { click: function () {
         var s = fk.value.trim(); if (!/^\d{1,4}$/.test(s) || Number(s) > 1000) return O.toast('จำนวนเต็ม 0–1000 กม.');
         act('settings-set', { key: 'flat_km', value: Number(s) }, 'บันทึกระยะงานเหมาแล้ว');
       } } })));
     }
-    var q = el('select', { cls: 'rc-sel' }); ['ประหยัด', 'ปกติ', 'ชัด'].forEach(function (x) { q.appendChild(el('option', { value: x, text: x })); }); q.value = v.image_quality || 'ประหยัด';
-    c.appendChild(row('คุณภาพรูปที่คนขับถ่าย (ชัด = ไฟล์ใหญ่ขึ้น)', q, el('button', { cls: 'btn sm', type: 'button', text: 'บันทึก', on: { click: function () { act('settings-set', { key: 'image_quality', value: q.value }, 'บันทึกคุณภาพรูปแล้ว'); } } })));
   }
   // ---------- รถ ----------
   function trucksBody(c) {
@@ -116,17 +120,17 @@
   function freezeBody(c) {
     var f = C.freeze || { on: false };
     c.appendChild(el('p', { cls: f.on ? 'hint' : 'rc-muted', text: f.on ? '⛔ ตอนนี้ปิดรับข้อมูลอยู่ · ' + (f.reason || '') + (f.at ? ' · ตั้งแต่ ' + new Date(f.at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : '') : 'ตอนนี้เปิดรับข้อมูลตามปกติ · ใช้เมื่อต้องถอยกลับไประบบเดิมเท่านั้น (ทุกคนลงงาน/แก้ข้อมูลไม่ได้ ดูและส่งออก CSV ได้)' }));
-    var why = el('input', { cls: 'rc-sel', type: 'text', maxlength: '200', placeholder: 'เหตุผล (ต้องใส่เมื่อปิดรับข้อมูล)' });
+    var why = el('input', { cls: 'rc-sel', type: 'text', maxlength: '200', 'data-k': 'why', placeholder: 'เหตุผล (ต้องใส่เมื่อปิดรับข้อมูล)' });
     if (C.fzArm && C.fzPlan) c.appendChild(el('p', { cls: 'hint', text: 'จะ' + (C.fzPlan.on ? 'ปิดรับข้อมูล · เหตุผล: ' + C.fzPlan.reason : 'เปิดรับข้อมูลอีกครั้ง') + ' (แก้เหตุผล = กดยกเลิกแล้วเริ่มใหม่)' }));   // ขั้นยืนยัน: แสดงค่าที่จะส่งจริง ไม่มีช่องให้พิมพ์ใหม่
     else if (!f.on) c.appendChild(why);
     c.appendChild(el('button', { cls: 'btn block ' + (C.fzArm ? 'primary' : ''), type: 'button', style: 'margin-top:8px', text: C.fzArm ? 'ยืนยัน: ' + (f.on ? 'เปิดรับข้อมูลอีกครั้ง' : 'ปิดรับข้อมูลทั้งระบบ') : (f.on ? 'เปิดรับข้อมูลอีกครั้ง' : 'ปิดรับข้อมูลทั้งระบบ'), on: { click: function () {
-      if (!C.fzArm) { if (!f.on && !why.value.trim()) return O.toast('ใส่เหตุผลก่อน'); C.fzPlan = { on: !f.on, rev: f.rev || '', reason: why.value.trim() }; C.fzArm = true; RENDER.set(); return; }
+      if (!C.fzArm) { if (!f.on && !why.value.trim()) return O.toast('ใส่เหตุผลก่อน'); C.fzPlan = { on: !f.on, rev: f.rev || '', reason: why.value.trim() }; C.fzArm = true; redraw(); return; }
       var plan = C.fzPlan; C.fzArm = false; C.fzPlan = null;
-      if (!plan || plan.rev !== (f.rev || '') || plan.on === f.on) { O.toast('สถานะสวิตช์เพิ่งเปลี่ยน ดูอีกครั้งแล้วค่อยกด'); RENDER.set(); return; }   // ใช้ค่าที่จำตอนกดครั้งแรกเท่านั้น
+      if (!plan || plan.rev !== (f.rev || '') || plan.on === f.on) { O.toast('สถานะสวิตช์เพิ่งเปลี่ยน ดูอีกครั้งแล้วค่อยกด'); redraw(); return; }   // ใช้ค่าที่จำตอนกดครั้งแรกเท่านั้น
       var b = { on: plan.on, rev: plan.rev }; if (plan.on) b.reason = plan.reason;
       act('freeze-set', b, f.on ? 'เปิดรับข้อมูลแล้ว' : 'ปิดรับข้อมูลแล้ว');
     } } }));
-    if (C.fzArm) c.appendChild(el('button', { cls: 'btn ghost block', type: 'button', text: 'ยกเลิก', on: { click: function () { C.fzArm = false; C.fzPlan = null; RENDER.set(); } } }));
+    if (C.fzArm) c.appendChild(el('button', { cls: 'btn ghost block', type: 'button', text: 'ยกเลิก', on: { click: function () { C.fzArm = false; C.fzPlan = null; redraw(); } } }));
   }
   function extra(v) {
     v.appendChild(section('cfg', '⚙️ ค่าตั้งระบบ (ราคา/เบี้ยเลี้ยง/น้ำมัน/รูป)', settingsBody));
@@ -191,5 +195,34 @@
     if (/บล[็๊]อ[กค]/.test(String(j.material || '') + ' ' + String(j.label || '')) && st > BLOCK_CAP_ST) { st = BLOCK_CAP_ST; note = ' (อิฐบล็อกสูงสุด 500)'; }
     return { kind: 'band', price_st: st, km: km, note: note };
   }
-  window.RCOwnerConfig = { start: start, stop: stop, extra: extra, suggest: suggest, distSuggest: distSuggest, reset: function () { stop(); C.rdraft = null; C.open = {}; C.settings = C.cal = C.abs = C.rates = C.mats = null; } };
+  // ---------- ฝังในหน้าตั้งค่าของ owner.html: เฉพาะค่าที่หน้านั้นไม่มี (ระยะงานเหมา · ลิตรต่ำสุด) + สวิตช์ปิดรับข้อมูล ----------
+  function redraw() { if (C.emb) paintEmb(); else RENDER.set(); }
+  // bg = ข้อมูลใหม่จากระบบ (ไม่ใช่ผู้ใช้กด) · ช่องที่กำลังพิมพ์อยู่ = รอบหน้าค่อยวาด · ช่องที่พิมพ์ค้าง = เก็บข้อความไว้เสมอ (Codex SET r1)
+  function paintEmb(bg) {
+    var h = C.emb; if (!h) return;
+    var hosts = [h.more, h.freeze].filter(Boolean), keep = [];
+    if (bg && hosts.some(function (x) { return x.contains(document.activeElement) && document.activeElement.tagName === 'INPUT'; })) {
+      document.activeElement.addEventListener('blur', function () { setTimeout(function () { paintEmb(true); }, 400); }, { once: true }); return; }   // เลิกพิมพ์แล้วค่อยวาดสถานะล่าสุด (หน่วงให้ปุ่มที่กดต่อทำงานก่อน · สวิตช์ตรวจ rev ซ้ำตอนยืนยันอยู่แล้ว)
+    hosts.forEach(function (x) { x.querySelectorAll('input').forEach(function (i) { if (i.value !== i.defaultValue) keep.push([x, i.dataset.k, i.value]); }); });
+    paintEmb2(h);
+    hosts.forEach(function (x) { x.querySelectorAll('input').forEach(function (i) { var v = i.value; i.defaultValue = v; i.value = v; }); });
+    keep.forEach(function (k) { var i = k[1] && k[0].querySelector('input[data-k="' + k[1] + '"]'); if (i) i.value = k[2]; });
+  }
+  function paintEmb2(h) {
+    if (h.more) {
+      h.more.textContent = '';
+      if (C.settings) {
+        var v = C.settings, i = el('input', { type: 'text', cls: 'rc-in', inputmode: 'decimal', maxlength: '12', 'data-k': 'min' }); i.value = v.fuel_min_liters == null ? '' : String(v.fuel_min_liters);
+        if (K.isOwner()) flatRow(h.more, v);
+        h.more.appendChild(row('ลิตรต่ำสุดที่ถือว่าเติมจริง', i, el('button', { cls: 'btn sm', type: 'button', text: 'บันทึก', on: { click: function () {
+          var s = i.value.trim(); if (!/^\d+(\.\d{1,2})?$/.test(s)) return O.toast('ตัวเลข ทศนิยมไม่เกิน 2 ตำแหน่ง');
+          act('settings-set', { key: 'fuel_min_liters', value: s }, 'บันทึกลิตรต่ำสุดแล้ว');
+        } } })));
+      } else h.more.appendChild(el('p', { cls: 'hint', text: 'กำลังโหลด…' }));
+    }
+    if (h.freeze) { h.freeze.textContent = ''; if (K.isOwner()) { if (C.freeze) freezeBody(h.freeze); else h.freeze.appendChild(el('p', { cls: 'hint', text: 'กำลังโหลด…' })); } }
+  }
+  function embed(h) { var first = !C.emb; C.emb = h; O.formOpen = false; if (first) start(); paintEmb(); }
+  function embedLeave() { C.fzArm = false; C.fzPlan = null; O.formOpen = false; if (C.emb) { if (C.emb.more) C.emb.more.textContent = ''; if (C.emb.freeze) C.emb.freeze.textContent = ''; C.emb = { }; } }
+  window.RCOwnerConfig = { embed: embed, embedLeave: embedLeave, start: start, stop: stop, extra: extra, suggest: suggest, distSuggest: distSuggest, reset: function () { stop(); C.rdraft = null; C.open = {}; C.settings = C.cal = C.abs = C.rates = C.mats = null; } };
 })();

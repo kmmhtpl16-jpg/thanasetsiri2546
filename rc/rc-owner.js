@@ -247,9 +247,20 @@
 
   // ================= ตั้งค่า › เครื่อง + พนักงาน =================
   var SET = { pending: null, devs: {}, pin: null, editing: null, add: null, msg: '', gen: 0, empOpen: false, restOpen: false, join: null, joinGen: 0 };
-  function loadPending() {
+  function loadPending(after) {   // after ใช้เฉพาะเมื่อเป็นฟังก์ชัน (ปุ่ม/act ส่งค่าอื่นมาด้วย)
     if (!isOwner()) return;
-    RC.read('devices-list', {}).then(function (r) { SET.pending = r.ok ? r.devices || [] : []; if (!r.ok) O.toast(r.error || 'อ่านคำขอเครื่องไม่ได้'); RENDER.set(); });
+    RC.read('devices-list', {}).then(function (r) { SET.pending = r.ok ? r.devices || [] : []; if (!r.ok) O.toast(r.error || 'อ่านคำขอเครื่องไม่ได้'); RENDER.set(); if (r.ok && typeof after === 'function') after(); });
+  }
+  // กดแจ้งเตือน "ขอเข้าแอป" → เน้น + เลื่อนไปที่คำขอนั้น (id = sid 20 ตัวแรก) · ยังต้องกดอนุมัติ 2 ครั้งเหมือนเดิม
+  function focusReq(id) {
+    if (!isOwner()) return;
+    SET.focus = id; var g = SET.gen;
+    loadPending(function () {
+      if (g !== SET.gen || SET.focus !== id) return;
+      var find = function () { return SET.focus === id && O.hosts.set ? O.hosts.set.querySelector('.justfixed') : null; };
+      if (!find()) { SET.focus = null; O.toast('คำขอนี้ถูกจัดการไปแล้ว หรือคนขับยกเลิกแล้ว'); return; }
+      RC.nav.scroll(find);
+    });
   }
   function loadDevs(emp) {
     RC.read('devices-list', { emp_id: emp }).then(function (r) { SET.devs[emp] = r.ok ? r.devices || [] : []; if (!r.ok) O.toast(r.error || 'อ่านเครื่องไม่ได้'); RENDER.set(); });
@@ -283,6 +294,7 @@
   function devRow(d, isPend) {
     var row = el('div', { cls: 'rc-row' }, [el('div', {}, [el('b', { text: empName(d.emp_id) }), isPend && d.claim ? el('div', { style: 'color:#b26a00; font-weight:700', text: '🆕 ตั้ง PIN ครั้งแรก (คนขับตั้งเอง · อนุมัติแล้ว PIN นี้ใช้ได้ทันที)' }) : null, el('div', { cls: 'rc-muted', text: (d.label || 'เครื่อง') + ' · ขอเมื่อ ' + new Date(d.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) + (d.last_seen_at ? ' · ใช้ล่าสุด ' + new Date(d.last_seen_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : '') })])]);
     if (isPend) {
+      if (SET.focus && String(d.sid).slice(0, 20) === SET.focus) { row.className = 'rc-row job justfixed'; row.style.padding = '10px 10px 10px 16px'; }
       // คนเดียวมีคำขอค้าง > 1 = ไม่ให้เลือกอนุมัติ (ตัวกลางก็ปฏิเสธ) → ปฏิเสธทุกใบแล้วให้คนขับขอใหม่
       var dup = (SET.pending || []).filter(function (x) { return x.emp_id === d.emp_id; }).length > 1;
       row.appendChild(el('div', { cls: 'stack' }, [
@@ -417,14 +429,14 @@
     var c = el('div', { cls: 'card pad', style: 'margin-top:8px' }, [el('div', { cls: 'rc-row' }, [
       el('div', {}, [el('b', { text: (e.nickname ? e.nickname + ' · ' : '') + (e.name || '') }), el('div', { cls: 'rc-muted', text: (ROLE_TH[e.role] || e.role) + (e.status !== 'active' ? ' · ปิดใช้งาน' : '') + (joined ? ' · เข้าระบบ ' + bkkStamp(joined) : '') + (e.start_date ? ' · เริ่มงาน ' + e.start_date : '') })])])]);
     if (!isOwner()) return c;
-    var open = SET.editing === e.id;
+    var open = SET.editing === e.id, slim = !!O.embed;   // slim = อยู่ในหน้าตั้งค่ารวม: เฉพาะ PIN + เครื่อง (บทบาท/ปิดใช้งาน อยู่หมวดพนักงานที่เดียว)
     c.appendChild(el('button', { cls: 'btn sm', type: 'button', text: open ? 'ปิด' : 'จัดการ', on: { click: function () { SET.editing = open ? null : e.id; if (!open && e.status === 'active') loadDevs(e.id); RENDER.set(); } } }));
     if (!open) return c;
     var box = el('div', { cls: 'stack', style: 'margin-top:8px' });
     if (e.status === 'active') {
       box.appendChild(el('button', { cls: 'btn block', type: 'button', disabled: O.busy, text: e.role === 'driver' ? '🔐 ตั้ง PIN ใหม่ให้ (ระบบสุ่ม · สำรอง)' : '🔐 ตั้ง PIN ใหม่ (ระบบสุ่มให้)', on: { click: function (ev) {
         var b = ev.currentTarget; if (!b.dataset.arm) { b.dataset.arm = '1'; b.textContent = 'PIN เดิมจะใช้ไม่ได้ทันที · กดอีกครั้งเพื่อยืนยัน'; setTimeout(function () { delete b.dataset.arm; b.textContent = e.role === 'driver' ? '🔐 ตั้ง PIN ใหม่ให้ (ระบบสุ่ม · สำรอง)' : '🔐 ตั้ง PIN ใหม่ (ระบบสุ่มให้)'; }, 5000); return; }
-        act('pin-set', { emp_id: e.id }, 'ตั้ง PIN ใหม่แล้ว', function (r) { if (r.pin) SET.pin = { name: e.nickname || e.name, pin: r.pin }; else O.toast('ไม่ได้รับ PIN (คำตอบหาย) กดตั้งใหม่อีกครั้ง'); });
+        act('pin-set', { emp_id: e.id }, 'ตั้ง PIN ใหม่แล้ว', function (r) { if (r.pin) { SET.pin = { name: e.nickname || e.name, pin: r.pin }; if (O.embed) setTimeout(function () { var s = SET.pin && O.hosts.set && O.hosts.set.closest('.scat'); if (s) s.scrollIntoView({ block: 'start' }); }, 0); } else O.toast('ไม่ได้รับ PIN (คำตอบหาย) กดตั้งใหม่อีกครั้ง'); });
       } } }));
       if (e.role === 'driver') box.appendChild(el('button', { cls: 'btn block', type: 'button', disabled: O.busy, text: '🔓 ล้าง PIN (ลืม PIN · ให้คนขับตั้งเองใหม่)', on: { click: function (ev) {
         var b = ev.currentTarget; if (!b.dataset.arm) { b.dataset.arm = '1'; b.textContent = 'PIN เดิมใช้ไม่ได้ทันที · ชื่อกลับไปให้ตั้งใหม่ (คุณต้องอนุมัติอีกครั้ง) · เครื่องเดิมยังเข้าได้ ถ้ามือถือหาย/สงสัย ให้กด "ยกเลิกเครื่องนี้" ด้วย · กดอีกครั้งเพื่อยืนยัน'; setTimeout(function () { delete b.dataset.arm; b.textContent = '🔓 ล้าง PIN (ลืม PIN · ให้คนขับตั้งเองใหม่)'; }, 5000); return; }
@@ -436,6 +448,7 @@
       else if (!ds.length) box.appendChild(el('p', { cls: 'rc-muted', text: 'ยังไม่มีเครื่องที่ใช้ได้' }));
       else ds.forEach(function (d) { box.appendChild(devRow(d, d.pending)); });
     }
+    if (slim) { c.appendChild(box); return c; }
     var rs = el('select', { cls: 'rc-sel' }); ['driver', 'admin', 'owner'].forEach(function (r) { rs.appendChild(el('option', { value: r, text: ROLE_TH[r] })); }); rs.value = e.role;
     box.appendChild(el('label', { cls: 'rc-field' }, [el('span', { cls: 'hint', text: 'บทบาท (เปลี่ยนแล้วเครื่องทั้งหมดของคนนี้ถูกยกเลิก ต้องขออนุมัติใหม่)' }), rs]));
     box.appendChild(el('button', { cls: 'btn block', type: 'button', disabled: O.busy, text: 'บันทึกบทบาท', on: { click: function (ev) {
@@ -470,25 +483,27 @@
       pc.appendChild(el('button', { cls: 'btn sm', type: 'button', text: 'โหลดใหม่', on: { click: loadPending } }));
       v.appendChild(pc);
     }
-    var ec = el('div', { cls: 'card pad', style: 'margin-top:12px' }, [el('button', { cls: 'btn block ghost rc-fold', type: 'button', text: (SET.empOpen ? '▾' : '▸') + ' 👤 พนักงาน (' + O.emps.length + ')', on: { click: function () { SET.empOpen = !SET.empOpen; if (SET.empOpen) loadJoin(); else SET.joinGen++; RENDER.set(); } } })]);
+    if (O.embed) { var bn = document.getElementById('scatN-dev'); if (bn) bn.textContent = isOwner() && SET.pending && SET.pending.length ? 'รออนุมัติ ' + SET.pending.length : ''; if (!isOwner()) return; }
+    var ec = el('div', { cls: 'card pad', style: 'margin-top:12px' }, [el('button', { cls: 'btn block ghost rc-fold', type: 'button', text: (SET.empOpen ? '▾' : '▸') + (O.embed ? ' 🔐 PIN และเครื่องของแต่ละคน (' + O.emps.filter(function (e) { return e.status === 'active'; }).length + ')' : ' 👤 พนักงาน (' + O.emps.length + ')'), on: { click: function () { SET.empOpen = !SET.empOpen; if (SET.empOpen) loadJoin(); else SET.joinGen++; RENDER.set(); } } })]);
     if (SET.empOpen) {
     if (isOwner()) {
       if (SET.join === null) ec.appendChild(el('p', { cls: 'rc-muted', text: 'กำลังโหลดรายชื่อที่เข้าระบบแล้ว…' }));
       else {
         var inE = O.emps.filter(function (e) { return e.status === 'active' && SET.join[e.id]; }).sort(function (a, b) { return String(SET.join[b.id]).localeCompare(String(SET.join[a.id])); });
-        var restE = O.emps.filter(function (e) { return inE.indexOf(e) < 0; });
+        var restE = O.emps.filter(function (e) { return inE.indexOf(e) < 0 && (!O.embed || e.status === 'active'); });
         var unk = O.emps.filter(function (e) { return e.status === 'active' && SET.join[e.id] === null; }).length;
         if (unk) ec.appendChild(el('p', { cls: 'hint', text: '⚠️ อ่านสถานะการเข้าระบบไม่ได้ ' + unk + ' คน (อยู่ในกลุ่มด้านล่าง) — กด "โหลดใหม่"' }));
         if (!inE.length && !unk) ec.appendChild(el('p', { cls: 'rc-muted', text: 'ยังไม่มีใครเข้าระบบ' }));
         inE.forEach(function (e) { ec.appendChild(empCard(e, SET.join[e.id])); });
         if (restE.length) {
-          ec.appendChild(el('button', { cls: 'btn block ghost rc-fold', type: 'button', style: 'margin-top:10px', text: (SET.restOpen ? '▾' : '▸') + ' ยังไม่เข้าระบบ / ปิดใช้งาน (' + restE.length + ')', on: { click: function () { SET.restOpen = !SET.restOpen; RENDER.set(); } } }));
+          ec.appendChild(el('button', { cls: 'btn block ghost rc-fold', type: 'button', style: 'margin-top:10px', text: (SET.restOpen ? '▾' : '▸') + (O.embed ? ' ยังไม่เข้าระบบ (' : ' ยังไม่เข้าระบบ / ปิดใช้งาน (') + restE.length + ')', on: { click: function () { SET.restOpen = !SET.restOpen; RENDER.set(); } } }));
           if (SET.restOpen) restE.forEach(function (e) { ec.appendChild(empCard(e)); });
         }
         ec.appendChild(el('button', { cls: 'btn sm', type: 'button', style: 'margin-top:8px', text: 'โหลดใหม่', on: { click: loadJoin } }));
       }
     } else O.emps.filter(function (e) { return e.status === 'active'; }).forEach(function (e) { ec.appendChild(empCard(e)); });
-    if (isOwner()) {
+    if (isOwner() && O.embed) ec.appendChild(el('p', { cls: 'hint', style: 'margin-top:10px', text: 'เพิ่มคน · แก้ชื่อ · บทบาท · ปิดใช้งาน อยู่ที่หมวด 👷 พนักงาน' }));
+    else if (isOwner()) {
       if (!SET.add) ec.appendChild(el('button', { cls: 'btn block', type: 'button', style: 'margin-top:10px', text: '+ เพิ่มพนักงาน', on: { click: function () { SET.add = { name: '', nickname: '', role: 'driver' }; RENDER.set(); } } }));
       else {
         var a = SET.add, n = el('input', { type: 'text', cls: 'rc-in', maxlength: '80', placeholder: 'ชื่อ-นามสกุล' }), nn = el('input', { type: 'text', cls: 'rc-in', maxlength: '40', placeholder: 'ชื่อเล่น (โชว์หน้าล็อกอิน)' });
@@ -505,7 +520,7 @@
     }
     }
     v.appendChild(ec);
-    if (window.RCOwnerConfig) window.RCOwnerConfig.extra(v);   // ค่าตั้งระบบ · รถ · สินค้า · วันหยุด/วันลา (B4d)
+    if (window.RCOwnerConfig && !O.embed) window.RCOwnerConfig.extra(v);   // ค่าตั้งระบบ · รถ · สินค้า · วันหยุด/วันลา (B4d)
   };
 
   // ส่งเครื่องมือภายในให้แท็บอื่นของเจ้าของ (rc-owner-jobs.js · B4b) ใช้ร่วม — ไม่ใช่ API สาธารณะ
@@ -515,11 +530,33 @@
   window.RCOwnerKit = { kmOf: kmOf, kmText: kmText, el: el, O: O, RENDER: RENDER, priceForm: priceForm, photoStrip: photoStrip, empName: empName, plate: plate, jobWhat: jobWhat, money: money, thDate: thDate, baht: baht, bkkToday: bkkToday, isOwner: isOwner,
     lightbox: lightbox, degOf: degOf, geoPanel: geoPanel, placeName: placeName, ptOf: ptOf, parseLL: parseLL, mapsUrl: mapsUrl, loadPlaces: loadPlaces, GEO: GEO, pricePending: pricePending, rerender: rerender };
 
+  // ---------- ฝังในหน้าตั้งค่าของ owner.html (10 ธ.ค. 69 · หน้าตั้งค่าเหลือหน้าเดียว) ----------
+  // h = { dev: ช่องของหมวดเครื่อง/PIN/แจ้งเตือน, more: ช่องท้ายค่าตั้งต้น, freeze: ช่องสวิตช์ปิดรับข้อมูล } · เรียกทุกครั้งที่เข้าแท็บตั้งค่า
+  function embed(h, toast) {
+    O.toast = toast; O.hosts = { set: h.dev };
+    if (!O.embed) {
+      O.embed = true;
+      O.unsub.push(RC.db().collection('rc_employees').onSnapshot(function (s) { O.emps = s.docs.map(function (d) { var o = d.data(); o.id = d.id; return o; }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'th'); }); if (O.hosts.set && O.live) RENDER.set(); }, function () {}));
+    }
+    O.live = true;
+    if (window.RCOwnerConfig) window.RCOwnerConfig.embed(h);
+    RENDER.set(); loadPending(); loadPush(); if (SET.empOpen) loadJoin();
+  }
+  // ออกจากแท็บตั้งค่า = ลบ PIN ที่โชว์อยู่ + ทิ้งคำตอบที่ค้าง (เหมือน show ของหน้าใหม่)
+  function embedLeave() {
+    if (!O.embed || !O.live) return;
+    O.live = false; SET.pin = null; SET.focus = null; SET.editing = null; SET.gen++; SET.joinGen++; SET.join = null; PU.gen++;
+    if (O.hosts.set) O.hosts.set.textContent = ''; O.hosts = {};
+    if (window.RCOwnerConfig) window.RCOwnerConfig.embedLeave();
+  }
   window.RCOwner = {
+    embed: embed, embedLeave: embedLeave,
     tabs: function () { return isOwner() ? [['wait', 'รอใส่ราคา'], ['today', 'วันนี้'], ['jobs', 'งานทั้งหมด'], ['ofuel', 'ค่าน้ำมัน'], ['rates', 'สมุดราคางาน'], ['month', 'สรุปสิ้นเดือน'], ['jr', 'เทียบบิลจิราวัฒน์'], ['set', 'ตั้งค่า']] : [['today', 'วันนี้'], ['jobs', 'งานทั้งหมด'], ['ofuel', 'ค่าน้ำมัน'], ['month', 'สรุปสิ้นเดือน'], ['jr', 'เทียบบิลจิราวัฒน์'], ['set', 'ตั้งค่า']]; },
     attach: function (hosts, toast) { O.hosts = hosts; O.toast = toast; start(); if (window.RCOwnerConfig) window.RCOwnerConfig.start(); loadPending(); rerender(); },
     // ออกจากแท็บตั้งค่า = ลบ PIN ที่แสดงอยู่ทันที + คำตอบที่ค้างของหน้าตั้งค่าเดิมถูกทิ้ง
-    show: function (k) { if (k === 'month' && window.RCOwnerMonth) window.RCOwnerMonth.refresh(); if (k === 'set') { loadPending(); loadPush(); if (SET.empOpen) loadJoin(); } else { SET.pin = null; SET.gen++; SET.joinGen++; SET.join = null; if (O.hosts.set) O.hosts.set.textContent = ''; } if (RENDER[k]) RENDER[k](); },
-    detach: function () { stop(); SET.joinGen++; SET.join = null; SET.empOpen = false; SET.restOpen = false; if (window.RCOwnerJobs) window.RCOwnerJobs.reset(); if (window.RCOwnerFuel) window.RCOwnerFuel.reset(); if (window.RCOwnerConfig) window.RCOwnerConfig.reset(); if (window.RCOwnerMonth) window.RCOwnerMonth.reset(); if (window.RCOwnerMatch) window.RCOwnerMatch.reset(); SET.gen++; PU.gen++; PU.info = null; PU.sub = null; PU.err = ''; if (O.hosts.set) O.hosts.set.textContent = ''; O.hosts = {}; SET.pin = null; O.drafts = {}; SET.pending = null; SET.devs = {}; O.open = null; O.busy = false; O.formOpen = false; }
+    show: function (k) { if (k === 'month' && window.RCOwnerMonth) window.RCOwnerMonth.refresh(); if (k === 'set') { loadPending(); loadPush(); if (SET.empOpen) loadJoin(); } else { SET.pin = null; SET.focus = null; SET.gen++; SET.joinGen++; SET.join = null; if (O.hosts.set) O.hosts.set.textContent = ''; } if (RENDER[k]) RENDER[k](); },
+    focusReq: focusReq,
+    busy: function () { return !!(O.formOpen || O.busy || SET.pin || SET.add || SET.editing || PU.lock); },   // มีงานค้างบนจอ = ไม่กระโดดหนี
+    detach: function () { stop(); SET.focus = null; SET.joinGen++; SET.join = null; SET.empOpen = false; SET.restOpen = false; if (window.RCOwnerJobs) window.RCOwnerJobs.reset(); if (window.RCOwnerFuel) window.RCOwnerFuel.reset(); if (window.RCOwnerConfig) window.RCOwnerConfig.reset(); if (window.RCOwnerMonth) window.RCOwnerMonth.reset(); if (window.RCOwnerMatch) window.RCOwnerMatch.reset(); SET.gen++; PU.gen++; PU.info = null; PU.sub = null; PU.err = ''; if (O.hosts.set) O.hosts.set.textContent = ''; O.hosts = {}; SET.pin = null; O.drafts = {}; SET.pending = null; SET.devs = {}; O.open = null; O.busy = false; O.formOpen = false; }
   };
 })();

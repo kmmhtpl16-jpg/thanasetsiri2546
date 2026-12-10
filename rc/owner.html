@@ -93,6 +93,22 @@ button,input,select,textarea{font:inherit; color:inherit}
 .scat-head{display:flex; align-items:center; gap:10px; background:var(--cc); color:#fff; padding:13px 16px;
   font-family:"Bai Jamjuree","IBM Plex Sans Thai",sans-serif; font-weight:700; font-size:19px; line-height:1.3}
 .scat-ic{font-size:22px; line-height:1}
+/* ส่วนเครื่อง/PIN/แจ้งเตือน + สวิตช์ปิดรับข้อมูล ที่ยกมารวมในหน้านี้ (10 ธ.ค. 69) — คุมเฉพาะในกล่อง .rc-emb ไม่แตะหน้าอื่น */
+.rc-emb h3{margin:0 0 6px; font-size:18px}
+.rc-emb p{margin:0 0 10px}
+.rc-emb .rc-row{display:flex; justify-content:space-between; gap:8px; padding:8px 0; border-bottom:1px solid var(--line)}
+.rc-emb .rc-row > div{min-width:0}
+.rc-emb .rc-row:last-child{border-bottom:0}
+.rc-emb .rc-row.justfixed{background:var(--ok-soft); box-shadow:inset 5px 0 0 var(--ok)}
+.rc-emb .rc-row .btn{align-self:center; flex:none}
+.rc-emb .rc-muted{color:var(--ink3); font-size:13px}
+.rc-emb .rc-in,.rc-emb .rc-sel{width:100%; font-size:17px}
+.rc-emb .rc-fold{text-align:left; font-weight:700; font-size:17px}
+.rc-emb .rc-ask{border:2px solid var(--warn)}
+.rc-emb .rc-code{font-size:46px; font-weight:700; letter-spacing:12px}
+.rc-emb .stack{gap:8px}
+.rc-emb .rc-row + .btn{margin-top:10px}
+.rc-emb .btn{white-space:normal}
 .scat-n{margin-left:auto; background:rgba(255,255,255,.25); border-radius:999px; padding:2px 11px; font-size:13.5px; font-weight:600; white-space:nowrap}
 .scat-n:empty{display:none}
 .scat-body{padding:12px}
@@ -962,6 +978,7 @@ select.month{width:auto; padding:9px 12px; font-size:15px}
         <p class="hint" style="grid-column:1/-1; margin:0">* หักวันขาด วันละ ใช้กับเดือนก่อน ต.ค. 69 · ตั้งแต่ ต.ค. 69 หักวันละ = เบี้ยเลี้ยง ÷ จำนวนวันในเดือน</p>
         <p class="hint" id="imgStat" style="grid-column:1/-1; margin:0"></p>
       </div>
+      <div class="card pad rc-emb" id="cfgMore" style="margin-top:10px"></div>
       </div></div>
 
       <div class="scat" id="rvBlock" data-cat="rv" data-ic="💰" data-t="เรตค่าเที่ยว" style="--cc:#b4541f">
@@ -1027,6 +1044,7 @@ select.month{width:auto; padding:9px 12px; font-size:15px}
       <div id="empTable"></div>
       <div class="card pad row" style="margin-top:10px">
         <label class="f" style="flex:2; min-width:160px">ชื่อ–สกุล<input type="text" id="eName" placeholder="เช่น สมชาย ทองดี"></label>
+        <label class="f" style="flex:1; min-width:120px">ชื่อเล่น (โชว์หน้าล็อกอิน)<input type="text" id="eNick" maxlength="40" placeholder="ไม่ใส่ก็ได้"></label>
         <label class="f" style="flex:1; min-width:120px">บทบาท<select id="eRole"><option value="driver">คนขับ</option><option value="admin">แอดมิน (ออฟฟิศ)</option><option value="owner">เจ้าของ</option></select></label>
         <label class="f" style="justify-content:flex-end"><span style="visibility:hidden">.</span><button class="btn scat-add" id="eAdd">＋ เพิ่ม</button></label>
       </div>
@@ -1120,6 +1138,10 @@ select.month{width:auto; padding:9px 12px; font-size:15px}
       </div>
       </div></div>
 
+      <div class="scat" id="jrBlock" data-cat="jr" data-ic="🧾" data-t="เทียบบิลจิราวัฒน์" style="--cc:#7c6a2e">
+      <div class="scat-head"><span class="scat-ic" aria-hidden="true">🧾</span><span>เทียบบิลจิราวัฒน์</span><span class="scat-n" id="scatN-jr"></span></div>
+      <div class="scat-body"><div class="card pad"><a class="btn block" href="./?tab=jr" style="text-decoration:none">เปิดหน้าเทียบบิลจิราวัฒน์</a></div></div></div>
+
       <div class="scat" id="prvBlock" data-cat="prv" data-ic="👀" data-t="ลองดูหน้าจอของพนักงาน" style="--cc:#b0509a">
       <div class="scat-head"><span class="scat-ic" aria-hidden="true">👀</span><span>ลองดูหน้าจอของพนักงาน</span><span class="scat-n" id="scatN-prv"></span></div>
       <div class="scat-body">
@@ -1144,6 +1166,10 @@ select.month{width:auto; padding:9px 12px; font-size:15px}
         <span class="hint">ใช้เมื่อมีคนอื่นเพิ่งบันทึกงานเข้ามา</span>
       </div>
       </div></div>
+
+      <div class="scat hidden" id="frzBlock" data-cat="frz" data-ic="🛑" data-t="ปิดรับข้อมูลทั้งระบบ" style="--cc:#a33a3a">
+      <div class="scat-head"><span class="scat-ic" aria-hidden="true">🛑</span><span>ปิดรับข้อมูลทั้งระบบ (ถอยกลับ)</span><span class="scat-n" id="scatN-frz"></span></div>
+      <div class="scat-body"><div class="card pad rc-emb" id="frzHost"></div></div></div>
 
       <div class="scat" id="scat-help" data-cat="help" data-ic="📖" data-t="คู่มือการใช้งาน" style="--cc:#8a8a2b">
       <div class="scat-head"><span class="scat-ic" aria-hidden="true">📖</span><span>คู่มือการใช้งาน</span><span class="scat-n" id="scatN-help"></span></div>
@@ -1194,6 +1220,8 @@ select.month{width:auto; padding:9px 12px; font-size:15px}
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
 <script src="rc-core.js"></script>
+<script src="rc-owner.js"></script>
+<script src="rc-owner-config.js"></script>
 <script src="rc-legacy.js"></script>
 </body>
 </html>
