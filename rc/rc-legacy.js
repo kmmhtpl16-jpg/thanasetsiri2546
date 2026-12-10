@@ -64,6 +64,9 @@ function lgChanged() {
 }
 setInterval(function () { if (LG.dirty && !LG_T && !lgBusyUi()) lgChanged(); }, 1500);
 document.addEventListener('focusout', function () { if (LG.dirty) setTimeout(function () { if (LG.dirty && !lgBusyUi()) lgChanged(); }, 800); });
+/* เวลาเริ่มงาน (10 ธ.ค. 69) — ระบบใหม่ไม่มีช่อง start_at (งานที่ย้ายมาเท่านั้นที่มี) ใช้เวลาที่เปิดงาน created_at แทน
+   Why: rowJob สร้างต้นทางเฉพาะแถวที่มี start_at → งานใหม่ทุกใบขึ้น "ไม่มีพิกัดต้นทาง" ทั้งที่มีพิกัด แก้พิกัดแล้วแถบเหลืองก็ไม่หาย */
+function lgStartAt(j) { return j.start_at || (j.start_lat != null || (!j.migrated && (j.job_type === 'ส่งสินค้า' || j.job_type === 'รับสินค้า' || j.job_type === 'อื่นๆ')) ? j.created_at : null) || null; }
 /* แปลงเอกสารระบบใหม่ → แถวแบบตารางเดิม (ลำดับเดียวกับ Promise.all ของ bootstrap เดิม) */
 function lgRows() {
   var d = LG.d, num2 = function (st) { return st == null ? null : st / 100; };
@@ -81,7 +84,7 @@ function lgRows() {
       status: j.status, km: (j.km_t || 0) / 10, road_km: j.road_km_t == null ? null : j.road_km_t / 10, road_src: j.road_src || null, road_at: j.road_at || null,
       nights: j.nights || 0, night_rate: num2(j.night_rate_st), qty: j.qty_milli == null ? null : j.qty_milli / 1000, stops_pay: num2(j.stops_pay_st) || 0, wait_pay: num2(j.wait_pay_st) || 0,
       price: num2(j.price_st) || 0, pay_mode: j.pay_mode || 'เที่ยว', days: j.days || 1, priced: j.priced === true, priced_at: j.priced_at || null, priced_by: j.priced_by || null, flat_trip: j.flat_trip === true,
-      cost_owner: j.cost_owner || null, created_at: j.created_at, updated_at: j.updated_at, start_at: j.start_at || null, end_at: j.end_at || null,
+      cost_owner: j.cost_owner || null, created_at: j.created_at, updated_at: j.updated_at, start_at: lgStartAt(j), end_at: j.end_at || null,
       src: j.src || null, src_ref: j.src_ref || null, auto_recv: j.auto_recv === true, return_of: j.return_of || null, incomplete: j.incomplete === true, incomplete_reason: j.incomplete_reason || null,
       wait_at: j.wait_at || null, wait_from: j.wait_from || null, wait_place: j.wait_place || null, wait_lat: j.wait_lat, wait_lng: j.wait_lng, wait_flag: j.wait_flag || null,
       total_pay: j.total_u == null ? null : j.total_u / 100000 };
@@ -446,6 +449,13 @@ function lgCmd(cmd, body, label) {
     return x;
   }, function (e) { end(); try { RC.dropFailed(r.opId); } catch (e2) {} var er = new Error((e && (e.error || e.message)) || 'ไม่ผ่าน'); er.code = (e && e.code) || 'rejected'; throw er; });
 }
+/* ตัวกลางตอบว่าบันทึกแล้ว แต่ข้อมูลใหม่จากฐานตามมาทีหลังนิดหนึ่ง — รอให้ถึงก่อนวาดจอ ไม่งั้นจอค้างค่าเก่า (10 ธ.ค. 69) · ไม่เกิน 6 วิ */
+function lgSeen(test) {
+  return new Promise(function (res) {
+    var t0 = Date.now();
+    (function again() { var ok = false; try { ok = test(); } catch (e) {} if (ok || Date.now() - t0 > 6000) return res(ok); setTimeout(again, 120); })();
+  });
+}
 var LG_NOT_YET = 'ปุ่มนี้ยังใช้ในระบบใหม่ไม่ได้ (กำลังเพิ่ม)';
 function lgQ(path, k) { var m = new RegExp('[?&]' + k + '=([^&]*)').exec(path); return m ? decodeURIComponent(m[1]) : null; }
 /* ทางอ่าน/เขียนตรงของแอปเดิม (นอกจาก save) → อ่าน Firestore / คำสั่งตัวกลาง */
@@ -488,7 +498,12 @@ function lgRest(path, opt) {
       : w === 'start' ? lgCmd('job-edit', { job_id: body.p_job, start_lat: lat, start_lng: lng }, 'แก้พิกัดต้นทาง')
       : w === 'end' ? lgCmd('job-edit', { job_id: body.p_job, end_lat: lat, end_lng: lng }, 'แก้พิกัดปลายทาง')
       : Promise.reject(new Error('เลือกจุดที่จะแก้ก่อน'));
-    return c.then(function () { return { ok: true, applied: true, msg: 'แก้พิกัดแล้ว' }; }, function (e) { return { ok: false, msg: 'แก้พิกัดไม่ได้ — ' + e.message }; });
+    var near = function (x, y) { return x != null && y != null && Math.abs(x - y) < 1e-5; };
+    var seen = function () {   // ข้อมูลที่หน้านี้ถืออยู่ มีพิกัดใหม่แล้วหรือยัง
+      var r = ((w === 'stop' ? LG.d.stops : LG.d.jobs) || []).filter(function (x) { return x.id === (w === 'stop' ? body.p_stop : body.p_job); })[0], k = w === 'stop' ? '' : w + '_';
+      return !!r && near(r[k + 'lat'], lat) && near(r[k + 'lng'], lng);
+    };
+    return c.then(function () { return lgSeen(seen); }).then(function (s) { return { ok: true, applied: true, msg: s ? 'แก้พิกัดแล้ว' : 'แก้พิกัดแล้ว — ถ้าหน้าจอยังไม่เปลี่ยน ให้รีเฟรชหน้า' }; }, function (e) { return { ok: false, msg: 'แก้พิกัดไม่ได้ — ' + e.message }; });
   }
   if (base === 'day_marks') {   // วันหยุดบริษัท / มาทำงานรายคน
     if (m === 'DELETE') {
