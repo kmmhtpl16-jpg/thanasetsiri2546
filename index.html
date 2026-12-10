@@ -18484,6 +18484,7 @@ html.mb #tp4.own-full #mbOwn{margin-bottom:14px;}
 .frx-r{display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px dotted var(--border)}
 .frx-r span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}
 .frx-rt{font-weight:800;border-bottom:0}
+.frx-chk{display:inline-block;background:#fff6e5;color:#8a5a00;border:1px solid #f0d9ad;border-radius:999px;padding:3px 11px;font-size:13px;font-weight:600;margin-bottom:4px}
 .frx-red{display:inline-block;background:#c0392b;color:#fff;border-radius:6px;padding:3px 8px;font-size:13px;font-weight:700;margin-bottom:4px}
 .frx-warn{color:#b9770e;font-weight:600}
 .frx-paid{margin-top:8px;color:#137a3a;font-weight:600;font-size:14px}
@@ -18959,7 +18960,16 @@ function frxOwners(){
   return Object.keys(m).sort(function(a,b){ return a.localeCompare(b,'th'); });
 }
 function frxPlatesOf(owner){ return Object.keys(vehData||{}).filter(function(p){ var v=vehData[p]; return v && String(v.canonical||v.ownerName||'').trim()===owner && v.active!==false; }).sort(); }
-function frxRecent(iso){ if(!iso) return false; var t=Date.parse(iso); return isFinite(t) && (Date.now()-t) < 30*86400000; }
+/* r40 (คุณหลิง 10 ธ.ค. 69) ป้าย "ตรวจบัญชีก่อนโอน": ขึ้นเฉพาะเปลี่ยนบัญชีจริง (ใส่ครั้งแรก = ไม่ขึ้น) · โอนเข้าธนาคาร+เลขบัญชีนี้สำเร็จแล้ว 1 ครั้ง = หายเอง
+   acctPrev (fr_payees) = เคยมีบัญชีก่อนหน้า · ข้อมูลเก่าไม่มีช่องนี้ → ดูประวัติบัญชี (เจ้าของ) · ดูไม่ได้ (พนักงาน/ยังโหลดไม่เสร็จ) = ขึ้นป้ายไว้ก่อน */
+function frxAcctChk(p){
+  if(!p || !p.acctNo) return false;
+  var id=p._id||frxPayeeId(p.owner||'');
+  if(Object.keys(FRX.payouts||{}).some(function(k){ var po=FRX.payouts[k]||{}, a=po.acct||{}; return po.payeeId===id && a.acctNo===p.acctNo && (a.bank||'')===(p.bank||''); })) return false;
+  if(p.acctPrev===true || p.acctPrev===false) return p.acctPrev;
+  var h=(FRX.priv[id]||{}).acctHist; if(FRX.ok.priv && Array.isArray(h)) return h.length>0;
+  return true;
+}
 function frxPayeesDraw(){
   var box=document.getElementById('frx-payees'); if(!box) return; frxStart();
   if(frxAdm() && !FRX.portOk && !FRX.portP) FRX.portP=frxLoadPort().catch(function(){});   /* ใช้ตั้งค่าเริ่มต้น "มีงานท่าสังคม" */
@@ -18973,7 +18983,7 @@ function frxPayeesDraw(){
         +(adm?'<div class="frx-btns"><button class="btn btn-green" data-id="'+frxE(r._id)+'" onclick="frxReqDecide(this.dataset.id,true)">✅ อนุมัติ</button><button class="btn btn-ghost" data-id="'+frxE(r._id)+'" onclick="frxReqDecide(this.dataset.id,false)">ไม่อนุมัติ</button></div>':'<div class="vr-mut">⏳ รอเจ้าของอนุมัติ</div>')+'</div>'; }).join('')+'</div>' : '';
   var list=frxOwners().filter(function(o){ return !q || o.indexOf(q)>=0; });
   var rows=list.map(function(o){ var p=FRX.payees[frxPayeeId(o)]||null, pend=reqs.some(function(r){ return r.owner===o; });
-    return '<tr><td data-l="ผู้รับเงิน"><b>'+frxE(o)+'</b>'+(p&&frxRecent(p.acctChangedAt)?' <span class="frx-red">เพิ่งเปลี่ยนบัญชี</span>':'')+'<div class="vr-mut">'+frxE(frxPlatesOf(o).join(', '))+'</div></td>'
+    return '<tr><td data-l="ผู้รับเงิน"><b>'+frxE(o)+'</b>'+(frxAcctChk(p)?' <span class="frx-chk">ตรวจบัญชีก่อนโอน</span>':'')+'<div class="vr-mut">'+frxE(frxPlatesOf(o).join(', '))+'</div></td>'
       +'<td data-l="ประเภท">'+(p&&p.type?(p.type==='company'?'นิติบุคคล':'บุคคล'):'<span class="frx-warn">ยังไม่ตั้ง</span>')+'</td>'
       +'<td data-l="บัญชี">'+(p&&p.acctNo?frxE(p.bank||'')+'<br>'+frxE(p.acctNo)+'<br><span class="vr-mut">'+frxE(p.acctName||'')+'</span>':'<span class="frx-warn">ยังไม่มีเลขบัญชี</span>')+'</td>'
       +'<td class="r">'+(adm?'<button class="vr-rb" data-o="'+frxE(o)+'" onclick="frxPayeeEdit(this.dataset.o)">✏️ แก้</button>':(pend?'<span class="vr-mut">รออนุมัติ</span>':'<button class="vr-rb" data-o="'+frxE(o)+'" onclick="frxPayeeEdit(this.dataset.o)">✏️ ขอแก้</button>'))+'</td></tr>'; }).join('');
@@ -19016,17 +19026,17 @@ function frxPayeeVal(){
   return {v:v};
 }
 /* เขียนข้อมูลผู้รับ 1 คน (ใน transaction): fr_payees (พนักงานอ่านได้ถ้า port) + fr_payee_priv (เลขภาษี ที่อยู่ ประวัติบัญชี — เจ้าของเท่านั้น)
-   เลขบัญชีเปลี่ยน = เก็บของเดิมในประวัติ + ตั้งวันเปลี่ยนใหม่ (ป้ายแดง 30 วัน) */
+   เลขบัญชีเปลี่ยน = เก็บของเดิมในประวัติ + ตั้งวันเปลี่ยนใหม่ (ป้ายตรวจบัญชีก่อนโอน · r40 acctPrev) */
 function frxPayeeRefs(owner){ var id=frxPayeeId(owner); return {pub:db.collection('fr_payees').doc(id), priv:db.collection('fr_payee_priv').doc(id)}; }
 function frxPayeeApply(tx, R, cur, curPriv, owner, v, now){
   var n={}, pv={};
-  ['type','bank','acctNo','acctName','acctChangedAt','port'].forEach(function(k){ if(cur[k]!==undefined) n[k]=cur[k]; });
+  ['type','bank','acctNo','acctName','acctChangedAt','acctPrev','port'].forEach(function(k){ if(cur[k]!==undefined) n[k]=cur[k]; });
   ['taxId','address','acctHist','wht'].forEach(function(k){ if(curPriv[k]!==undefined) pv[k]=curPriv[k]; });   /* r34: เก็บเลขที่ใบหัก ณ ที่จ่ายรายเดือนไว้ด้วย */
   n.owner=owner; ['type','bank','acctNo','acctName'].forEach(function(k){ if(v[k]!==undefined) n[k]=v[k]; });
   if(v.port!==undefined) n.port=!!v.port; if(n.port===undefined) n.port=false;
   ['taxId','address'].forEach(function(k){ if(v[k]!==undefined) pv[k]=v[k]; });
   var changed=(cur.acctNo||'')!==(n.acctNo||'') || (cur.bank||'')!==(n.bank||'') || (cur.acctName||'')!==(n.acctName||'');
-  if(changed){ var h=(curPriv.acctHist||[]).slice(); if(cur.acctNo) h.push({bank:cur.bank||'', acctNo:cur.acctNo, acctName:cur.acctName||'', from:cur.acctChangedAt||'', until:now, by:frxWho()}); pv.acctHist=h.slice(-50); n.acctChangedAt=now; }
+  if(changed){ var h=(curPriv.acctHist||[]).slice(); if(cur.acctNo) h.push({bank:cur.bank||'', acctNo:cur.acctNo, acctName:cur.acctName||'', from:cur.acctChangedAt||'', until:now, by:frxWho()}); pv.acctHist=h.slice(-50); n.acctChangedAt=now; n.acctPrev=h.length>0 || cur.acctPrev===true; }
   n.by=frxWho(); n.at=now; pv.owner=owner; pv.at=now;
   tx.set(R.pub, n); tx.set(R.priv, pv);
   return changed;
@@ -19044,7 +19054,7 @@ async function frxPayeeSave(owner){
   var v=r.v, id=frxPayeeId(owner), R=frxPayeeRefs(owner), now=frxNow();
   if(frxAdm()){
     var cur=FRX.payees[id]||{};
-    if(v.acctNo && v.acctNo!==(cur.acctNo||'') && !(await uiConfirm('เปลี่ยนเลขบัญชีของ '+owner+'\nเดิม: '+(cur.acctNo?(cur.bank+' '+cur.acctNo):'(ไม่มี)')+'\nใหม่: '+v.bank+' '+v.acctNo+' '+v.acctName+'\n\nการ์ดจ่ายจะขึ้นป้ายแดง 30 วัน · ยืนยัน?'))) return;
+    if(v.acctNo && v.acctNo!==(cur.acctNo||'') && !(await uiConfirm('เปลี่ยนเลขบัญชีของ '+owner+'\nเดิม: '+(cur.acctNo?(cur.bank+' '+cur.acctNo):'(ไม่มี)')+'\nใหม่: '+v.bank+' '+v.acctNo+' '+v.acctName+(cur.acctNo?'\n\nการ์ดจ่ายจะขึ้นป้าย "ตรวจบัญชีก่อนโอน" จนกว่าจะโอนเข้าบัญชีนี้ครั้งแรก':'')+'\n\nยืนยัน?'))) return;
     db.runTransaction(function(tx){ return Promise.all([tx.get(R.pub), tx.get(R.priv)]).then(function(s){ frxPayeeApply(tx, R, s[0].exists?s[0].data():{}, s[1].exists?s[1].data():{}, owner, v, now); }); })
       .then(function(){ toast('✅ บันทึกข้อมูลผู้รับเงินแล้ว',2000); document.getElementById('frx-pe-form').innerHTML=''; })
       .catch(function(e){ uiAlert('บันทึกไม่สำเร็จ: '+((e&&e.message)||e)); });
@@ -19062,7 +19072,7 @@ async function frxReqDecide(id, ok){
   if(ok){ var bad=frxReqOk(w); if(bad){ uiAlert(bad+' — กดไม่อนุมัติ'); return; } }
   var isPort=false;   /* หลักฐานงานท่าสังคม = มีใบจ่ายท่าสังคม (จ่ายตามเจ้าของ) ของชื่อนี้ จากเซิร์ฟเวอร์ */
   if(ok){ try{ await frxLoadPort(); }catch(e){} isPort=!FRX.portStale && !FRX.portErr && FRX.port.some(function(p){ return p.canonical===r.owner; }); }
-  if(!(await uiConfirm((ok?'อนุมัติ':'ไม่อนุมัติ')+' คำขอแก้บัญชี '+r.owner+'\n'+(w.bank||'')+' '+(w.acctNo||'')+' '+(w.acctName||'')+(ok?'\n\nการ์ดจ่ายจะขึ้นป้ายแดง 30 วัน':'')
+  if(!(await uiConfirm((ok?'อนุมัติ':'ไม่อนุมัติ')+' คำขอแก้บัญชี '+r.owner+'\n'+(w.bank||'')+' '+(w.acctNo||'')+' '+(w.acctName||'')+(ok?'\n\nการ์ดจ่ายจะขึ้นป้าย "ตรวจบัญชีก่อนโอน" จนกว่าจะโอนเข้าบัญชีนี้ครั้งแรก':'')
     +(ok && !isPort?'\n\n⚠️ ไม่พบใบจ่ายท่าสังคมของชื่อนี้ ('+FRX.portLim+' ใบล่าสุด) — ถ้าเป็นผู้รับใหม่ จะบันทึกบัญชีแต่ไม่เปิดให้พนักงานเห็นชื่อนี้':'')))) return;
   var rref=db.collection('fr_payee_req').doc(id), now=frxNow();
   db.runTransaction(function(tx){ return tx.get(rref).then(function(s0){
@@ -19337,6 +19347,8 @@ function frxPayDraw(){
   var paidList=Object.keys(FRX.payouts).map(function(k){ return FRX.payouts[k]; }).filter(function(po){ return po.tag===tag.id && (tag.kind!=='project' || po.per===S.per); })
     .sort(function(a,b){ return String(b.at||'').localeCompare(String(a.at||'')); });
   var wait=cards.filter(function(c){ return !FRX.payouts[c.id]; });
+  /* r37 (คุณหลิงเลือก 9 ธ.ค.): พร้อมโอนขึ้นก่อน → ข้อมูลครบแต่ติดเงื่อนไข → ขาดเจ้าของ/บัญชี · ในกลุ่มเรียงชื่อ ก-ฮ แล้วครั้งที่ */
+  wait=frxWaitSort(wait);
   head+='<div class="frx-lb">สถานะ</div><div>'+chips([{v:'wait', l:'รอจ่าย ('+wait.length+')'},{v:'paid', l:'จ่ายแล้ว ('+paidList.length+')'}], S.st, 'frxSelSt')+'</div>';
   var isPaid=S.st==='paid', n=isPaid?paidList.length:wait.length;
   var tot=frxR2(isPaid ? paidList.reduce(function(s,po){ return s+(+(po.calc||{}).net||0); },0) : wait.reduce(function(s,c){ return s+(c.miss?0:c.net); },0));
@@ -19349,6 +19361,8 @@ function frxPayDraw(){
   if(aid){ var ne=document.getElementById(aid); if(ne && !ne.disabled){ try{ ne.focus({preventScroll:true}); if(ass && ass[0]!=null) ne.setSelectionRange(ass[0], ass[1]); }catch(x){} } }   /* r29: วาดใหม่ระหว่างพิมพ์ = ไม่หลุดช่อง */
 }
 /* กล่องขั้นตอน (เจ้าของ · r27) — 1 ตั้งบัญชี · 2 โอนในแอปธนาคารทีละราย · 3 แนบสลิป + ยืนยัน */
+function frxWaitRank(c){ return frxNeedInfo(c) ? 2 : (c.miss ? 1 : 0); }
+function frxWaitSort(list){ return list.map(function(c,i){ return {c:c, i:i, r:frxWaitRank(c)}; }).sort(function(a,b){ return (a.r-b.r) || String(a.c.owner||'').localeCompare(String(b.c.owner||''),'th') || ((+a.c.seq||0)-(+b.c.seq||0)) || (a.i-b.i); }).map(function(x){ return x.c; }); }
 function frxGuideHtml(wait){
   var need=wait.filter(frxNeedInfo), noAcct=need.map(function(c){ return c.owner; });   /* r29: นับทั้ง ไม่มีเจ้าของ / ไม่มีประเภท / ไม่มีบัญชี */
   var st=function(cls, num, title, sub, extra){ return '<div class="frx-gst"><div class="frx-gn '+cls+'">'+num+'</div><div class="frx-gt"><b>'+title+'</b><div class="vr-mut">'+sub+'</div>'+(extra||'')+'</div></div>'; };
@@ -19379,7 +19393,7 @@ function frxSelTag(v){ FRX.sel.tag=v; FRX.sel.per=''; frxPayDraw(); }
 function frxSelPer(v){ FRX.sel.per=v; frxPayDraw(); }
 function frxSelSt(v){ FRX.sel.st=v; frxPayDraw(); }
 function frxCardHtml(c, paid){
-  var adm=frxAdm(), p=c.payee||{}, red=p.acctNo && frxRecent(p.acctChangedAt);
+  var adm=frxAdm(), p=c.payee||{}, red=!paid && frxAcctChk(p);
   var bank=p.acctNo ? frxE(p.bank||'')+' · '+frxE(p.acctNo) : '<span class="frx-warn">ยังไม่มีเลขบัญชี</span>';
   var pending=FRX.reqs.some(function(r){ return r.owner===c.owner && r.status==='wait'; });
   var bd='<details class="frx-bd"><summary>ที่มายอด</summary>';
@@ -19410,7 +19424,7 @@ function frxCardHtml(c, paid){
       +(adm ? frxSlipBox(c) : '<div class="frx-btns"><span class="vr-mut">🔒 ปุ่มโอนแล้ว — เฉพาะเจ้าของ</span></div>');
   }
   var badge=c.kind==='project' ? frxPerBadge(c.per, c.seq) : '';
-  var head='<div class="frx-card'+(paid?' frx-done':'')+'">'+((red||badge)?'<div class="frx-toprow">'+(red?'<span class="frx-red">⚠️ เพิ่งเปลี่ยนบัญชี ตรวจก่อนโอน</span>':'<span></span>')+badge+'</div>':'')
+  var head='<div class="frx-card'+(paid?' frx-done':'')+'">'+((red||badge)?'<div class="frx-toprow">'+(red?'<span class="frx-chk">ตรวจบัญชีก่อนโอน</span>':'<span></span>')+badge+'</div>':'')
     +'<div class="frx-name">'+frxE(p.acctName||c.owner)+'</div>'
     +(p.acctName && p.acctName!==c.owner?'<div class="vr-mut">เจ้าของรถ: '+frxE(c.owner)+'</div>':'');
   var staffReq=(!adm && !paid?'<div class="frx-btns">'+(pending?'<span class="vr-mut">✏️ มีคำขอแก้บัญชีรออนุมัติ</span>':'<button type="button" class="btn btn-ghost" data-o="'+frxE(c.owner)+'" onclick="frxReqFromCard(this.dataset.o)">✏️ ขอแก้บัญชี</button>')+'</div>':'');
@@ -19563,7 +19577,7 @@ async function frxAddSave(){
   var acChg=v.acctNo && seen.acctNo && (v.acctNo!==seen.acctNo || v.bank!==(seen.bank||'') || v.acctName!==(seen.acctName||'')), tyChg=seen.type && seen.type!==v.type;   /* r29b (Codex): เปลี่ยนธนาคาร/ชื่อบัญชี/ประเภท ของคนเดิม = ถามด้วย */
   if((acChg || tyChg) && !(await uiConfirm('แก้ข้อมูลผู้รับเงินที่มีอยู่แล้วของ '+name
       +(tyChg?'\nประเภท: '+(seen.type==='company'?'นิติบุคคล':'บุคคล')+' → '+(v.type==='company'?'นิติบุคคล':'บุคคล'):'')
-      +(acChg?'\nบัญชีเดิม: '+(seen.bank||'')+' '+seen.acctNo+' '+(seen.acctName||'')+'\nบัญชีใหม่: '+v.bank+' '+v.acctNo+' '+v.acctName+'\n(การ์ดจ่ายจะขึ้นป้ายแดง 30 วัน)':'')
+      +(acChg?'\nบัญชีเดิม: '+(seen.bank||'')+' '+seen.acctNo+' '+(seen.acctName||'')+'\nบัญชีใหม่: '+v.bank+' '+v.acctNo+' '+v.acctName+'\n(การ์ดจ่ายจะขึ้นป้าย "ตรวจบัญชีก่อนโอน" จนกว่าจะโอนเข้าบัญชีนี้ครั้งแรก)':'')
       +'\n\nมีผลกับทุกการ์ดของคนนี้ · ยืนยัน?'))) return;
   if(FRX.addBusy || FRX.addf!==f) return;
   if(frxAddSnap(f)!==snap0){ uiAlert('ข้อมูลในฟอร์มเปลี่ยนระหว่างยืนยัน — ตรวจแล้วกดบันทึกอีกครั้ง'); return; }
