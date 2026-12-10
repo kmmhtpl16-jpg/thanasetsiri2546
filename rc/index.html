@@ -307,13 +307,19 @@
         <select id="minePick" class="month"></select>
       </div>
       <div class="tiles" id="myTiles" style="margin-top:10px"></div>
-      <div class="sec-title">รายการงาน</div>
-      <div class="card" id="myJobs"></div>
-      <button class="btn block hidden" id="mineMore" style="margin-top:12px">ดูรายการเพิ่ม</button>
-
-      <div class="sec-title">สรุปทั้งปี <span class="num" id="yearLabel"></span></div>
-      <div class="tiles" id="yearTiles"></div>
-      <div class="tablewrap" style="margin-top:12px"><table id="yearTable"></table></div>
+      <!-- รายการเบิกของเดือน + สลิปที่เจ้าของติดชื่อ (9 ธ.ค. 69) -->
+      <div id="myWd"></div>
+      <!-- คุณหลิงขอ 9 ธ.ค. 69: พับ 2 ก้อนนี้ไว้ แตะเพื่อเปิดดูเอง -->
+      <details class="fold" id="foldJobs">
+        <summary><span class="sec-title" style="margin:0">รายการงาน</span><span class="fold-sub" id="foldJobsSub"></span></summary>
+        <div class="card" id="myJobs"></div>
+        <button class="btn block hidden" id="mineMore" style="margin-top:12px">ดูรายการเพิ่ม</button>
+      </details>
+      <details class="fold" id="foldYear">
+        <summary><span class="sec-title" style="margin:0">สรุปทั้งปี <span class="num" id="yearLabel"></span></span><span class="fold-sub" id="foldYearSub"></span></summary>
+        <div class="tiles" id="yearTiles"></div>
+        <div class="tablewrap" style="margin-top:12px"><table id="yearTable"></table></div>
+      </details>
     </section>
 
     <!-- ========== DRIVER: fuel ========== -->

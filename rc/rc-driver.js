@@ -41,6 +41,7 @@
   function uB(u) { return Number(u || 0) / 100000; }       // total_u → บาท
   function clock(ts) { if (!ts) return '–'; var d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
   function fmtDate(iso) { if (!iso) return '–'; var p = String(iso).split('-'); return p[2] + '/' + p[1] + '/' + (parseInt(p[0], 10) + 543); }
+  var TH_MS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];   // ตารางปีบนมือถือ (9 ธ.ค. 69 เพิ่มคอลัมน์เบิก)
   function fmtMonth(m) { var p = m.split('-'); return TH_MONTH[parseInt(p[1], 10) - 1] + ' ' + (parseInt(p[0], 10) + 543); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function num(v) { return typeof v === 'number' && isFinite(v) ? v : null; }
@@ -1361,15 +1362,17 @@
     for (var i = 0; i < count; i++) { var mm = mm0 - i, yy = y; while (mm <= 0) { mm += 12; yy--; } var v = yy + '-' + pad(mm); var o = document.createElement('option'); o.value = v; o.textContent = fmtMonth(v); el.appendChild(o); }
     el.value = cur && Array.prototype.some.call(el.options, function (o) { return o.value === cur; }) ? cur : ym(now);
   }
+  function wdDone(r) { var w = r && r.wd; return !!w && (w.linked === false || (Array.isArray(w.items) && Array.isArray(w.slips))); }
   function earnGet(m, force) {
-    var e = Y.earn[m], fresh = e && e.ok && Date.now() - (Y.at[m] || 0) < (m < ym(today()) ? 12 * 3600e3 : 30000);
+    // Codex r4 ข้อ 3: ยอดเบิก/สลิปอ่านไม่สำเร็จ = ไม่จำนาน (ขอใหม่ได้หลัง 30 วิ) · ผลแบบเก่าที่ไม่มีรายการเบิก ถือว่าไม่ครบ
+    var e = Y.earn[m], fresh = e && e.ok && Date.now() - (Y.at[m] || 0) < (m < ym(today()) && wdDone(e) ? 12 * 3600e3 : 30000);
     if (fresh && !force) return Promise.resolve(e);
     if (e && e._p) return e._p;
     // เดือนที่ผ่านไปแล้ว: จำผลไว้ในเครื่อง 12 ชม. (ตารางทั้งปีไม่ต้องขอตัวกลาง 12 ครั้งทุกครั้งที่เปิดแอป)
     var lk = 'rc_earn_v1_' + ((RC.me && RC.me.emp) || '') + '_' + m, past = m < ym(today());
-    if (past && !force) { try { var c = JSON.parse(localStorage.getItem(lk) || 'null'); if (c && c.r && c.r.ok && Date.now() - c.at < 12 * 3600e3) { Y.earn[m] = c.r; Y.at[m] = c.at; return Promise.resolve(c.r); } } catch (x) {} }
+    if (past && !force) { try { var c = JSON.parse(localStorage.getItem(lk) || 'null'); if (c && c.r && c.r.ok && wdDone(c.r) && Date.now() - c.at < 12 * 3600e3) { Y.earn[m] = c.r; Y.at[m] = c.at; return Promise.resolve(c.r); } } catch (x) {} }
     Y.at[m] = Date.now(); var g = Y.gen;
-    var p = RC.read('my-earnings', { ym: m }).then(function (r) { if (g !== Y.gen) return { ok: false }; Y.earn[m] = r || { ok: false }; if (past && r && r.ok) { try { localStorage.setItem(lk, JSON.stringify({ at: Date.now(), r: r })); } catch (x) {} } return Y.earn[m]; }, function () { if (g !== Y.gen) return { ok: false }; Y.earn[m] = { ok: false, code: 'offline' }; return Y.earn[m]; });
+    var p = RC.read('my-earnings', { ym: m }).then(function (r) { if (g !== Y.gen) return { ok: false }; Y.earn[m] = r || { ok: false }; if (past && r && r.ok) { try { if (wdDone(r)) localStorage.setItem(lk, JSON.stringify({ at: Date.now(), r: r })); else localStorage.removeItem(lk); } catch (x) {} }   /* Codex r5 ข้อ 2: ผลใหม่ไม่ครบ = ลบของเก่าที่จำไว้ด้วย */ return Y.earn[m]; }, function () { if (g !== Y.gen) return { ok: false }; Y.earn[m] = { ok: false, code: 'offline' }; return Y.earn[m]; });
     Y.earn[m] = Object.assign({}, e || { ok: false, _loading: true }, { _p: p });
     return p;
   }
@@ -1406,28 +1409,78 @@
         tile('ค่าเที่ยว', baht(stB(r.jobPaySt)), (r.jobCount || 0) + ' งาน' + (wait ? ' · รอราคา ' + wait : '')) +
         tile('เบี้ยเลี้ยง', baht(stB(allowNet)), r.leaveDays ? 'เต็ม ' + baht(stB(r.allowanceSt)) + ' · ลา ' + r.leaveDays + ' วัน หัก ' + baht(stB(r.deductSt)) : 'ไม่มีวันลา') +
         tile('วันที่ออกงาน', Object.keys(days).length, 'วันในเดือนนี้');
-      // ยอดเบิก/จ่ายปิดงวด จากหน้าเงินเดือนท่าทราย (ของใหม่ คุณหลิงเลือก 4 ธ.ค. 69 — เก็บไว้)
+      // ยอดเบิก จากหน้าเงินเดือนท่าทราย · 9 ธ.ค. 69 (แบบ r1 รูป 1): การ์ด "เบิกแล้ว" + "เหลือรับ (ประมาณ)" = รวมรับ − เบิก · รายการทีละครั้งอยู่ใต้การ์ด
       var w = r.wd;
       if (w && w.linked) {
-        h += tile('เบิกกลางเดือน', baht(stB(w.advanceSt)), w.advanceN ? 'เบิกแล้ว ' + w.advanceN + ' ครั้งในเดือนนี้' : 'ยังไม่ได้เบิกเดือนนี้');
-        var s15 = w.settle15St || 0, sEnd = w.settleEndSt || 0, sOther = (w.settleSt || 0) - s15 - sEnd;
-        h += tile('จ่ายปิดงวด วันที่ 15', baht(stB(s15)), w.settle15N ? 'จ่ายแล้ว (งวด 1–15)' : 'ยังไม่ปิดงวดนี้');
-        h += tile('จ่ายปิดงวด สิ้นเดือน', baht(stB(sEnd)), w.settleEndN ? 'จ่ายแล้ว (งวด 16–สิ้นเดือน)' : 'ยังไม่ปิดงวดนี้');
-        if (sOther > 0) h += tile('จ่ายปิดงวด (ไม่ระบุงวด)', baht(stB(sOther)), 'สอบถามเจ้าของ');
+        var wdSt = (w.advanceSt || 0) + (w.settleSt || 0), wdN = (w.advanceN || 0) + (w.settleN || 0);
+        h += tile('เบิกแล้ว', baht(stB(wdSt)), wdN ? wdN + ' ครั้ง · ดูรายการด้านล่าง' : 'ยังไม่ได้เบิกเดือนนี้');
+        h += '<div class="tile wdleft"><div class="k">เหลือรับ (ประมาณ)</div><div class="v">' + baht(stB((r.totalSt || 0) - wdSt)) + '</div><div class="s">รวมรับ − เบิก · ก่อนหักอื่น ๆ</div></div>';
       } else h += tile('ยอดเบิก', '–', w && w.linked === false ? 'ยังไม่ได้จับคู่ชื่อกับหน้าเงินเดือน (แจ้งเจ้าของ)' : 'ดูไม่ได้ตอนนี้ ลองใหม่ภายหลัง');
     }
     $('myTiles').innerHTML = h;
+    renderMyWd(m, r && r.ok ? r.wd : null);
+    $('foldJobsSub').textContent = Y.jobs ? list.length + ' งาน' : '';
     if (Y.jobs === null) $('myJobs').innerHTML = '<div class="pad hint">กำลังโหลด…</div>'; else jobList($('myJobs'), list.slice(0, mineLimit));
     var more = $('mineMore');
     if (list.length > mineLimit) { more.classList.remove('hidden'); more.textContent = 'ดูรายการเพิ่ม (เหลืออีก ' + (list.length - mineLimit) + ')'; } else more.classList.add('hidden');
     renderMyYear();
+  }
+  // รายการเบิกของเดือน + ปุ่มดูสลิป (สลิปที่เจ้าของติดชื่อคนนี้ไว้เท่านั้น · เซิร์ฟเวอร์กรองแล้ว)
+  function wdDate(d) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? esc(fmtDate(d)) : 'ไม่ระบุวันที่'; }
+  function slipKeyOf(it) { return it.k === 's' ? 'c:' + it.p : 'd:' + it.d; }
+  function renderMyWd(m, w) {
+    var box = $('myWd');
+    if (!w || !w.linked || !Array.isArray(w.items)) { box.innerHTML = ''; return; }
+    var slips = Array.isArray(w.slips) ? w.slips : null, byKey = {}, used = {};
+    (slips || []).forEach(function (x) { var k = x.c ? 'c:' + x.c : 'd:' + x.d; (byKey[k] = byKey[k] || []).push(x.id); });
+    var tot = (w.advanceSt || 0) + (w.settleSt || 0);
+    var h = '<div class="wdcard"><div class="wd-h">💵 รายการเบิก ' + esc(fmtMonth(m)) + '<span class="r">รวม ' + baht(stB(tot)) + '</span></div>';
+    if (!w.items.length) h += '<div class="wd-r"><div class="wd-d hint">ยังไม่มีรายการเบิกเดือนนี้</div></div>';
+    w.items.forEach(function (it, i) {
+      var k = slipKeyOf(it), ids = it.k === 's' ? (it.p ? byKey[k] : null) : (it.d ? byKey[k] : null);
+      if (ids) used[k] = 1;
+      var lab = it.k === 's' ? '<span class="wd-k s">จ่ายปิดงวด' + (it.p === '1-15' ? ' 1–15' : it.p === '16-end' ? ' 16–สิ้นเดือน' : '') + '</span>' : '<span class="wd-k">เบิก</span>';
+      h += '<div class="wd-r"><div class="wd-d"><b>' + wdDate(it.d) + '</b>' + lab + '</div>' +
+        (ids ? '<button class="btn sm ghost" type="button" data-slip="' + esc(k) + '">🧾 สลิป' + (ids.length > 1 ? ' ' + ids.length : '') + '</button>' : '<span class="wd-no">' + (slips ? 'ยังไม่มีสลิป' : '') + '</span>') +
+        '<span class="wd-a">' + baht(stB(it.st)) + '</span></div>';
+    });
+    // สลิปที่ติดชื่อแต่ไม่มีรายการเบิกตรงวัน/งวด (เช่น โอนรวมวันอื่น) ยังให้ดูได้
+    Object.keys(byKey).forEach(function (k) {
+      if (used[k]) return;
+      h += '<div class="wd-r"><div class="wd-d"><b>' + (k.charAt(0) === 'd' ? wdDate(k.slice(2)) : 'งวด ' + (k === 'c:1-15' ? '1–15' : '16–สิ้นเดือน')) + '</b><span class="wd-k">สลิป</span></div>' +
+        '<button class="btn sm ghost" type="button" data-slip="' + esc(k) + '">🧾 สลิป' + (byKey[k].length > 1 ? ' ' + byKey[k].length : '') + '</button></div>';
+    });
+    h += '<div class="wd-f">ยอดเบิกมาจากโปรแกรมเงินเดือน (ท่าทราย)' + (slips ? ' · กด 🧾 เพื่อดูสลิปโอน' : ' · ดูสลิปไม่ได้ตอนนี้') + '</div></div>';
+    box.innerHTML = h;
+    var bs = box.querySelectorAll('[data-slip]');
+    for (var i = 0; i < bs.length; i++) (function (b) { b.onclick = function () { openSlips(byKey[b.getAttribute('data-slip')] || [], b); }; })(bs[i]);
+  }
+  // เปิดรูปสลิป: ขอจากตัวกลางทีละใบ (ต้องออนไลน์) · จำไว้ในหน่วยความจำ (ไม่เก็บลงเครื่อง) · ใช้กล่องดูรูปเดิม (หมุน/ซูมได้ ไม่บันทึกอะไร)
+  var SLIP_IMG = {}, SLIP_GEN = -1;
+  function slipGet(id) {
+    if (SLIP_GEN !== Y.gen) { SLIP_IMG = {}; SLIP_GEN = Y.gen; }
+    if (SLIP_IMG[id]) return SLIP_IMG[id];
+    var g = SLIP_GEN, p, drop = function () { if (SLIP_GEN === g && SLIP_IMG[id] === p) delete SLIP_IMG[id]; };   // Codex r6: คำขอเก่าไม่ลบของบัญชีใหม่
+    p = RC.read('my-wd-slip', { id: id }).then(function (r) {
+      if (!r || !r.ok || typeof r.img !== 'string' || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(r.img)) { drop(); throw new Error((r && r.error) || 'เปิดสลิปไม่ได้'); }
+      return r.img;
+    }, function (e) { drop(); throw e; });
+    return (SLIP_IMG[id] = p);
+  }
+  function openSlips(ids, btn) {
+    if (!ids.length) return;
+    if (btn) { btn.disabled = true; btn.dataset.t = btn.textContent; btn.textContent = 'กำลังเปิด…'; }
+    var g = Y.gen;   // Codex r2 ข้อ 6: ออกจากระบบ/เปลี่ยนคนระหว่างรอ = ไม่เปิดรูป
+    Promise.all(ids.map(slipGet)).then(function (imgs) { if (g === Y.gen && S.on) zoom(imgs, 0); }, function (e) { toast('เปิดสลิปไม่ได้: ' + (e && e.message || 'ลองใหม่อีกครั้ง')); })
+      .then(function () { if (btn) { btn.disabled = false; btn.textContent = btn.dataset.t; } });
   }
   function renderMyYear() {
     var y = today().slice(0, 4), thisMonth = ym(today());
     $('yearLabel').textContent = (parseInt(y, 10) + 543);
     var months = []; for (var i = 1; i <= 12; i++) { var mk = y + '-' + pad(i); if (mk > thisMonth) break; months.push(mk); }
     var totFee = 0, totAllow = 0, totJobs = 0, totNights = 0, totKm = 0, worked = 0, missing = [];
-    var h = '<thead><tr><th>เดือน</th><th class="r">งาน</th><th class="r">ค่าเที่ยว</th><th class="r">เบี้ยเลี้ยง</th><th class="r">รวมรับ</th></tr></thead><tbody>';
+    var totWd = 0, wdKnown = false, wdGap = false;
+    var h = '<thead><tr><th>เดือน</th><th class="r">งาน</th><th class="r">ค่าเที่ยว</th><th class="r">เบี้ยเลี้ยง</th><th class="r">รวมรับ</th><th class="r">เบิก</th></tr></thead><tbody>';
     months.forEach(function (mk) {
       var r = Y.earn[mk], mo = Y.mon[mk];
       if (!r || (!r.ok && !r._p && !r.code)) missing.push(mk);
@@ -1436,11 +1489,18 @@
       if (any) { worked++; totFee += fee; totAllow += allow; totJobs += r.jobCount || 0; }
       if (mo) { totNights += mo.nights || 0; totKm += (mo.km_t || 0) / 10; } else if (Y.mon[mk] === undefined) monGet(mk).then(function () { if (S.tab === 'mine') renderMyYear(); });
       var dash = ok ? '–' : (r && r.code ? '!' : '…');
-      h += '<tr' + (mk === thisMonth ? ' style="background:var(--surface2)"' : '') + '><td>' + fmtMonth(mk) + (mk === thisMonth ? ' <span class="pill t2">เดือนนี้</span>' : '') + '</td>' +
+      var w = ok && r.wd && r.wd.linked ? r.wd : null, wdSt = w ? (w.advanceSt || 0) + (w.settleSt || 0) : 0;
+      if (w) { wdKnown = true; totWd += stB(wdSt); } else wdGap = true;   // Codex r1 ข้อ 4: บางเดือนดูยอดเบิกไม่ได้ = รวมทั้งปีไม่ครบ
+      // 9 ธ.ค. 69: ซ่อนเดือนที่โหลดแล้วไม่มีงานและไม่มีเบิก (ยกเว้นเดือนนี้)
+      if (ok && !any && w && !wdSt && mk !== thisMonth) return;   // Codex r3 ข้อ 5: ซ่อนเฉพาะเดือนที่รู้แน่ว่าเบิก 0
+      h += '<tr' + (mk === thisMonth ? ' style="background:var(--surface2)"' : '') + '><td style="white-space:nowrap">' + TH_MS[parseInt(mk.slice(5), 10) - 1] + '' + '</td>' +
         '<td class="r num">' + (any ? r.jobCount : dash) + '</td><td class="r num">' + (any ? baht(fee) : dash) + '</td><td class="r num">' + (any ? baht(allow) : dash) + '</td>' +
-        '<td class="r num" style="font-weight:600">' + (any ? baht(stB(r.totalSt)) : dash) + '</td></tr>';
+        '<td class="r num" style="font-weight:600">' + (any ? baht(stB(r.totalSt)) : dash) + '</td>' +
+        '<td class="r num">' + (w ? (wdSt ? baht(stB(wdSt)) : '–') : dash) + '</td></tr>';
     });
-    h += '</tbody><tfoot><tr><td>รวมทั้งปี</td><td class="r num">' + totJobs + '</td><td class="r num">' + baht(totFee) + '</td><td class="r num">' + baht(totAllow) + '</td><td class="r num">' + baht(totFee + totAllow) + '</td></tr></tfoot>';
+    h += '</tbody><tfoot><tr><td>รวมทั้งปี</td><td class="r num">' + totJobs + '</td><td class="r num">' + baht(totFee) + '</td><td class="r num">' + baht(totAllow) + '</td><td class="r num">' + baht(totFee + totAllow) + '</td><td class="r num">' + (wdKnown ? baht(totWd) + (wdGap ? '*' : '') : '–') + '</td></tr></tfoot>';
+    $('foldYearSub').textContent = 'รวมรับ ' + baht(totFee + totAllow);
+    if (wdKnown && wdGap) h = '<caption style="caption-side:bottom; text-align:left; padding:8px; font-size:12px; color:var(--ink3)">* ยอดเบิกรวมยังไม่ครบ บางเดือนดูไม่ได้ตอนนี้</caption>' + h;
     $('yearTable').innerHTML = h;
     $('yearTiles').innerHTML = tile('รวมรับทั้งปี', baht(totFee + totAllow), 'ค่าเที่ยว + เบี้ยเลี้ยง ปี ' + (parseInt(y, 10) + 543), true) +
       tile('ค่าเที่ยวทั้งปี', baht(totFee), totJobs + ' งาน' + (totNights ? ' · ค้าง ' + totNights + ' คืน' : '')) +
@@ -1577,6 +1637,6 @@
     data: function (jobs, open, err) { S.jobs = jobs; S.open = open; S.err = err || null; },
     show: show,
     tabs: ['home', 'fuel', 'mine', 'new', 'finish', 'stop'],
-    wipe: function () { Y.gen++; Y.earn = {}; Y.at = {}; try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('rc_earn_') === 0) localStorage.removeItem(k); }); } catch (x) {}   /* ออกจากระบบ = ล้างยอดเงินที่จำไว้ (Codex r1) */ ['liveBox', 'homeTiles', 'homeJobs', 'fuelTiles', 'fuelList', 'myTiles', 'myJobs', 'yearTiles', 'yearTable', 'finHead', 'stopHead', 'stopList'].forEach(function (id) { if ($(id)) $(id).innerHTML = ''; }); }
+    wipe: function () { Y.gen++; Y.earn = {}; Y.at = {}; SLIP_IMG = {}; try { $('myWd').innerHTML = ''; $('myTiles').innerHTML = ''; $('yearTable').innerHTML = ''; $('yearTiles').innerHTML = ''; $('foldYearSub').textContent = ''; $('foldJobsSub').textContent = ''; } catch (x) {} lbArr = []; lbSt = [];   /* Codex r3 ข้อ 1: ล้างยอดเบิก/ยอดเงินบนหน้าจอด้วย */ try { if ($('lb').classList.contains('on')) { $('lb').classList.remove('on'); document.body.style.overflow = ''; } $('lbBox').innerHTML = ''; } catch (x) {}   /* Codex r5 ข้อ 1: ลบรูปในกล่องเสมอ แม้ปิดกล่องไปแล้ว */   /* ออกจากระบบ = ล้างรูปสลิปที่จำไว้ + ปิดกล่องดูรูป (Codex r2 ข้อ 6) */ try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('rc_earn_') === 0) localStorage.removeItem(k); }); } catch (x) {}   /* ออกจากระบบ = ล้างยอดเงินที่จำไว้ (Codex r1) */ ['liveBox', 'homeTiles', 'homeJobs', 'fuelTiles', 'fuelList', 'myTiles', 'myJobs', 'yearTiles', 'yearTable', 'finHead', 'stopHead', 'stopList'].forEach(function (id) { if ($(id)) $(id).innerHTML = ''; }); }
   };
 })();
