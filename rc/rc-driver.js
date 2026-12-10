@@ -1395,7 +1395,7 @@
     var m = $('minePick').value;
     if (Y.m !== m) { Y.m = m; mineLimit = 10; mineListen(); }
     var r = Y.earn[m];
-    if (!r || (!r.ok && !r._loading && !r._p)) { earnGet(m).then(function () { if (S.tab === 'mine' && Y.m === m) renderMine(); }); r = Y.earn[m]; }
+    if (!r || (!r.ok && !r._loading && !r._p && Date.now() - (Y.at[m] || 0) >= 30000)) {   /* ขอไม่สำเร็จ = เว้น 30 วิ (เดิมวาดใหม่แล้วขอใหม่ทันที วนไม่หยุด · 10 ธ.ค. 69) */ earnGet(m).then(function () { if (S.tab === 'mine' && Y.m === m) renderMine(); }); r = Y.earn[m]; }
     var list = sorted(Y.jobs || []), wait = list.filter(function (j) { return !j.priced; }).length;
     var days = {}; list.forEach(function (j) { days[j.date] = 1; });
     var h = '';
