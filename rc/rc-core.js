@@ -59,6 +59,26 @@
   // ล้าง cache ก่อนเริ่มใช้ Firestore เสมอ (clearPersistence ใช้ได้เฉพาะตอนยังไม่เริ่ม) เมื่อ: เปลี่ยนคน / มีธงค้างจากการออกครั้งก่อน
   function fb(empId) {
     if (fbReady) return fbReady;
+    RC.step = 1;
+    // ไม่มีเน็ต = ไม่ตรวจ (ต้องใช้ที่เก็บเพื่อเข้าแบบออฟไลน์อยู่แล้ว)
+    fbReady = (noCache() ? Promise.resolve(false) : navigator.onLine === false ? Promise.resolve(true) : idbAlive()).then(function (alive) {
+      if (!alive) { setNoCache(); idbHide(); }
+      return fbInit(empId, !alive);
+    });
+    return fbReady;
+  }
+  // ---------- ที่เก็บในเครื่อง (IndexedDB) ของ iPhone ค้าง = เปิดแล้วไม่ตอบเลย (15:38 10 ธ.ค. 69 เข้าแอปไม่ได้) ----------
+  // ตัวล็อกอินของ Firebase เปิดที่เก็บนี้เองเสมอ → ข้ามแค่ของ Firestore ไม่พอ ต้องซ่อนทั้งหน้า (Firebase จะใช้ localStorage แทน)
+  // รูปที่รอส่ง (rc-photos) ยังใช้ตัวจริงผ่าน IDB · ซ่อนเฉพาะหน้านี้ ไม่ลบอะไรในเครื่อง
+  var IDB = W.indexedDB, idbHidden = false;
+  function idbHide() { try { Object.defineProperty(W, 'indexedDB', { value: undefined, configurable: true, writable: true }); } catch (e) {} idbHidden = !W.indexedDB; }
+  function idbAlive() {
+    return new Promise(function (res) {
+      var stop = RC.afterVisible(4, function () { res(false); }), done = function () { stop(); res(true); };   // ตอบว่าผิดพลาด = ยังตอบอยู่ ไม่ใช่ค้าง (Firebase จัดการเอง)
+      try { var r = IDB.open('rc-probe', 1); r.onsuccess = function () { try { r.result.close(); } catch (e) {} done(); }; r.onerror = r.onblocked = done; } catch (e) { done(); }
+    });
+  }
+  function fbInit(empId, off) {
     // ใช้แอปชื่อแยก 'rc' → บัตรรุ่งชัยเก็บแยกจากบัญชีท่าทรายบนโดเมนเดียวกัน (ไม่ทับกัน)
     app = firebase.initializeApp(FB_CFG, 'rc');
     auth = app.auth(); db = app.firestore(); store = app.storage ? app.storage() : null;
@@ -73,17 +93,17 @@
     if (mustClear) localStorage.setItem(NEEDCLEAR, '1');   // จำไว้จนกว่าจะล้างสำเร็จจริง (หน้าโหลดใหม่กลางทางก็ยังล้างครั้งหน้า) · เขียนไม่ได้ = โยน error ไม่เปิดต่อ
     // รอบก่อนที่เก็บข้อมูลในเครื่องค้าง (จอขาว 10 ธ.ค. 69) → รอบนี้ไม่ใช้ที่เก็บนั้นเลย อ่านจากระบบอย่างเดียว
     // (ไม่แตะ SEEN: รอบนี้ไม่ได้สร้างที่เก็บใหม่ → ครั้งหน้ายังเทียบกับเจ้าของที่เก็บตัวจริงได้)
-    if (noCache()) { fbReady = Promise.resolve(); return fbReady; }
+    if (off) return;
     var stopWatch = RC.afterVisible(10, function () { if (setNoCache()) location.reload(); });   // ค้างเกิน 10 วิ = โหลดใหม่แบบไม่ใช้ที่เก็บ (ตั้งธงไม่ได้ = ไม่โหลด กันวน)
     var pre = mustClear ? db.clearPersistence().then(function () { jdel(NEEDCLEAR); }, function () { /* หน้าต่างอื่นยังเปิด cache อยู่ → ไม่เปิด cache รอบนี้ */ return 'nocache'; }) : Promise.resolve();
-    fbReady = pre.then(function (x) {
+    var ready = pre.then(function (x) {
       if (uid) localStorage.setItem(SEEN, uid);
       if (x === 'nocache') return;
       // cache ในเครื่อง: เปิดดูงานล่าสุดตอนเน็ตหลุดได้ (แบบข้อ 4.8)
       return db.enablePersistence({ synchronizeTabs: false }).catch(function () {});
     });
-    fbReady.then(stopWatch, stopWatch);
-    return fbReady;
+    ready.then(stopWatch, stopWatch);
+    return ready;
   }
   // ธง "ไม่ใช้ที่เก็บในเครื่อง" มีผล 2 นาทีในหน้าต่างนี้ (พอให้ /rc/ → หน้าเจ้าของ ไม่ค้างซ้ำ) · ระหว่างธงมีผลไม่มีตัวจับเวลา = ไม่โหลดวน
   var NOCACHE = 'rc.nocache';
@@ -105,10 +125,11 @@
     try { localStorage.setItem(NEEDCLEAR, '1'); } catch (e) {}   // เขียนธงไม่ได้ (พื้นที่เต็ม) ก็ล้างต่อ — ไม่หยุดกลางทาง
     jdel(DEV_KEY);   // SEEN (คนเดิม) ลบเฉพาะเมื่อล้าง cache สำเร็จ → ล้างไม่ได้ + เขียนธงไม่ได้ ก็ยังรู้ว่าต้องล้างเมื่อคนอื่นเข้า
     if (!keepQueue && empQ) jdel(empQ);
-    if (!keepQueue) { try { indexedDB.deleteDatabase('rc-photos'); } catch (e) {} }   // ออกเอง = ลบรูปที่ยังไม่ส่งด้วย (ถูกตัดสิทธิ์ = เก็บไว้คู่กับคิว)
+    if (!keepQueue) { try { IDB.deleteDatabase('rc-photos'); } catch (e) {} }   // ออกเอง = ลบรูปที่ยังไม่ส่งด้วย (ถูกตัดสิทธิ์ = เก็บไว้คู่กับคิว)
     var p = auth ? auth.signOut().catch(function () {}) : Promise.resolve();
     p = p.then(pushStateClear);   // Codex PUSH r14: ออก/ถูกตัดสิทธิ์ = เลิกแสดงชื่อคนขับในแจ้งเตือนที่ค้าง (service worker เทียบค่านี้)
-    return p.then(function () { return db ? db.terminate().then(function () { return db.clearPersistence(); }).then(function () { jdel(NEEDCLEAR); jdel(SEEN); }).catch(function () {}) : null; })
+    // ที่เก็บถูกซ่อนอยู่ = ล้างจริงไม่ได้ → คงธง NEEDCLEAR + SEEN ไว้ ให้ล้างตอนเปิดครั้งหน้า
+    return p.then(function () { return db && !idbHidden ? db.terminate().then(function () { return db.clearPersistence(); }).then(function () { jdel(NEEDCLEAR); jdel(SEEN); }).catch(function () {}) : null; })
       .then(function () { location.reload(); });
   }
 
@@ -287,9 +308,9 @@
   // เน็ตหลุด/ระบบขัดข้อง + เครื่องนี้ยืนยันออนไลน์สำเร็จภายใน 72 ชม. = เข้าแบบออฟไลน์ (อ่าน cache · คำสั่งเข้าคิว)
   RC.enter = function () {
     var d0 = jget(DEV_KEY), g = GEN;
-    return fb(d0 && d0.emp_id).then(function () { return RC.token(); }).then(function (r) {
+    return fb(d0 && d0.emp_id).then(function () { RC.step = 2; return RC.token(); }).then(function (r) {
       if (g !== GEN) return { ok: false, code: 'server', error: 'ยกเลิกระหว่างเข้าสู่ระบบ' };
-      if (r.ok && r.token) return auth.signInWithCustomToken(r.token).then(function () { return afterSignIn(false, g); }, function () { return { ok: false, code: 'offline', error: 'เข้าสู่ระบบไม่สำเร็จ ลองใหม่' }; });
+      if (r.ok && r.token) return signIn(r.token).then(function () { RC.step = 4; return afterSignIn(false, g); }, function () { return { ok: false, code: 'offline', error: 'เข้าสู่ระบบไม่สำเร็จ ลองใหม่' }; });
       if (r.code === 'offline' || r.code === 'server' || r.code === 'retry') return offlineEntry(r, g);
       if (r.code === 'pending') return { ok: false, code: 'pending' };
       if (r.code === 'session' || r.code === 'inactive') { RC.signedOut(r); return { ok: false, code: r.code, error: r.error, wiping: true }; }
@@ -297,6 +318,12 @@
     }).then(function (x) { return g === GEN ? x : { ok: false, code: 'server', error: 'ยกเลิกระหว่างเข้าสู่ระบบ' }; },
       function (e) { return { ok: false, code: 'server', error: 'เปิดแอปไม่ได้ (' + (e && e.message || e) + ')' }; });
   };
+  // ลงชื่อเข้า Firebase ค้างเกิน 10 วิ (ที่เก็บเพิ่งค้างหลังตรวจผ่าน) = โหลดใหม่แบบไม่ใช้ที่เก็บ ครั้งเดียว (มีธงแล้ว = ไม่โหลดวน)
+  function signIn(tk) {
+    RC.step = 3;
+    var stop = noCache() || idbHidden ? function () {} : RC.afterVisible(10, function () { if (setNoCache()) location.reload(); });
+    var p = auth.signInWithCustomToken(tk); p.then(stop, stop); return p;
+  }
   function offlineEntry(r, g) {
     var d = jget(DEV_KEY);
     if (g === undefined) g = GEN;
@@ -438,7 +465,7 @@
   function idb() {
     if (idbP) return idbP;
     idbP = new Promise(function (res, rej) {
-      var r = indexedDB.open('rc-photos', 1);
+      var r = IDB.open('rc-photos', 1);
       r.onupgradeneeded = function () { r.result.createObjectStore('p', { keyPath: 'id' }); };
       r.onsuccess = function () { res(r.result); }; r.onerror = function () { idbP = null; rej(r.error); };
     });

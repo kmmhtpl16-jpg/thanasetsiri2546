@@ -118,7 +118,7 @@
   }
   function enter() {
     say('กำลังเข้าสู่ระบบ…');
-    var stop = RC.afterVisible(12, function () { say('เข้าสู่ระบบนานกว่าปกติ — กด "เปิดใหม่" ได้เลย ไม่ต้องล็อกอินใหม่'); var b = $('retryBtn'); b.textContent = 'เปิดใหม่'; b.onclick = RC.restart; show('retryBtn', true); });   // ค้าง = มีทางออก (10 ธ.ค. 69)
+    var stop = RC.afterVisible(12, function () { say('เข้าสู่ระบบนานกว่าปกติ — กด "เปิดใหม่" ได้เลย ไม่ต้องล็อกอินใหม่ (จุดที่ ' + (RC.step || 0) + ')'); var b = $('retryBtn'); b.textContent = 'เปิดใหม่'; b.onclick = RC.restart; show('retryBtn', true); });   // ค้าง = มีทางออก (10 ธ.ค. 69)
     return RC.enter().then(function (r) {
       stop(); $('retryBtn').textContent = 'ลองใหม่'; show('retryBtn', false);
       if (r.ok) return startApp();

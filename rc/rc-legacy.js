@@ -615,7 +615,7 @@ function lgWait() {
   b.className = 'btn primary big block hidden'; b.type = 'button'; b.textContent = 'เปิดใหม่';
   b.onclick = function () { b.disabled = true; p.textContent = 'กำลังเปิดใหม่…'; RC.restart(); }; w.appendChild(b);
   document.body.insertBefore(w, document.body.firstChild);
-  var stop = RC.afterVisible(12, function () { p.textContent = 'เข้าแอปนานกว่าปกติ — กด "เปิดใหม่" ได้เลย ไม่ต้องล็อกอินใหม่'; b.classList.remove('hidden'); });
+  var stop = RC.afterVisible(12, function () { p.textContent = 'เข้าแอปนานกว่าปกติ — กด "เปิดใหม่" ได้เลย ไม่ต้องล็อกอินใหม่ (จุดที่ ' + (RC.step || 0) + ')'; b.classList.remove('hidden'); });
   return function () { stop(); w.remove(); };
 }
 function lgBoot() {
