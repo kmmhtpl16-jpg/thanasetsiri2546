@@ -14284,7 +14284,7 @@ async function xsPtRepPrintGo(F, w){
   }
   var html=xsPtRepHtml(D, {att:att, draft:draft, noNote:document.getElementById('xsPtRepNoteBox').style.display==='none'});
   if(/รุ่งชัย/.test(html.replace(/<[^>]*>/g,'')) && !(await xsPtRepAsk(w, '⚠️ รายงานมีคำว่า "รุ่งชัย" (จากชื่อ/หมายเหตุที่พิมพ์) — รายงานแก่หุ้นส่วนไม่ควรมี\nออกรายงานต่อ?'))) return false;
-  var bw=(html.replace(/<style[\s\S]*?<\/style>/g,'').replace(/<[^>]*>/g,'').match(/รถบริษัท|ปิดยอด|เฮียเซียง|คณวรรษณ์/)||[])[0]; if(bw){ uiAlert('ออกรายงานไม่ได้ — มีคำว่า "'+bw+'" ในหมายเหตุ/ชื่อที่พิมพ์ รายงานให้หุ้นส่วนห้ามมีคำนี้ แก้แล้วกดใหม่'); return false; }   /* r42 */
+  var bw=(html.replace(/<style[\s\S]*?<\/style>/g,'').replace(/<[^>]*>/g,'').match(/รถบริษัท|ปิดยอด|เฮียเซี่?ยง|คณวรรษณ์/)||[])[0]; if(bw){ uiAlert('ออกรายงานไม่ได้ — มีคำว่า "'+bw+'" ในหมายเหตุ/ชื่อที่พิมพ์ รายงานให้หุ้นส่วนห้ามมีคำนี้ แก้แล้วกดใหม่'); return false; }   /* r42 */
   if(w.closed){ uiAlert('หน้าต่างรายงานถูกปิดไปแล้ว — กดออกรายงานอีกครั้ง'); return false; }
   w.document.open(); w.document.write(html); w.document.close();
   return true;
@@ -20162,7 +20162,7 @@ if(typeof curRole!=='undefined' && curRole) setTimeout(function(){ try{ frnInit(
    รถบริษัท: ไม่หัก ณ ที่จ่าย ไม่โอน ไม่แนบสลิป · ปิดยอดเก็บแยกที่ fr_coclose (เจ้าของเท่านั้น) ไม่ปนใบจ่ายที่พนักงานอ่านได้ ── */
 var FRX_P1_TAG='t_887985269080bcbe', FRX_P1_RATE=94;
 function frxIsP1(tagId, per){ return tagId===FRX_P1_TAG && per==='งวด 1'; }
-function frxIsCo(owner){ var s=String(owner||'').replace(/\s+/g,''); return /คณวรรษณ์/.test(s) || s==='รถบริษัท'; }
+function frxIsCo(owner){ var s=String(owner||'').replace(/\s+/g,''); return /คณวรรษณ์/.test(s) || /^เฮียเซี่?ยง$/.test(s) || s==='รถบริษัท'; }   /* ทะเบียนรถลงเจ้าของว่า เฮียเซียง · ชื่อบัญชี นายคณวรรษณ์ */
 function frxP1Pay(tagId, per, r){ return !!r && frxIsP1(tagId, per) && frxIsP1(tagId, r.per) && +r.fk>0 && !!normPlate(r.plate||''); }   /* การ์ดงวด 1 + เที่ยวงวด 1 ที่มีคิวและทะเบียน = ขึ้นยอดได้ · เที่ยวงวด 1 ที่ยกไปงวด 2 = กติกาข้อมูลครบ 3 ที่ตามเดิม */
 function frxP1Base(c){ return !!c.p1 && !c.co && c.type!=='company' && !/เค\s*แอนด์\s*เอ็น|K\s*&\s*N|เสี่ยนัฐ/i.test(c.owner||''); }   /* รายที่โอนไปแล้ว (K&N ยังไม่โอน = การ์ดปกติ) */
 function frxP1Old(c){ return frxP1Base(c) && !(c.id && (FRX.p1show||{})[c.id]); }   /* กด "ยังไม่เคยโอนรายนี้" = จ่ายแบบปกติทุกอย่าง (ต้องมีบัญชี+ประเภท) ไม่ได้ข้อยกเว้น */
@@ -20246,8 +20246,8 @@ function frxCoList(tagId){ return Object.keys(FRX.cos||{}).map(function(k){ retu
 function frxCoSum(L){ return frxR2(L.reduce(function(s,x){ return s+(+(x.calc||{}).net||0); },0)); }
 function frxCoWhen(at){ var d=new Date(at); return isNaN(d) ? '-' : d.toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'2-digit'})+' '+d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'}); }
 function frxCoCardHtml(c){
-  var id=frxE(c.id), sv=FRX.coBusy===c.id, w=c.wait && c.wait.length ? frxWaitBox(c.wait.length) : '';
-  return '<div class="frx-card"><div class="frx-toprow"><span class="frx-cotag">🏠 รถบริษัท</span>'+frxPerBadge(c.per, c.seq)+'</div><div class="frx-name">'+frxE(c.owner)+'</div><div class="vr-mut">'+frxE(c.plates.join(', ')||'-')+'</div>'
+  var id=frxE(c.id), sv=FRX.coBusy===c.id, nm=(c.payee||{}).acctName||c.owner, w=c.wait && c.wait.length ? frxWaitBox(c.wait.length) : '';
+  return '<div class="frx-card"><div class="frx-toprow"><span class="frx-cotag">🏠 รถบริษัท</span>'+frxPerBadge(c.per, c.seq)+'</div><div class="frx-name">'+frxE(nm)+'</div>'+(nm!==c.owner?'<div class="vr-mut">เจ้าของรถ: '+frxE(c.owner)+'</div>':'')+'<div class="vr-mut">'+frxE(c.plates.join(', ')||'-')+'</div>'
     +(c.miss ? w+'<div class="frx-warn" style="margin-top:8px">⚠️ '+frxE(c.miss)+'</div></div>'
     : '<div class="frx-lbl">ยอดค่าขนส่ง (ไม่หัก ณ ที่จ่าย)</div><div class="frx-fld"><div class="frx-fv"><span class="frx-amt">'+frxM(c.net)+'</span></div></div><div class="vr-mut">'+c.n+' เที่ยว · '+xsN(c.kiu)+' คิว × '+xsN(c.rate, c.rate%1?2:0)+'</div>'
       +w+'<div class="frx-conote">ไม่ต้องโอน ไม่ต้องแนบสลิป · กดปิดแล้วการ์ดนี้จะย้ายไป “🔒 ปิดยอดแล้ว”</div><button type="button" class="frx-okbtn on frx-cobtn" data-id="'+id+'" onclick="frxCoClose(this.dataset.id)"'+(FRX.coBusy||FRX.busy?' disabled':'')+'>'+(sv?'⏳ กำลังบันทึก…':'🔒 ปิดยอด '+frxM(c.net)+' บาท')+'</button></div>');
