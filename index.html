@@ -1763,14 +1763,6 @@ html.mb #mbpCyc .mb-p-fld{display:none;}
     </section>
 
     <section class="tab-pane" id="tp8" style="padding:16px;">
-      <div id="exLock" style="display:none;">
-        <div class="card" style="max-width:340px;margin:40px auto;text-align:center;">
-          <div class="card-title" style="justify-content:center;">🔒 หน้ารายจ่าย — ใส่รหัสเจ้าของ</div>
-          <input type="password" id="exPin" class="form-input" inputmode="numeric" placeholder="รหัส" style="text-align:center;letter-spacing:4px;font-size:1.1rem;margin:10px 0;" onkeydown="if(event.key==='Enter')exTryUnlock()">
-          <div id="exPinErr" style="color:#e06a6a;font-size:.8rem;min-height:18px;"></div>
-          <button class="btn btn-gold" style="width:100%;justify-content:center;" onclick="exTryUnlock()">🔓 ปลดล็อก</button>
-        </div>
-      </div>
       <div id="exContent">
       <details class="card" id="frx-pexp-wrap" ontoggle="if(this.open && typeof frxPexpDraw==='function') frxPexpDraw()"><summary style="cursor:pointer;font-weight:700">🧾 รายจ่ายโครงการ (ติดแท็กโครงการ · ไม่นับต้นทุนร้าน)</summary><div id="frx-pexp" style="margin-top:8px"></div></details>
       <div class="card" style="padding:14px 16px;">
@@ -10762,26 +10754,9 @@ function exLoadAll(cb){
   }).catch(function(e){ console.warn('expenses',e); fin(); });
 }
 
-var exUnlocked=false;
-function exTryUnlock(){
-  var inp=document.getElementById('exPin'), err=document.getElementById('exPinErr');
-  var v=(inp.value||'').trim(); inp.value='';
-  if(!/^\d{6}$/.test(v)){ err.textContent='กรอกรหัส 6 หลัก'; inp.focus(); return; }
-  err.textContent='⏳ กำลังตรวจรหัส…';
-  fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:v,check:true})})
-    .then(function(r){ return r.json().catch(function(){return {};}).then(function(j){ return {st:r.status,j:j}; }); })
-    .then(function(x){
-      if(x.j&&x.j.ok&&x.j.role==='admin'&&curRole==='admin'){ exUnlocked=true; inp.value=''; err.textContent=''; initExpenseTab(); return; }
-      err.textContent = x.st===429 ? thaLockMsg(x.j) : x.st===503 ? 'ตรวจรหัสไม่ได้ ลองใหม่' : 'รหัสไม่ถูกต้อง';
-      inp.value=''; inp.focus();
-    })
-    .catch(function(){ err.textContent='ตรวจรหัสไม่ได้ (เน็ต?)'; })
-    .then(function(){ v=''; });
-}
+/* 11 ธ.ค. 69 (คุณหลิงสั่ง): ไม่ถามรหัสซ้ำแล้ว — เจ้าของเปิดได้เลย · แอดมินไม่เห็นเมนูและเข้าไม่ได้ (goTab + ตรงนี้ + กฎฐานข้อมูล expenses/expense_rules) */
 function initExpenseTab(){
-  var lock=document.getElementById('exLock'), content=document.getElementById('exContent');
-  if(!exUnlocked){ if(lock)lock.style.display='block'; if(content)content.style.display='none'; var pin=document.getElementById('exPin'); if(pin)pin.focus(); return; }
-  if(lock)lock.style.display='none'; if(content)content.style.display='block';
+  if(curRole!=='admin') return;
   exFillCatSelect('exBulkCat'); exFillCatSelect('exmCat');
   exFillCatSelect('exRepCat', true);
   exRenderCustomCatList();
@@ -18049,6 +18024,9 @@ html.mb #mbOwn .mk-sec{margin:14px 0 12px;padding:13px 6px;}
 html.mb #tp4.own-full #mbOwn>:not(.mo-full){display:none;}        /* หน้ากำไร/ขาดทุน = เฉพาะรายงาน ไม่ซ้ำกับหน้าแรก */
 html.mb #tp11{padding:0!important;overflow:hidden!important;}
 html.mb #tp11 #soFrame{display:block;flex:none!important;height:calc(100dvh - var(--mb-top,60px) - var(--m-navh) - env(safe-area-inset-bottom));min-height:0!important;}
+/* iPhone: ช่องวันที่/เดือน/เวลา กว้างเกินกรอบเอง → บังคับเท่ากรอบ (ยกเว้นช่องใสที่ซ้อนทับป้ายวันที่) */
+html.mb input:is([type=date],[type=month],[type=time]):not(#attDate):not(#mbHDateIn){-webkit-appearance:none;appearance:none;box-sizing:border-box;min-width:0;max-width:100%;min-height:40px;text-align:left;color-scheme:light;}
+html.mb input:is([type=date],[type=month],[type=time])::-webkit-date-and-time-value{text-align:left;}
 /* แถวเลือกคอลัมน์ใต้ตาราง: บรรทัดเดียว ไม่พิมพ์ชื่อคอลัมน์ซ้ำหัวตาราง */
 html.mb .mb-thint{background:#fff;min-height:50px;padding:0 12px;gap:9px;font-size:14.5px;color:#48596a;}
 html.mb .mb-thint .mi{flex:none;color:var(--m-green);}
