@@ -11867,11 +11867,11 @@ html.mb #editCustModal .modal-actions .btn-gold{background:var(--m-green);color:
     while(list.length && !fits()){ list.pop(); setCols(list); }
     colShown=list; colLabel();
   }
+  function colBar(n,hid){ return S('<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M9.2 5v14M14.8 5v14"/>',18)+'<span class="mb-th-l">เลือกคอลัมน์ที่แสดง</span><span class="mb-th-a">'+(hid>0?'<em>ซ่อน '+hid+'</em> · ':'')+'แสดง '+n+' ช่อง</span>'+S('<path d="M9 5l7 7-7 7"/>',16); }
   function colLabel(){
     var b=$('mbColBtn'); if(!b) return;
     var hidden=colPref.length-colShown.length;
-    b.innerHTML=S(I.filter,15)+'<span class="mb-th-l">แสดง: <b>ทะเบียน'+colShown.map(function(k){ return ' · '+HEAD[KEYS.indexOf(k)]; }).join('')+'</b>'
-      +(hidden>0?' <span style="color:var(--m-orange)">(จอไม่พอ ซ่อน '+hidden+')</span>':'')+'</span><span class="mb-th-a">เลือกคอลัมน์</span>';
+    b.innerHTML=colBar(colShown.length+1,hidden);
   }
   function saveCols(){ try{ localStorage.setItem(COL_KEY, JSON.stringify(colPref)); }catch(e){} }
   function canAdd(k){ var t=colShown.concat([k]); setCols(t); var ok=fits(); setCols(colShown); return ok; }
@@ -12015,7 +12015,7 @@ html.mb #editCustModal .modal-actions .btn-gold{background:var(--m-green);color:
   });
 
   /* ให้โมดูลแท็บอื่น (เช่น น้ำมัน) ใช้ของกลางร่วมกัน */
-  window.MB={ $:$, S:S, I:I, clean:clean, el:el, on:function(){ return on; }, open:window.mbOpen, close:mbClose,
+  window.MB={ colBar:colBar, $:$, S:S, I:I, clean:clean, el:el, on:function(){ return on; }, open:window.mbOpen, close:mbClose,
     onChange:function(fn){ listeners.push(fn); } };
   if(MQ.addEventListener) MQ.addEventListener('change', apply); else if(MQ.addListener) MQ.addListener(apply);
   document.addEventListener('keydown', function(e){ if(on && e.key==='Escape') mbClose(); });
@@ -12162,8 +12162,7 @@ html.mb .mb-shbtn.red{background:#fdf3f2;border-color:#f0c9c4;color:var(--m-red)
   function label(key){
     var b=$('mbc_'+key); if(!b) return; var cfg=CFG[key], p=pref(key), sh=shown[key]||[];
     var hid=p.filter(function(i){ return sh.indexOf(i)<0; }).length;
-    b.innerHTML=S(I.filter,15)+'<span class="mb-th-l">แสดง: <b>'+[0].concat(sh).map(function(i){ return cfg.head[i]; }).join(' · ')+'</b>'
-      +(hid>0?' <span style="color:var(--m-orange)">(จอไม่พอ ซ่อน '+hid+')</span>':'')+'</span><span class="mb-th-a">เลือกคอลัมน์</span>';
+    b.innerHTML=MB.colBar(sh.length+1,hid);
   }
   function transform(key){
     if(!MB.on()) return;
@@ -16513,8 +16512,7 @@ html.mb #empModalOverlay .type-toggle .type-btn{flex:1;}
   function label(key){
     var b=$('mbc_'+key); if(!b) return; var cfg=CFG[key], p=pref(key), sh=shown[key]||[];
     var hid=p.filter(function(i){ return sh.indexOf(i)<0; }).length;
-    b.innerHTML=S(I.filter,15)+'<span class="mb-th-l">แสดง: <b>'+[0].concat(sh).map(function(i){ return cfg.head[i]; }).join(' · ')+'</b>'
-      +(hid>0?' <span style="color:var(--m-orange)">(จอไม่พอ ซ่อน '+hid+')</span>':'')+'</span><span class="mb-th-a">เลือกคอลัมน์</span>';
+    b.innerHTML=MB.colBar(sh.length+1,hid);
   }
   function transform(key){
     if(!MB.on()) return;
@@ -18002,129 +18000,285 @@ html.mb .fx-opt{padding:11px 8px}
 })();
 </script>
 <style id="mb-css-nav">
-#mbMenuPage{display:none;}
+/* ── เมนูมือถือ 11 ธ.ค. 69: เมนูลัด + 6 หมวด + แท็บรวมหน้า (เฉพาะ ≤700px) ── */
+#mbMenuPage,#mbTwin{display:none;}
 @media(max-width:700px){
 html.mb #mbNav{grid-template-columns:repeat(4,1fr)!important;}
-html.mb #mbHome .mb-sec{display:none;}                 /* เมนู 8 ช่องเดิมในหน้าใบชั่ง → ย้ายไปหน้า "เมนู" */
+html.mb #mbHome .mb-sec{display:none;}                         /* เมนู 8 ช่องเดิมในหน้าใบชั่ง → อยู่ในหน้า "เมนู" */
+html.mb.mb-menu #mbTop>.mb-ib:last-child{visibility:hidden;}   /* อยู่หน้าเมนูแล้ว ไม่ต้องมี ☰ ซ้ำ (คงที่ว่างให้ชื่ออยู่กลาง) */
+html.mb #mbPk5,html.mb #mbPk6{display:none!important;}         /* ช่อง "หน้าย่อย" → ใช้แท็บ #mbTwin แทน */
 html.mb #mbMenuPage{display:none;position:fixed;left:0;right:0;top:var(--mb-top,60px);bottom:calc(var(--m-navh) + env(safe-area-inset-bottom));
-  z-index:45;background:#fff;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 16px 28px;box-sizing:border-box;}
+  z-index:45;background:#f5f7f8;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 14px 24px;box-sizing:border-box;color:var(--m-text,#152029);}
 html.mb.mb-menu #mbMenuPage{display:block;}
-html.mb #mbMenuPage .mb-hero{margin:0 0 4px;}
-html.mb .mbm-card{background:#fff;border:1px solid var(--m-line,#e6e9ec);border-radius:16px;padding:4px 14px 12px;margin-top:12px;}
-html.mb .mbm-note{font-size:11.5px;color:var(--m-muted,#8b959e);margin:10px 0 0;}
-html.mb .mbm-cat{display:flex;align-items:center;gap:8px;font-weight:800;font-size:15px;margin:16px 0 4px;color:var(--m-green,#0f7b3f);}
-html.mb .mbm-cat .d{width:28px;height:28px;border-radius:8px;background:var(--m-green,#0f7b3f);color:#fff;display:flex;align-items:center;justify-content:center;}
-html.mb .mbm-grp{font-size:12px;color:var(--m-muted,#8b959e);font-weight:700;margin:10px 0 6px 2px;}
-html.mb .mbm-pills{display:flex;flex-wrap:wrap;gap:7px;}
-html.mb .mbm-pill{border:1px solid #dde2e6;border-radius:10px;padding:9px 12px;font-size:14px;background:#fff;color:var(--m-text,#1a1d1f);font-family:var(--font);cursor:pointer;-webkit-tap-highlight-color:transparent;}
-html.mb .mbm-pill.pg{border-style:dashed;}
-html.mb .mbm-pill.on{border-color:var(--m-green,#0f7b3f);background:#e8f5ee;color:var(--m-green,#0f7b3f);font-weight:700;}
-html.mb .mbm-pill .ow{font-size:10.5px;color:#b08a2e;margin-left:4px;}
+html.mb #mbTwin{display:flex!important;flex:none;background:#eef2f1;border-radius:12px;padding:4px;margin:0 0 12px;gap:2px;}
+html.mb #tp1>#mbTwin{margin-top:14px;}
+html.mb #mbTwin button{flex:1 1 0;min-width:0;min-height:44px;border:0;border-radius:9px;background:none;color:#56646f;font:600 14.5px/1.25 var(--font);padding:4px;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+html.mb #mbTwin button.on{background:#fff;color:var(--m-green-d,#116136);font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.12);}
+html.mb #mbTwin.n4 button{font-size:13.5px;}
+html.mb .mk-sec{background:#fff;border:1px solid var(--m-line,#e3e8eb);border-radius:16px;padding:12px 5px;margin:0 0 10px;}
+html.mb .mk-row2{display:flex;gap:10px;}
+html.mb .mk-row2 .mk-sec{flex:1;min-width:0;}
+html.mb .mk-h{display:flex;align-items:baseline;gap:8px;font-size:16px;font-weight:700;margin:0 0 10px;padding:0 8px;}
+html.mb .mk-h small{font-size:13px;font-weight:400;color:#667580;}
+html.mb .mk-h button{margin:-12px -6px -12px auto;min-height:44px;padding:0 6px;border:0;background:none;color:var(--m-green-d,#116136);font:600 14px var(--font);cursor:pointer;}
+html.mb .mk-g{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));row-gap:12px;}
+html.mb .mk-g.f{grid-template-columns:repeat(4,minmax(0,1fr));}
+html.mb .mk-row2 .mk-g{grid-template-columns:repeat(2,minmax(0,1fr));}
+html.mb .mk-t{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;border:0;background:none;padding:0;font:400 12.5px/1.3 var(--font);color:inherit;text-align:center;white-space:pre-line;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+html.mb .mk-g.f .mk-t{font-size:13px;}
+html.mb .mk-i{position:relative;width:50px;height:50px;border-radius:16px;background:#e7f3eb;color:#166b39;display:flex;align-items:center;justify-content:center;}
+html.mb .mk-t.o .mk-i{background:#fbf2df;color:#8d5c08;}
+html.mb .mk-t:active .mk-i{filter:brightness(.94);}
+html.mb .mk-b{position:absolute;right:-8px;top:-8px;width:22px;height:22px;border-radius:11px;border:2px solid #fff;background:#b3261e;color:#fff;display:flex;align-items:center;justify-content:center;font:700 16px/1 var(--font);}
+html.mb .mk-b.p{background:#17803f;}
+html.mb .mk-t[disabled]{opacity:.45;cursor:default;}
+html.mb .mk-q{display:flex;align-items:center;gap:10px;height:48px;border-radius:14px;background:#fff;border:1px solid #dfe5e8;padding:0 6px 0 14px;color:#6b7a86;margin:0 0 10px;}
+html.mb .mk-q input{flex:1;min-width:0;border:0!important;outline:0;background:none!important;padding:0!important;height:44px;font:400 16px var(--font);color:var(--m-text,#152029);box-shadow:none!important;}
+html.mb .mk-q:focus-within{border-color:var(--m-green,#1a8a4a);}
+html.mb .mk-q button{width:44px;height:44px;border:0;background:none;color:inherit;display:flex;align-items:center;justify-content:center;}
+html.mb .mk-q button[hidden]{display:none;}
+html.mb .mk-all{font-size:16px;font-weight:700;margin:18px 8px 10px;}
+html.mb .mk-note{font-size:13px;color:#667580;margin:4px 8px 0;line-height:1.5;}
+html.mb .mk-note b{display:inline-block;width:12px;height:12px;border-radius:4px;background:#f1d9a3;vertical-align:-1px;margin-right:5px;}
+html.mb .mk-none{padding:18px 10px;text-align:center;color:#667580;font-size:15px;}
+html.mb .mk-act{display:flex;gap:10px;margin-top:14px;}
+html.mb .mk-act button{flex:1;min-height:50px;border-radius:14px;border:1px solid #d5dde1;background:#fff;color:#48596a;font:700 16px var(--font);cursor:pointer;}
+html.mb .mk-act button.pri{flex:2;border-color:#17803f;background:#17803f;color:#fff;}
+html.mb .mk-act button[disabled]{opacity:.5;}
+html.mb #mbOwn .mk-sec{margin:14px 0 12px;padding:13px 6px;}
+html.mb #tp4.own-full #mbOwn>:not(.mo-full){display:none;}        /* หน้ากำไร/ขาดทุน = เฉพาะรายงาน ไม่ซ้ำกับหน้าแรก */
 html.mb #tp11{padding:0!important;overflow:hidden!important;}
 html.mb #tp11 #soFrame{display:block;flex:none!important;height:calc(100dvh - var(--mb-top,60px) - var(--m-navh) - env(safe-area-inset-bottom));min-height:0!important;}
-html.mb .mbm-out{margin-top:16px;width:100%;min-height:46px;border-radius:12px;border:1px solid #f0c4be;background:#fff;color:#c0392b;font-weight:700;font-size:15px;font-family:var(--font);}
+/* แถวเลือกคอลัมน์ใต้ตาราง: บรรทัดเดียว ไม่พิมพ์ชื่อคอลัมน์ซ้ำหัวตาราง */
+html.mb .mb-thint{background:#fff;min-height:50px;padding:0 12px;gap:9px;font-size:14.5px;color:#48596a;}
+html.mb .mb-thint .mi{flex:none;color:var(--m-green);}
+html.mb .mb-thint .mi:last-child{color:#9aa7b0;}
+html.mb .mb-thint .mb-th-l{font-weight:600;white-space:nowrap;}
+html.mb .mb-thint .mb-th-a{font-weight:400;color:#667580;}
+html.mb .mb-thint .mb-th-a em{font-style:normal;color:#a85f00;}
 }
 </style>
 <script id="mb-js-nav">
 /* ============================================================
-   เมนูมือถือใหม่ (26 ก.ย. 2569) — เมนูล่าง: ขาย · เงินเดือน · น้ำมัน · เมนู
-   หน้า "เมนู" = สรุปวันนี้ + หมวด/กลุ่ม/ชื่อ เดียวกับเมนูซ้ายจอคอม (อ่านจาก SB_TREE)
-   มีผลเฉพาะจอ ≤700px (html.mb) · จอคอมไม่เปลี่ยน
+   เมนูมือถือ (11 ธ.ค. 2569 · แบบ 8 ธ.ค. ที่คุณหลิงเลือก) — แสดงผล/ทางเข้าหน้าเท่านั้น ไม่อ่าน-เขียนฐานข้อมูล
+   - เมนูล่าง: เจ้าของ = หน้าแรก·ขาย·เงินเดือน·เมนู | แอดมิน = ขาย·เงินเดือน·น้ำมัน·เมนู
+   - เมนูลัด 8 ปุ่ม ตั้งเองได้ จำในเครื่องนี้แยกตามสิทธิ์ (เจ้าของอยู่หน้าแรก · แอดมินอยู่บนสุดของหน้าเมนู)
+   - เมนูทั้งหมด 6 หมวด · สีทอง = เจ้าของเข้าได้คนเดียว · หน้าคู่กันรวมเป็นปุ่มเดียว สลับด้วยแท็บ (#mbTwin)
+   มีผลเฉพาะจอ ≤700px (html.mb) · จอคอมยังใช้เมนูซ้าย SB_TREE เดิม
    ============================================================ */
 (function(){
   var MB=window.MB; if(!MB) return;
-  var $=MB.$, S=MB.S, I=MB.I, pageOpen=false, landed=false;
+  var $=MB.$, S=MB.S, I=MB.I, pageOpen=false, landed=false, editing=null, lastSo='sell';
   function isAdm(){ return typeof curRole!=='undefined' && curRole==='admin'; }
   function esc(t){ return String(t==null?'':t).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
-  function clean(t){ return String(t).replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu,'').trim(); }
-  function idxOf(go){ var L=window.sbItems||[]; for(var i=0;i<L.length;i++) if(L[i].go===go) return i; return -1; }
-  var CAT_IC={0:'up',1:'down',2:'chart'};
-  function curIdx(){ var tp=document.querySelector('.tab-pane.active'); return tp?+tp.id.replace('tp',''):0; }
-  function pill(label,go,adm,group){
-    if(adm && !isAdm()) return '';
-    var i=idxOf(go); if(i<0) return '';
-    return '<button type="button" class="mbm-pill'+(group?' pg':'')+'" data-i="'+i+'">'+esc(label)+(adm?'<span class="ow">· เจ้าของ</span>':'')+'</button>';
+  function p(d){ return '<path d="'+d+'"/>'; }
+  var IC={ scale:p('M12 4v16M7 20h10M4 8h16M12 4l-8 4M4 8l-2 6h5zM20 8l-2.5 6h5z'), bill:p('M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21zM10 8h4M10 12h4'),
+    inv:p('M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6'), coin:p('M3 7h18v10H3zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z'), hist:p('M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 8v4l3 2'),
+    down:p('M12 3v12M7 10l5 5 5-5M4 20h16'), pump:p('M5 20V5a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v15M3 20h13M14 9h2l3 3v6a1.5 1.5 0 0 1-3 0v-3h-2'), more:p('M4 6h16v12H4zM8 12h.01M12 12h.01M16 12h.01'),
+    truck:p('M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z'), card:p('M4 6h16v12H4zM4 10h16M8 15h3'),
+    adv:p('M4 7h16v12H4zM8 7V4h8v3M12 10v6M9 13h6'), clock:p('M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z'), lock:p('M5 4h14v16H5zM8 12l3 3 5-6'), chart:p('M5 20V10M10 20V4M15 20v-7M20 20V8'),
+    hill:p('M3 20h18M5 20l5-9 4 5 2-3 4 7M18 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4z'), rep:p('M6 3h12v18H6zM9 16v-3M12 16V9M15 16v-5'), ppl:p('M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-4 3-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M18 14c2 .6 3 3 3 6'),
+    hand:p('M4 12l4-5 4 3 4-3 4 5-6 6-2-1-2 1z'), box:p('M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9'), user:p('M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-5 4-7 8-7s8 2 8 7'), home:p('M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6') };
+  IC.gear=I.cog;
+  /* หน้าจริงทั้งหมด: go = ทางเข้าเดียวกับเมนูซ้าย · a=1 เจ้าของเท่านั้น (ด่านจริงอยู่ที่ goTab + กฎฐานข้อมูลเหมือนเดิม) · n = ชื่อบนแท็บ · h = ชื่อหัวจอ */
+  var PG={
+    t1:{go:{t:1},n:'ใบชั่ง',h:'ขายทราย (ใบชั่ง)'}, t2:{go:{t:2},n:'หักน้ำหนัก',h:'ขายทราย (ใบชั่ง)'},
+    sell:{go:{t:11,so:'sell'},h:'ขายดิน / หิน'}, day:{go:{t:11,so:'day'},h:'ประวัติ ดิน / หิน'}, prod:{go:{t:11,so:'prod'},h:'สินค้า'},
+    debt:{go:{t:11,so:'owner',sv:'debt'},a:1,h:'ลูกหนี้ ดิน / หิน'}, set:{go:{t:11,so:'owner',sv:'set'},a:1,h:'ตั้งค่า / ตรวจสอบ'},
+    t3:{go:{t:3},a:1,n:'ค่าทราย',h:'ใบแจ้งหนี้ลูกค้า'}, inv:{go:{t:5,f:'invoice'},n:'ค่าเที่ยว',h:'ใบแจ้งหนี้ลูกค้า'},
+    jr:{go:{t:10,s:'jr'},a:1,n:'ซื้อทราย',h:'ซื้อทรายท่าอื่น'}, dep:{go:{t:10,s:'dep'},a:1,n:'มัดจำท่าทราย',h:'ซื้อทรายท่าอื่น'},
+    fuel:{go:{t:7},h:'น้ำมัน'}, exp:{go:{t:8},a:1,h:'รายจ่ายอื่น'},
+    ptrips:{go:{t:5,f:'ptrips'},a:1,n:'ลงเที่ยว',h:'ลงเที่ยว / นำเข้า'}, payment:{go:{t:5,f:'payment'},n:'จ่าย',h:'จ่ายรถร่วม'}, advance:{go:{t:5,f:'advance'},n:'เบิกล่วงหน้า',h:'เบิกล่วงหน้ารถร่วม'}, report:{go:{t:5,f:'report'},n:'รายงาน',h:'รายงานรถร่วม'},
+    att:{go:{t:6,p:'att'},n:'ลงเวลา',h:'ลงเวลาทำงาน'}, money:{go:{t:6,p:'wd'},n:'เบิกเงิน',h:'เบิก / จ่ายเงิน'}, salary:{go:{t:6,p:'salary'},n:'ปิดงวด / จ่าย',h:'ปิดงวด / จ่ายเงินเดือน'}, reg:{go:{t:6,p:'reg'},n:'พนักงาน',h:'ทะเบียนพนักงาน'},
+    t4:{go:{t:4},a:1,h:'หน้าแรก'}, sum:{go:{t:10,s:'sum'},a:1,n:'สรุปทราย',h:'ทราย & สต็อก'}, rc:{go:{t:10,s:'rc'},a:1,n:'กองรุ่งชัย',h:'ทราย & สต็อก'},
+    labor:{go:{t:6,p:'sum'},a:1,h:'ปิดงวด / จ่ายเงินเดือน'}, pt:{go:{t:10,s:'pt'},a:1,h:'โครงการ / หุ้นส่วน'},
+    t9:{go:{t:9},a:1,n:'ราคา',h:'ลูกค้า + ราคา'}, book:{go:{t:10,s:'book'},a:1,n:'ชื่อบนใบแจ้งหนี้',h:'ลูกค้า + ราคา'},
+    vehicles:{go:{t:5,f:'vehicles'},n:'ทะเบียนรถ / เจ้าของ',h:'รถ / เจ้าของ / เรต'}, rates:{go:{t:5,f:'rates'},n:'เรตค่าเที่ยว',h:'รถ / เจ้าของ / เรต'}
+  };
+  var TWIN=[['t1','t2'],['t3','inv'],['jr','dep'],['sum','rc'],['t9','book'],['vehicles','rates'],['ptrips','payment','advance','report'],['att','money','salary','reg']];
+  /* ปุ่มเมนู: [รหัส, ชื่อ, ไอคอน, หน้าที่เปิด (ตัวแรกที่มีสิทธิ์), คำค้นเพิ่ม] */
+  var CAT=[
+    {g:'รายรับ',h:'ขาย · เก็บเงิน',k:[['sand','ขายทราย\n(ใบชั่ง)','scale',['t1','t2'],'ตาชั่ง หักน้ำหนัก นำเข้าไฟล์ ใบชั่ง'],['dirt','ขาย\nดิน / หิน','bill',['sell'],'ออกบิล ขายอื่น'],['inv','ใบแจ้งหนี้\nลูกค้า','inv',['t3','inv'],'วางบิล ค่าเที่ยว'],['debt','ลูกหนี้\nดิน / หิน','coin',['debt'],'ยอดค้างชำระ ค้างรับ ลงบัญชี'],['hist','ประวัติ\nดิน / หิน','hist',['day'],'รายได้ บิลวันนี้ ประวัติการขาย']]},
+    {g:'รายจ่าย',h:'ต้นทุน · ค่าใช้จ่าย',k:[['buy','ซื้อทราย\nท่าอื่น','down',['jr','dep'],'มัดจำท่าทราย'],['fuel','น้ำมัน','pump',['fuel'],'ดีเซล เรือ แม็กโคร รถ ถัง'],['exp','รายจ่าย\nอื่น','more',['exp'],'ค่าใช้จ่าย']]},
+    {g:'รถร่วม',h:'ท่าสังคม / น้ำก่ำ',k:[['trip','ลงเที่ยว /\nนำเข้า','truck',['ptrips'],'รายเที่ยวโครงการ'],['frpay','จ่าย\nรถร่วม','card',['payment'],'ใบจ่ายรถร่วม สลิป โอน ค่าเที่ยว'],['adv','เบิก\nล่วงหน้า','adv',['advance'],'เบิกล่วงหน้ารถร่วม สลิป']]},
+    {g:'พนักงาน',h:'เงินเดือน',k:[['att','ลงเวลา\nทำงาน','clock',['att'],'บันทึกเวลาทำงาน'],['wd','เบิกเงิน','coin',['money'],'เบิก จ่ายเงิน ประวัติการจ่าย สลิป'],['sal','ปิดงวด /\nจ่าย','lock',['salary'],'สรุปเงินเดือน รอบ 1 รอบ 2']]},
+    {g:'รายงาน',h:'ดูอย่างเดียว',k:[['pl','กำไร /\nขาดทุน','chart',['t4'],'สรุปผู้บริหาร รายได้'],['stock','ทราย &\nสต็อก','hill',['sum','rc'],'สรุปทราย กองรุ่งชัย น้ำโสม'],['frrep','รายงาน\nรถร่วม','rep',['report'],'รายงานตามทะเบียน'],['labor','ค่าแรง\nรายเดือน','ppl',['labor'],'ค่าแรงรวม เงินเดือน'],['pt','โครงการ /\nหุ้นส่วน','hand',['pt'],'ส่วนแบ่งกำไร น้ำก่ำ ตั้งค่าโครงการ']]},
+    {g:'ข้อมูลหลัก',h:'ตั้งครั้งเดียว ใช้ทุกหน้า',k:[['cust','ลูกค้า\n+ ราคา','ppl',['t9','book'],'สมุดรายชื่อลูกค้า'],['prod','สินค้า','box',['prod'],'ดิน หิน'],['veh','รถ / เจ้าของ\n/ เรต','truck',['vehicles','rates'],'ทะเบียนรถ เรตค่าเที่ยว บัญชีธนาคาร'],['emp','พนักงาน','user',['reg'],'ทะเบียนพนักงาน'],['set','ตั้งค่า /\nตรวจสอบ','gear',['set'],'บัญชีรับเงิน สิทธิ์ ประวัติแก้บิล']]}
+  ];
+  var ITEM={}; CAT.forEach(function(c){ c.k.forEach(function(k){ ITEM[k[0]]=k; }); });
+  function can(pg){ return !!PG[pg] && (!PG[pg].a || isAdm()); }
+  function pages(k){ return k[3].filter(can); }
+  function ownOnly(k){ return k[3].every(function(x){ return PG[x].a; }); }
+
+  /* ── ไปหน้า ── */
+  function show(pg, sameTab){
+    if(!can(pg)) return;
+    var g=PG[pg].go;
+    if(sameTab && curTab()===g.t && (g.f||g.p||g.s)){   // สลับแท็บในหน้าเดิม ไม่ต้องเปิดใหม่ทั้งหน้า
+      if(g.f) frSetType(g.f); else if(g.p) prSwitch(g.p); else xsSub(g.s);
+    } else {
+      var L=window.sbItems||[], j=JSON.stringify(g), i=-1;
+      L.forEach(function(x,n){ if(i<0 && JSON.stringify(x.go)===j) i=n; });
+      if(i>=0 && typeof sbRunIdx==='function'){ if(g.so) lastSo=pg; sbRunIdx(i); }   // ทางเดียวกับเมนูซ้าย (เช็กสิทธิ์ซ้ำในนั้น)
+      else if(pg==='ptrips'){ goTab(5); frSetType('ptrips'); }                        // หน้าเดียวที่ไม่มีในเมนูซ้าย (เจ้าของเท่านั้น: can() + frxPtripsOpen)
+      else return;
+    }
+    sync();
+    var tp=$('tp'+g.t); if(tp) tp.scrollTop=0;
   }
-  function renderGroup(n,depth){
-    // เรียงตามลำดับเดิมของเมนูซ้าย: รายการติดกัน = แถวเดียว · กลุ่มย่อย = หัวข้อเล็ก
-    var out='', buf=[];
-    function flush(){ var h=buf.filter(Boolean).join(''); if(h) out+='<div class="mbm-pills">'+h+'</div>'; buf=[]; }
-    if(n.go) buf.push(pill('สรุป'+clean(n.g),n.go,!!(n.adm||n.goAdm),true));
-    n.kids.forEach(function(k){
-      if(Array.isArray(k)) buf.push(pill(k[0],k[1],!!k[2]));
-      else { flush(); out+=renderGroup(k,depth+1); }
-    });
-    flush();
-    if(!out) return '';
-    var head=depth>1?'<div class="mbm-grp">'+esc(clean(n.g))+(n.hint&&depth===2?' · '+esc(n.hint):'')+'</div>':'';
-    return head+out;
+  function openItem(key){
+    var k=ITEM[key]; if(!k) return; var L=pages(k); if(!L.length) return;
+    closePage();
+    show(L[0]);
+    if(key==='pl'){ var t=$('tp4'); if(t && !t.classList.contains('own-full') && typeof mbOwnFull==='function') mbOwnFull(); }
+  }
+
+  /* ── หน้าไหนเปิดอยู่จริง (อ่านจากจอ ไม่ใช่จากปุ่มที่กด) ── */
+  function curTab(){ var tp=document.querySelector('.tab-pane.active'); return tp?+tp.id.replace('tp',''):0; }
+  function curPage(){
+    var n=curTab(), e;
+    if(n===5){ e=document.querySelector('#tp5 [id^="fr-type-"].btn-gold'); return e ? {'fr-type-inv':'inv','fr-type-pay':'payment','fr-type-rpt':'report','fr-type-ptrip':'ptrips','fr-type-adv':'advance','fr-type-rate':'rates','fr-type-veh':'vehicles'}[e.id]||'' : ''; }
+    if(n===6){ e=document.querySelector('#tp6 .pr-subtab.active'); return e?e.dataset.pr:'att'; }
+    if(n===10){ e=document.querySelector('#tp10 .xs-subtab.active'); e=e?e.dataset.xs:''; return e==='tp'?'ptrips':e; }
+    if(n===11) return lastSo;
+    return {1:'t1',2:'t2',3:'t3',4:'t4',7:'fuel',8:'exp',9:'t9'}[n]||'';
+  }
+  function sync(){
+    if(!MB.on()) return;
+    var n=curTab(), pg=curPage(), T=$('mbTitle'), tw=$('mbTwin');
+    if(!pageOpen && T) T.textContent = (pg==='t4' && $('tp4').classList.contains('own-full')) ? 'กำไร / ขาดทุน' : PG[pg] ? PG[pg].h : 'ท่าทราย ธนเศรษฐ์ศิริ';
+    [].forEach.call(document.querySelectorAll('#mbNav button'),function(b){ b.classList.toggle('on', pageOpen ? b.dataset.t==='more' : b.dataset.t===String(n)); });
+    var L=TWIN.filter(function(g){ return g.indexOf(pg)>=0; })[0]; L=L?L.filter(can):[];
+    var tp=$('tp'+n);
+    if(L.length<2 || !tp){ if(tw) tw.remove(); return; }
+    if(!tw){ tw=document.createElement('div'); tw.id='mbTwin'; tw.setAttribute('role','tablist'); }
+    if(tp.firstElementChild!==tw) tp.insertBefore(tw,tp.firstChild);
+    tw.className='n'+L.length;
+    var sig=L.join()+'|'+pg; if(tw.dataset.sig===sig) return; tw.dataset.sig=sig;
+    tw.innerHTML=L.map(function(x){ return '<button type="button" role="tab" aria-selected="'+(x===pg)+'" data-pg="'+x+'"'+(x===pg?' class="on"':'')+'>'+esc(PG[x].n)+'</button>'; }).join('');
+  }
+  document.addEventListener('click',function(e){ var b=e.target.closest && e.target.closest('#mbTwin button'); if(b && !b.classList.contains('on')) show(b.dataset.pg,true); });
+  /* หน้าขายดิน/หิน มีแท็บของตัวเองในกรอบ (ออกบิลใหม่ | บิลวันนี้) → ชื่อหัวจอตามแท็บในกรอบ */
+  var fr=$('soFrame');
+  function frHook(){
+    try{ var w=fr.contentWindow, g=w && w.goTab; if(typeof g!=='function' || g.__mk) return;
+      w.goTab=function(t){ var r=g.apply(this,arguments); if(t==='owner'){ if(lastSo!=='debt') lastSo='set'; } else lastSo=t; sync(); return r; }; w.goTab.__mk=1;
+      var v0=w.soView; if(typeof v0==='function') w.soView=function(v){ var r=v0.apply(this,arguments); lastSo=v==='debt'?'debt':'set'; sync(); return r; }; }catch(e){}
+  }
+  if(fr){ fr.addEventListener('load',frHook); frHook(); }
+
+  /* ── เมนูลัด (จำในเครื่องนี้ แยกเจ้าของ/แอดมิน) ── */
+  var DEF={ admin:['sand','fuel','att','wd','trip','frpay','dirt','sal'], staff:['sand','dirt','fuel','frpay','adv','att','wd','sal'] }, mem={};
+  function who(){ return isAdm()?'admin':'staff'; }
+  function okFav(L){ var seen={}; return (Array.isArray(L)?L:[]).filter(function(k){ if(typeof k!=='string' || !Object.prototype.hasOwnProperty.call(ITEM,k) || seen['_'+k] || !pages(ITEM[k]).length) return false; seen['_'+k]=1; return true; }).slice(0,8); }
+  function fav(){ var L=mem[who()]; if(!L){ try{ L=JSON.parse(localStorage.getItem('mb_fav_'+who())||'null'); }catch(e){} } L=okFav(L); return L.length?L:DEF[who()].slice(); }
+  function saveFav(L){ mem[who()]=L; try{ localStorage.setItem('mb_fav_'+who(),JSON.stringify(L)); }catch(e){} }
+  function tile(k,mode,off){
+    var nm=k[1].replace(/\n/g,' ');
+    return '<button type="button" class="mk-t'+(ownOnly(k)?' o':'')+'" data-mk="'+k[0]+'"'+(mode?' data-ed="'+mode+'" aria-label="'+(mode==='-'?'เอาออก ':'เพิ่ม ')+esc(nm)+'"':'')+(off?' disabled':'')+'><span class="mk-i">'+S(IC[k[2]],23)+(mode?'<span class="mk-b'+(mode==='+'?' p':'')+'">'+(mode==='+'?'+':'−')+'</span>':'')+'</span>'+esc(k[1])+'</button>';
+  }
+  function favCard(){ return '<div class="mk-sec"><div class="mk-h">เมนูลัด<button type="button" data-mkact="edit">ปรับเมนูลัด</button></div><div class="mk-g f">'+fav().map(function(k){ return tile(ITEM[k]); }).join('')+'</div></div>'; }
+  window.mbFavCard=function(){ return MB.on() && isAdm() ? favCard() : ''; };
+
+  /* ── หน้าเมนู ── */
+  function catCard(c){ return '<div class="mk-sec"><div class="mk-h">'+c.g+(c.L.length>2?'<small>'+c.h+'</small>':'')+'</div><div class="mk-g">'+c.L.map(function(k){ return tile(k); }).join('')+'</div></div>'; }
+  function hay(k){ return [k[1].replace(/\n/g,' '),k[1].replace(/\n/g,''),k[4]].concat(pages(k).map(function(x){ return (PG[x].n||'')+' '+PG[x].h; })).join(' ').toLowerCase(); }
+  function listHtml(q){
+    q=String(q||'').trim().toLowerCase();
+    var C=CAT.map(function(c){ return {g:c.g,h:c.h,L:c.k.filter(function(k){ return pages(k).length; })}; }).filter(function(c){ return c.L.length; });
+    if(q){
+      var R=[]; C.forEach(function(c){ c.L.forEach(function(k){ if(hay(k).indexOf(q)>=0) R.push(k); }); });
+      return R.length ? '<div class="mk-sec"><div class="mk-h">พบ '+R.length+' ปุ่ม</div><div class="mk-g">'+R.map(function(k){ return tile(k); }).join('')+'</div></div>' : '<div class="mk-none">ไม่พบ “'+esc(q)+'” ในเมนู</div>';
+    }
+    var small=C.filter(function(c){ return c.L.length===1; }), pair=small.length===2, out='';   // หมวดที่เหลือปุ่มเดียว 2 หมวด (จอแอดมิน) → วางคู่กัน
+    C.forEach(function(c){ if(pair && c===small[0]) return; out += (pair && c===small[1]) ? '<div class="mk-row2">'+small.map(catCard).join('')+'</div>' : catCard(c); });
+    return out+(isAdm()?'<div class="mk-note"><b></b>สีทอง = เจ้าของเห็นคนเดียว</div>':'');
   }
   function render(){
-    var box=$('mbmTree'); if(!box) return;
-    var T=window.SB_TREE||[];
-    box.innerHTML='<div class="mbm-note">ชื่อและลำดับเดียวกับเมนูซ้ายบนจอคอม</div>'+T.map(function(c,ci){
-      if(c.adm && !isAdm()) return '';
-      var body=renderGroup({g:c.g,kids:c.kids},1); if(!body) return '';
-      return '<div class="mbm-cat"><div class="d">'+S(I[CAT_IC[ci]]||I.menu,16)+'</div>'+esc(clean(c.g))+'</div>'+body;
-    }).join('');
+    var pg=$('mbMenuPage'); if(!pg) return;
+    if(editing){
+      var rest=[]; CAT.forEach(function(c){ c.k.forEach(function(k){ if(pages(k).length && editing.indexOf(k[0])<0) rest.push(k); }); });
+      var full=editing.length>=8, y=pg.scrollTop;
+      pg.innerHTML='<div class="mk-sec"><div class="mk-h">เมนูลัดของฉัน<small>'+editing.length+' / 8</small><button type="button" data-mkact="def">คืนค่าเดิม</button></div><div class="mk-g f">'+editing.map(function(k){ return tile(ITEM[k],'-'); }).join('')+'</div></div>'
+        +'<div class="mk-sec"><div class="mk-h">เพิ่มจากเมนูอื่น<small>'+(full?'ครบ 8 แล้ว เอาออกก่อน':'แตะ + เพื่อเพิ่ม')+'</small></div><div class="mk-g f">'+rest.map(function(k){ return tile(k,'+',full); }).join('')+'</div></div>'
+        +'<div class="mk-act"><button type="button" data-mkact="cancel">ยกเลิก</button><button type="button" class="pri" data-mkact="save"'+(editing.length?'':' disabled')+'>บันทึก</button></div>';
+      pg.scrollTop=y; return;
+    }
+    pg.innerHTML=(isAdm()?'':favCard()+'<div class="mk-all">เมนูทั้งหมด</div>')
+      +'<div class="mk-q">'+S(I.search,20)+'<input type="text" id="mkQ" inputmode="search" enterkeyhint="search" autocomplete="off" placeholder="ค้นหาหน้า เช่น '+(isAdm()?'มัดจำ':'น้ำมัน')+'" aria-label="ค้นหาหน้า"><button type="button" data-mkact="clr" aria-label="ล้างคำค้น" hidden>'+S(I.x,18)+'</button></div><div id="mkList">'+listHtml('')+'</div>';
   }
+  function search(v){ var l=$('mkList'), x=document.querySelector('#mbMenuPage [data-mkact="clr"]'); if(l) l.innerHTML=listHtml(v); if(x) x.hidden=!v; }
   function build(){
     if($('mbMenuPage')) return;
     var pg=document.createElement('div'); pg.id='mbMenuPage';   // ไม่ใช้ .mbx (html.mb .mbx บังคับแสดงตลอด)
-    pg.innerHTML='<div id="mbmHero"></div><div class="mbm-card" id="mbmTree"></div><button type="button" class="mbm-out" onclick="mbMenuClose();mbOpen(\'mbShAcct\')">บัญชีผู้ใช้ / ออกจากระบบ</button>';
     document.body.appendChild(pg);
-    pg.addEventListener('click',function(e){
-      var b=e.target.closest('.mbm-pill'); if(!b) return;
-      mbMenuClose();
-      if(typeof sbRunIdx==='function') sbRunIdx(+b.dataset.i);
-    });
+    pg.addEventListener('input',function(e){ if(e.target.id==='mkQ') search(e.target.value); });
   }
-  function moveHero(){
-    var h=document.querySelector('#mbHome .mb-hero, #mbmHero .mb-hero');
-    var dst=$('mbmHero'); if(h && dst && h.parentNode!==dst) dst.appendChild(h);
-  }
-  function topH(){ var t=$('mbTop'); if(t) document.documentElement.style.setProperty('--mb-top', t.getBoundingClientRect().bottom+'px'); }
-  window.mbMenuOpen=function(){
-    if(!MB.on()) { if(typeof mbOpen==='function') mbOpen('mbShMore'); return; }
-    build(); moveHero(); render(); topH();
-    pageOpen=true; document.documentElement.classList.add('mb-menu');
-    var t=$('mbTitle'); if(t) t.textContent='เมนู';
-    [].forEach.call(document.querySelectorAll('#mbNav button'),function(b){ b.classList.toggle('on', b.dataset.t==='more'); });
-    if(typeof mbClose==='function') try{ mbClose(); }catch(e){}
-    $('mbMenuPage').scrollTop=0;
-  };
-  window.mbMenuClose=function(){
-    if(!pageOpen) return; pageOpen=false; document.documentElement.classList.remove('mb-menu');
-    var n=curIdx(); if(typeof goTab==='function' && n){ /* คืนหัว/ไฮไลต์ของแท็บปัจจุบัน */
-      var TT={1:'ใบชั่ง ท่าทรายสังคม',2:'หักน้ำหนัก',3:'ใบแจ้งหนี้ลูกค้า',4:'สรุปผู้บริหาร',5:'ค่าเที่ยวรถร่วม',6:'เงินเดือน',7:'น้ำมัน',8:'รายจ่าย',9:'ลูกค้า',10:'ทรายแหล่งอื่น',11:'ขาย'};
-      var t=$('mbTitle'); if(t) t.textContent=TT[n]||'ท่าทราย ธนเศรษฐ์ศิริ';
-      [].forEach.call(document.querySelectorAll('#mbNav button'),function(b){ b.classList.toggle('on', b.dataset.t===String(n)); });
+  document.addEventListener('click',function(e){
+    if(!MB.on() || !e.target.closest) return;
+    var a=e.target.closest('[data-mkact]'), t=e.target.closest('[data-mk]');
+    if(a){
+      var k=a.dataset.mkact;
+      if(k==='edit') openPage(fav());
+      else if(k==='clr'){ var q=$('mkQ'); if(q){ q.value=''; search(''); q.focus(); } }
+      else if(!editing) return;
+      else if(k==='def'){ editing=DEF[who()].slice(); render(); }
+      else if(k==='save' || k==='cancel'){
+        if(k==='save') saveFav(okFav(editing));
+        editing=null;
+        if(isAdm()) mbGoHome(); else openPage(null);
+      }
+      return;
     }
-  };
+    if(!t || t.disabled) return;
+    var key=t.dataset.mk;
+    if(t.dataset.ed){
+      if(!editing) return;
+      if(t.dataset.ed==='-') editing=editing.filter(function(x){ return x!==key; });
+      else if(editing.length<8 && editing.indexOf(key)<0) editing.push(key);
+      render(); return;
+    }
+    openItem(key);
+  });
+  function topH(){ var t=$('mbTop'); if(t) document.documentElement.style.setProperty('--mb-top', t.getBoundingClientRect().bottom+'px'); }
+  function openPage(ed){
+    build(); editing=ed; pageOpen=true; render(); topH();
+    document.documentElement.classList.add('mb-menu');
+    var t=$('mbTitle'); if(t) t.textContent=ed?'ปรับเมนูลัด':(isAdm()?'เมนูทั้งหมด':'เมนู');
+    sync();
+    try{ MB.close(); }catch(e){}
+    $('mbMenuPage').scrollTop=0;
+  }
+  function closePage(){ if(!pageOpen) return; pageOpen=false; editing=null; document.documentElement.classList.remove('mb-menu'); sync(); }
+  window.mbMenuOpen=function(){ if(!MB.on()){ if(typeof mbOpen==='function') mbOpen('mbShMore'); return; } openPage(null); };
+  window.mbMenuClose=closePage;
   // แตะปุ่มเมนูล่างอื่น → ปิดหน้าเมนู
-  document.addEventListener('click',function(e){ var b=e.target.closest && e.target.closest('#mbNav button'); if(b && b.dataset.t!=='more') mbMenuClose(); },true);
-  // เปลี่ยนแท็บจากที่ไหนก็ตาม → ปิดหน้าเมนู
-  var _g=window.goTab; if(typeof _g==='function') window.goTab=function(n){ var r=_g.apply(this,arguments); if(pageOpen){ pageOpen=false; document.documentElement.classList.remove('mb-menu'); } return r; };
+  document.addEventListener('click',function(e){ var b=e.target.closest && e.target.closest('#mbNav button'); if(b && b.dataset.t!=='more') closePage(); },true);
+  // เปลี่ยนหน้าจากที่ไหนก็ตาม → ปิดหน้าเมนู + ชื่อหัว/แท็บตรงกับหน้าที่เปิดจริง
+  function wrap(name,close){ var f=window[name]; if(typeof f!=='function') return; window[name]=function(){ var r=f.apply(this,arguments); try{ if(close && pageOpen) closePage(); else sync(); }catch(e){ console.warn('mbnav',name,e); } return r; }; }
+  wrap('goTab',true); ['frSetType','prSwitch','xsSub'].forEach(function(n){ wrap(n); });
   // ออกจากโหมดมือถือ → ปิดหน้าเมนู · เข้าโหมดมือถือ → วัดความสูงแถบบนใหม่
-  MB.onChange(function(on){ if(!on){ pageOpen=false; document.documentElement.classList.remove('mb-menu'); } else { topH(); buildNav(); } });
+  MB.onChange(function(on){ if(!on){ pageOpen=false; editing=null; document.documentElement.classList.remove('mb-menu'); } else { topH(); buildNav(); } });
   window.addEventListener('resize', function(){ if(pageOpen) topH(); });
   // สิทธิ์เปลี่ยน → วาดเมนูใหม่
-  var _ar=window.applyRole; if(typeof _ar==='function') window.applyRole=function(){ var r=_ar.apply(this,arguments); if(MB.on()) buildNav(); if(pageOpen) render(); return r; };
-  // เปิดแอปบนมือถือ → เริ่มที่หน้า "ขาย"
-  // เมนูล่างตามสิทธิ์: เจ้าของ = สรุป·ขาย·เงินเดือน·เมนู · แอดมิน = ขาย·เงินเดือน·น้ำมัน·เมนู (เคาะ 26 ก.ย.69)
-  function navFor(){ return isAdm() ? [[4,'chart','สรุป'],[11,'box','ขาย'],[6,'pay','เงินเดือน']] : [[11,'box','ขาย'],[6,'pay','เงินเดือน'],[7,'fuel','น้ำมัน']]; }
+  var _ar=window.applyRole; if(typeof _ar==='function') window.applyRole=function(){ var r=_ar.apply(this,arguments); if(!can(lastSo)) lastSo='sell'; if(MB.on()){ buildNav(); if(pageOpen) openPage(null); } return r; };
+  window.mbGoHome=function(){ var t=$('tp4'); if(t && t.classList.contains('own-full') && typeof mbOwnFull==='function') mbOwnFull(); goTab(4); if(t) t.scrollTop=0; };
+  window.mbNavSync=sync;
+  function navFor(){ return isAdm() ? [[4,IC.home,'หน้าแรก'],[11,I.box,'ขาย'],[6,I.pay,'เงินเดือน']] : [[11,I.box,'ขาย'],[6,I.pay,'เงินเดือน'],[7,I.fuel,'น้ำมัน']]; }
   var navSig='';
   function buildNav(){
     var nav=$('mbNav'); if(!nav) return;
     var L=navFor(), sig=L.map(function(n){ return n[0]; }).join(',');
-    if(sig===navSig && nav.children.length===4) return; navSig=sig;
-    nav.innerHTML=L.map(function(n){ return '<button data-t="'+n[0]+'" onclick="goTab('+n[0]+')">'+S(I[n[1]],22)+'<span class="nl">'+n[2]+'</span></button>'; }).join('')
-      +'<button data-t="more" onclick="mbMenuOpen()">'+S(I.menu,22)+'<span class="nl">เมนู</span></button>';
-    var n=curIdx(); [].forEach.call(nav.querySelectorAll('button'),function(b){ b.classList.toggle('on', pageOpen ? b.dataset.t==='more' : b.dataset.t===String(n)); });
+    if(sig!==navSig || nav.children.length!==4){ navSig=sig;
+      nav.innerHTML=L.map(function(n){ return '<button data-t="'+n[0]+'" onclick="'+(n[0]===4?'mbGoHome()':n[0]===11?'mbGoSell()':'goTab('+n[0]+')')+'">'+S(n[1],22)+'<span class="nl">'+n[2]+'</span></button>'; }).join('')
+        +'<button data-t="more" onclick="mbMenuOpen()">'+S(I.menu,22)+'<span class="nl">เมนู</span></button>'; }
+    sync();
   }
+  window.mbGoSell=function(){ show('sell'); };   // ปุ่มล่าง "ขาย" = หน้าออกบิลเสมอ (เดิมค้างหน้าที่เปิดล่าสุด เช่น ลูกหนี้)
   window.mbBuildNav=buildNav;
   function land(){ topH(); buildNav(); if(landed || !MB.on()) return; landed=true; try{ goTab(isAdm()?4:11); }catch(e){} }
   var _sa=window.showApp; if(typeof _sa==='function') window.showApp=function(){ var r=_sa.apply(this,arguments); land(); return r; };
+  var _lo=window.doLogout; if(typeof _lo==='function') window.doLogout=function(){ landed=false; closePage(); return _lo.apply(this,arguments); };   // เข้าใหม่ → เริ่มที่หน้าแรกอีกครั้ง
   var ap=$('appScreen'); if(ap && ap.style.display==='flex') land();   // ล็อกอินค้างไว้ → แอปเปิดก่อนสคริปต์นี้โหลด
 })();
 </script>
@@ -18322,10 +18476,11 @@ html.mb #tp4.own-full #mbOwn{margin-bottom:14px;}
      +'<div class="cr">ลงบัญชี<b>'+n0(N.credit)+'</b><small>ยังไม่ได้เงิน</small></div></div>'
      +'<div class="mo-h">ต้องจัดการ <small>'+(urgent?urgent+' เรื่อง':'')+'</small></div>'
      +(A.length?A.map(function(a){ return a.h; }).join(''):'<div class="mo-none">✓ ไม่มีเรื่องต้องจัดการ</div>')
+     +(!full && typeof mbFavCard==='function' ? mbFavCard() : '')
      +'<div class="mo-mon">เดือนนี้ ('+TM[m]+')<div class="r2"><div>รายได้<b>'+esc(tx('k4rev'))+'</b></div>'
      +'<div>กำไร/ขาดทุน<b class="'+(neg?'neg':'pos')+'">'+esc(pf)+'</b></div></div></div>'
      +'<div class="mo-be"><b>จุดคุ้มทุนรายเดือน</b> — จะเปิดเมื่อกรอกรายจ่ายประจำครบ: ดอกเบี้ย/เงินกู้ · ค่างวดรถ · ค่าสัมปทาน</div>'
-     +'<button type="button" class="mo-full" onclick="mbOwnFull()">'+(full?'ซ่อนสรุปแบบเต็ม':'ดูสรุปแบบเต็ม (กราฟ/ตาราง)')+'</button>';
+     +'<button type="button" class="mo-full" onclick="mbOwnFull()">'+(full?'← กลับหน้าแรก':'ดูสรุปแบบเต็ม (กราฟ/ตาราง)')+'</button>';
   }
   function sched(){ if(!tmr) tmr=setTimeout(render,250); }
 
@@ -18338,7 +18493,7 @@ html.mb #tp4.own-full #mbOwn{margin-bottom:14px;}
       window.scrollTo(0,0);
     });
   }
-  window.mbOwnFull=function(){ var tp=$('tp4'); if(!tp) return; tp.classList.toggle('own-full'); render();
+  window.mbOwnFull=function(){ var tp=$('tp4'); if(!tp) return; tp.classList.toggle('own-full'); render(); if(typeof mbNavSync==='function') mbNavSync(); tp.scrollTop=0;
     if(tp.classList.contains('own-full') && typeof draw4==='function'){ try{ draw4(); }catch(e){} } };
 
   build();
