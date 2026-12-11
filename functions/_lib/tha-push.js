@@ -1,38 +1,46 @@
-// tha-push.js — แจ้งเตือนเด้งมือถือของโปรแกรมท่าทราย (11 ธ.ค. 69 คุณหลิงขอ: จ่ายรถร่วมแล้วให้เด้ง เพื่อให้แอดมินแชร์สลิปต่อ)
-// ใช้ตัวเข้ารหัส/ตัวส่ง/กุญแจ (RC_VAPID_JWK) ชุดเดียวกับแอปค่าเที่ยว แต่เก็บรายชื่อเครื่องแยก: tha_push/devices (กฎ Firestore ไม่เปิดให้ใครอ่าน/เขียนจากหน้าเว็บ)
-// เครื่องที่รับ: ต้องเปิดโดย admin และเลขรุ่น PIN (pv) ตรงกับปัจจุบัน → เปลี่ยน PIN แล้วเครื่องเดิมหยุดรับจนกว่าจะเข้าด้วย PIN ใหม่
-// ข้อความ: ชื่อผู้รับ + งวด เท่านั้น · ไม่มียอดเงิน เลขบัญชี PIN
+// tha-push.js — แจ้งเตือนเด้งของโปรแกรมท่าทราย (11 ธ.ค. 69 คุณหลิงขอ: จ่ายรถร่วมแล้วเด้งถึงแอดมินที่ท่าทันที เพื่อแชร์สลิปต่อ)
+// ใช้ตัวเข้ารหัส/กุญแจ (RC_VAPID_JWK) ชุดเดียวกับแอปค่าเที่ยว แต่เก็บรายชื่อเครื่องแยก: tha_push/devices (กฎ Firestore ไม่เปิดให้ใครอ่าน/เขียนจากหน้าเว็บ)
+// เครื่องที่รับ: จำบทบาทที่เข้าใช้ล่าสุด (admin/staff) + เลขรุ่น PIN (pv) ของบทบาทนั้นต้องตรงกับปัจจุบัน → เปลี่ยน PIN แล้วเครื่องเดิมหยุดรับจนกว่าจะเข้าด้วย PIN ใหม่
+// staff ได้เฉพาะแท็กที่กฎเปิดให้อ่าน (STAFF_TAGS ต้องตรงกับ thaStaffTag() ใน firestore.rules และ FRX_STAFF_TAGS ใน index.html) · admin ได้ทุกแท็ก
+// ข้อความ: ชื่อผู้รับ · ยอดโอน · แท็ก/งวด — ไม่มีเลขบัญชี ไม่มี PIN
 import { txGet, fv, sha256hex } from './tha-auth.js';
 import { docData, wSet, wPatch, withTx5, Reject } from './rc-store.js';
-import { vapidKeys, sendOne, endpointOk, subKeysOk, oneLine } from './rc-push.js';
+import { vapidKeys, vapidAuth, encrypt, endpointOk, subKeysOk, unb64u, oneLine } from './rc-push.js';
 
-export const TP = { MAX: 12, AGE: 15 * 60e3, LEASE: 60e3 };
-const DEV = 'tha_push/devices', AUTH = 'tha_auth/admin';
+// AGE: หน้าเว็บของเจ้าของจำใบที่ยังแจ้งไม่สำเร็จไว้แล้วส่งต่อเอง (มือถือดับจอ/เน็ตหลุด) · TTL: เครื่องที่ปิดอยู่ เด้งตามเมื่อเปิดภายใน 3 วัน
+export const TP = { MAX: 12, AGE: 12 * 3600e3, LEASE: 60e3, TTL: 3 * 86400, TIMEOUT: 10e3 };
+export const PORT_TAG = 'tasangkhom', STAFF_TAGS = [PORT_TAG, 't_887985269080bcbe'];
+const DEV = 'tha_push/devices', AUTH = { admin: 'tha_auth/admin', staff: 'tha_auth/staff' };
 const sid = async function (ep) { return (await sha256hex('tha_push|' + ep)).slice(0, 40); };
+// อ่านเฉพาะช่องที่ใช้จากใบจ่าย/แท็ก (docData ของรุ่งชัยไม่รับเลขทศนิยม แต่ใบจ่ายท่าทรายมียอดเป็นทศนิยม)
+function pick(doc, path) { let f = (doc && doc.fields) || {}, v = null; for (let i = 0; i < path.length; i++) { v = f && f[path[i]]; f = v && v.mapValue && v.mapValue.fields; } if (!v) return ''; return 'stringValue' in v ? v.stringValue : 'integerValue' in v ? Number(v.integerValue) : 'doubleValue' in v ? Number(v.doubleValue) : ''; }
+const roleOf = function (d) { return d.role === 'staff' ? 'staff' : 'admin'; };
 function listOf(doc) { const d = docData(doc); return { list: d && Array.isArray(d.list) ? d.list : [], ut: d ? d._updateTime : null }; }
 function save(list, ut) { return wSet(DEV, { list: list, at: new Date().toISOString() }, ut ? { updateTime: ut } : { mustNotExist: true }); }
+// เครื่องที่ยังใช้ได้ = pv ตรงกับ PIN ปัจจุบันของบทบาทที่จำไว้
+function live(g) { const v = { admin: fv(g[AUTH.admin], 'ver'), staff: fv(g[AUTH.staff], 'ver') }; return function (d) { return Number.isInteger(d.pv) && d.pv === v[roleOf(d)]; }; }
 
-export async function info(env, endpoint) {
+export async function info(env, endpoint, role) {
   const keys = await vapidKeys(env);
   if (!keys) return { configured: false };
   if (endpoint === undefined) return { configured: true, key: keys.pub, on: false };
   if (!endpointOk(endpoint)) throw new Reject('field', 'เครื่องนี้รับแจ้งเตือนไม่ได้');
   const id = await sid(endpoint);
   return withTx5(env, async function (tx) {
-    const g = await txGet(env, tx, [DEV, AUTH]), L = listOf(g[DEV]), ver = fv(g[AUTH], 'ver');
-    return { writes: [], result: { configured: true, key: keys.pub, on: L.list.some(function (d) { return d.id === id && d.pv === ver; }) } };
+    const g = await txGet(env, tx, [DEV, AUTH.admin, AUTH.staff]), ok = live(g);
+    return { writes: [], result: { configured: true, key: keys.pub, on: listOf(g[DEV]).list.some(function (d) { return d.id === id && roleOf(d) === role && ok(d); }) } };
   });
 }
-export async function on(env, b, pv) {
+export async function on(env, b, pv, role) {
   if (!endpointOk(b.endpoint) || !subKeysOk(b.p256dh, b.auth)) throw new Reject('field', 'เครื่องนี้รับแจ้งเตือนไม่ได้');
   if (!(await vapidKeys(env))) throw new Reject('state', 'ระบบยังไม่ได้ตั้งรหัสแจ้งเตือน');
   const id = await sid(b.endpoint);
   return withTx5(env, async function (tx) {
-    const g = await txGet(env, tx, [DEV, AUTH]), L = listOf(g[DEV]);
-    if (fv(g[AUTH], 'ver') !== pv) throw new Reject('state', 'PIN เพิ่งเปลี่ยน — เข้าใหม่อีกครั้ง');
-    const list = L.list.filter(function (d) { return d.id !== id && d.pv === pv; });   // เครื่องของ PIN รุ่นเก่า = ตัดทิ้ง
+    const g = await txGet(env, tx, [DEV, AUTH.admin, AUTH.staff]), L = listOf(g[DEV]), ok = live(g);
+    if (fv(g[AUTH[role]], 'ver') !== pv) throw new Reject('state', 'PIN เพิ่งเปลี่ยน — เข้าใหม่อีกครั้ง');
+    const list = L.list.filter(function (d) { return d.id !== id && ok(d); });   // เครื่องของ PIN รุ่นเก่า = ตัดทิ้ง
     if (list.length >= TP.MAX) throw new Reject('limit', 'เครื่องรับแจ้งเตือนเต็มแล้ว (' + TP.MAX + ' เครื่อง) — ปิดเครื่องที่ไม่ใช้ก่อน');
-    list.push({ id: id, endpoint: b.endpoint, p256dh: b.p256dh, auth: b.auth, pv: pv, at: new Date().toISOString() });
+    list.push({ id: id, endpoint: b.endpoint, p256dh: b.p256dh, auth: b.auth, pv: pv, role: role, at: new Date().toISOString() });
     return { writes: [save(list, L.ut)], result: { on: true } };
   });
 }
@@ -48,50 +56,79 @@ async function drop(env, xs) {
     return { writes: list.length === L.list.length ? [] : [save(list, L.ut)], result: { on: false } };
   });
 }
+// ส่ง 1 เครื่อง (เหมือน sendOne ของแอปค่าเที่ยว แต่อายุข้อความยาวกว่า — คอมท่าปิดข้ามคืน เช้าเปิดมาแล้วเด้งตาม)
+async function post(keys, dev, text) {
+  if (!endpointOk(dev.endpoint) || !subKeysOk(dev.p256dh, dev.auth)) return 'gone';
+  let r, body;
+  try { await crypto.subtle.importKey('raw', unb64u(dev.p256dh), { name: 'ECDH', namedCurve: 'P-256' }, false, []); } catch (e) { return 'bad'; }
+  try {
+    body = await encrypt(dev.p256dh, dev.auth, text);
+    const ac = new AbortController(), t = setTimeout(function () { ac.abort(); }, TP.TIMEOUT);
+    try {
+      r = await fetch(dev.endpoint, { method: 'POST', redirect: 'manual', signal: ac.signal, headers: { Authorization: await vapidAuth(keys, dev.endpoint, 'https://thanasetsiri2546.pages.dev', Date.now()), TTL: String(TP.TTL), Urgency: 'high', 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream' }, body: body });
+    } finally { clearTimeout(t); }
+  } catch (e) { return 'retry'; }
+  if (r.status >= 200 && r.status < 300) return 'ok';
+  if (r.status === 404 || r.status === 410) return 'gone';
+  return r.status === 429 || r.status >= 500 ? 'retry' : 'bad';
+}
+// fail = ล่มชั่วคราว (เรียกซ้ำแล้วส่งใหม่ได้) · end = เครื่องที่จบแล้ว (ถึงแล้ว/เลิกใช้/ปลายทางไม่รับ) ไม่ต้องส่งอีก
 async function send(env, devs, msg) {
-  const keys = await vapidKeys(env); if (!keys) return { sent: 0, fail: devs.length };
+  const keys = await vapidKeys(env); if (!keys) return { sent: 0, fail: devs.length, bad: 0, end: [] };
   const text = JSON.stringify(msg);
   const rs = await Promise.all(devs.map(async function (d) {
-    let r = await sendOne(env, keys, d, text, Date.now());
-    if (r.retry) { await new Promise(function (s) { setTimeout(s, 1500); }); r = await sendOne(env, keys, d, text, Date.now()); }
-    return r;
+    const r = await post(keys, d, text); if (r !== 'retry') return r;
+    await new Promise(function (s) { setTimeout(s, 1500); }); return post(keys, d, text);
   }));
-  const gone = devs.filter(function (d, i) { return rs[i].gone; });
+  const gone = devs.filter(function (d, i) { return rs[i] === 'gone'; });
   if (gone.length) { try { await drop(env, gone); } catch (e) {} }
-  const ok = rs.filter(function (r) { return r.ok; }).length;
-  return { sent: ok, fail: devs.length - ok };
+  const n = function (k) { return rs.filter(function (r) { return r === k; }).length; };
+  return { sent: n('ok'), fail: n('retry'), bad: n('gone') + n('bad'), end: devs.filter(function (d, i) { return rs[i] !== 'retry'; }).map(function (d) { return d.id; }) };
 }
-export async function test(env, endpoint) {
+export async function test(env, endpoint, role) {
   if (!endpointOk(endpoint)) throw new Reject('field', 'เครื่องนี้รับแจ้งเตือนไม่ได้');
   const id = await sid(endpoint);
   const d = await withTx5(env, async function (tx) {
-    const g = await txGet(env, tx, [DEV, AUTH]), ver = fv(g[AUTH], 'ver');
-    return { writes: [], result: listOf(g[DEV]).list.find(function (x) { return x.id === id && x.pv === ver; }) || null };
+    const g = await txGet(env, tx, [DEV, AUTH.admin, AUTH.staff]), ok = live(g);
+    return { writes: [], result: listOf(g[DEV]).list.find(function (x) { return x.id === id && roleOf(x) === role && ok(x); }) || null };
   });
   if (!d) throw new Reject('state', 'เครื่องนี้ยังไม่ได้เปิดแจ้งเตือน');
-  return send(env, [d], { title: '🔔 ทดสอบแจ้งเตือน', body: 'โปรแกรมท่าทรายเด้งเตือนเครื่องนี้ได้แล้ว', tag: 'tha-test', id: '' });
+  const r = await send(env, [d], { title: '🔔 ทดสอบแจ้งเตือน', body: 'โปรแกรมท่าทรายเด้งเตือนเครื่องนี้ได้แล้ว', tag: 'tha-test', id: '' });
+  return { sent: r.sent };
 }
-// จ่ายรถร่วมสำเร็จ: ข้อความมาจากใบจ่ายในฐานเท่านั้น (ไม่เชื่อข้อความจากหน้าเว็บ) · ใบเดียวแจ้งครั้งเดียว (จอง 60 วิ → ส่งเสร็จจึงปิด · หยุดกลางทาง/ส่งไม่ถึงสักเครื่อง = หน้าเว็บเรียกซ้ำแล้วส่งใหม่ได้) · ใบเก่ากว่า 15 นาที = ไม่แจ้ง
+// จ่ายรถร่วมสำเร็จ: ข้อความมาจากใบจ่ายในฐานเท่านั้น (ไม่เชื่อข้อความจากหน้าเว็บ) · ใบเดียวเครื่องละครั้ง (จอง 60 วิ → จดเครื่องที่จบแล้ว → เรียกซ้ำ = ส่งเฉพาะเครื่องที่ยังไม่ถึง)
 export function idOk(id) { return typeof id === 'string' && id.length >= 1 && id.length <= 200 && !/[\/\u0000-\u001f\u007f]/.test(id) && !/^\.{1,2}$/.test(id) && !/^__.*__$/.test(id); }
+export function baht(x) { const s = (Math.round((Number(x) || 0) * 100) / 100).toFixed(2).split('.'); return s[0].replace(/\B(?=(\d{3})+$)/g, ',') + '.' + s[1]; }
+// ช่องข้อความไหนมีคนพิมพ์เลขบัญชีปนมา (ชื่อ/แท็ก/งวด) = ตัดเลขยาวออก (ทะเบียนรถ 6 หลักยังอยู่)
+function noAcct(x) { return String(x || '').replace(/[0-9๐-๙](?:[^0-9๐-๙ก-ฮA-Za-z()]{0,3}[0-9๐-๙]){8,}/g, '').replace(/\s+/g, ' ').trim(); }
+export function paidText(po, tagShort) {
+  const a = po.acct && typeof po.acct === 'object' ? po.acct : {}, k = po.calc && typeof po.calc === 'object' ? po.calc : {}, seq = Number(po.seq) || 0;
+  const where = [oneLine(noAcct(tagShort), 30), oneLine(noAcct(po.per || po.docNo), 40), po.per && seq > 0 ? 'ครั้งที่ ' + seq : ''].filter(Boolean).join(' · ');
+  return { title: '✅ จ่ายรถร่วมแล้ว พร้อมแชร์สลิป', body: (oneLine(noAcct(a.acctName) || noAcct(po.owner), 60) || '–') + ' · ' + baht(k.net) + ' บาท\n' + where };
+}
+// งานที่พนักงานไม่มีสิทธิ์เห็น: ข้อความกลาง ไม่มีชื่อ/ยอด/งาน (เครื่องเจ้าของอาจถูกพนักงานใช้ต่อ แล้วข้อความที่ค้างส่งเด้งทีหลัง)
+const PRIVATE_MSG = { title: '✅ จ่ายรถร่วมแล้ว', body: 'เปิดโปรแกรมเพื่อดูรายการ' };
 export async function paid(env, id) {
   if (!idOk(id)) throw new Reject('field', 'เลขใบจ่ายไม่ถูกต้อง');
   const p = 'fr_payouts/' + id, mark = 'tha_push/s_' + (await sha256hex('paid|' + id)).slice(0, 40);
   if (!(await vapidKeys(env))) throw new Reject('state', 'ระบบยังไม่ได้ตั้งรหัสแจ้งเตือน');
   const x = await withTx5(env, async function (tx) {
-    const g = await txGet(env, tx, [p, mark, DEV, AUTH]), d = g[p], mk = docData(g[mark]);
-    if (!d) throw new Reject('missing', 'ไม่พบใบจ่าย');
+    const g = await txGet(env, tx, [p, mark, DEV, AUTH.admin, AUTH.staff]), d = g[p], mk = docData(g[mark]);
+    if (!d) return { writes: [], result: { missing: true } };
     if (mk && mk.st === 'done') return { writes: [], result: { dup: true } };
     if (mk && mk.st === 'run' && Date.now() - Date.parse(mk.at) < TP.LEASE) return { writes: [], result: { wait: true } };
     // เวลาที่ฐานบันทึกใบจ่ายจริง (ไม่พึ่งนาฬิกามือถือ)
     const age = Date.now() - Date.parse(d.createTime || ''); if (!(age < TP.AGE)) return { writes: [], result: { old: true } };
-    const ver = fv(g[AUTH], 'ver'), devs = listOf(g[DEV]).list.filter(function (v) { return v.pv === ver; });
-    const seq = Number(fv(d, 'seq')) || 0, at = new Date().toISOString();
-    if (!devs.length) return { writes: [], result: { none: true } };
-    return { writes: [wSet(mark, { st: 'run', at: at }, mk ? { updateTime: mk._updateTime } : { mustNotExist: true })],
-      result: { devs: devs, at: at, owner: oneLine(fv(d, 'owner'), 60), per: oneLine(fv(d, 'per') || fv(d, 'docNo'), 40), seq: seq } };
+    const po = { tag: pick(d, ['tag']), owner: pick(d, ['owner']), per: pick(d, ['per']), docNo: pick(d, ['docNo']), seq: pick(d, ['seq']), acct: { acctName: pick(d, ['acct', 'acctName']) }, calc: { net: pick(d, ['calc', 'net']) } }, tag = String(po.tag), end = mk && Array.isArray(mk.end) ? mk.end : [], ok = live(g);
+    const devs = listOf(g[DEV]).list.filter(function (v) { return ok(v) && end.indexOf(v.id) < 0 && (roleOf(v) === 'admin' || STAFF_TAGS.indexOf(tag) >= 0); });
+    if (!devs.length) return { writes: [], result: end.length ? { dup: true } : { none: true } };
+    let short = 'ท่าสังคม';
+    if (tag !== PORT_TAG && STAFF_TAGS.indexOf(tag) >= 0) { short = ''; if (idOk(tag)) { const t = (await txGet(env, tx, ['fr_tags/' + tag]))['fr_tags/' + tag]; short = pick(t, ['short']) || pick(t, ['name']); } }
+    const at = new Date().toISOString();
+    return { writes: [wSet(mark, { st: 'run', at: at, end: end }, mk ? { updateTime: mk._updateTime } : { mustNotExist: true })], result: { devs: devs, at: at, end: end, msg: STAFF_TAGS.indexOf(tag) >= 0 ? paidText(po, short) : PRIVATE_MSG } };
   });
   if (!x.devs) return Object.assign({ sent: 0 }, x);
-  const r = await send(env, x.devs, { title: '✅ จ่ายรถร่วมแล้ว: ' + (x.owner || '–'), body: (x.per ? x.per + (x.seq > 1 ? ' · ครั้งที่ ' + x.seq : '') + ' · ' : '') + 'แตะเพื่อส่งสลิปให้รถร่วม', tag: 'paid_' + mark.slice(-40), id: id });
-  try { await withTx5(env, async function (tx) { const m = docData((await txGet(env, tx, [mark]))[mark]); return { writes: m && m.at === x.at ? [wPatch(mark, { st: r.sent ? 'done' : 'fail', n: r.sent }, { updateTime: m._updateTime })] : [], result: null }; }); } catch (e) {}
-  return r;
+  const r = await send(env, x.devs, { title: x.msg.title, body: x.msg.body, tag: 'paid_' + mark.slice(-40), id: id });
+  try { await withTx5(env, async function (tx) { const m = docData((await txGet(env, tx, [mark]))[mark]); return { writes: m && m.at === x.at ? [wPatch(mark, { st: r.fail ? 'part' : 'done', end: x.end.concat(r.end) }, { updateTime: m._updateTime })] : [], result: null }; }); } catch (e) {}
+  return { sent: r.sent, fail: r.fail, bad: r.bad };
 }
