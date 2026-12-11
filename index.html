@@ -19217,7 +19217,9 @@ function frxTickId(proj){ return 'xstick_'+tpProjKey(proj); }
 function frxSrcOk(r){ return !!r && tpRealBill(r.bill) && !!r.wd && !!String(r.sup||'').trim(); }
 function frxSiteOk(r){ var s=String((r&&r.rs)||'').trim(); return !!r && !!r.rd && (!s || /^รับแล้ว/.test(s)); }
 function frxTri(proj, r){ var K=FRX.ticks[proj], b=!!(K && K.t && K.t[frxTid(r)]), s=frxSrcOk(r), d=frxSiteOk(r); return {b:b, s:s, d:d, ok:s&&d}; }   /* r31 (คุณหลิง 8 ธ.ค. 69): ข้อมูลในไฟล์ครบ (ต้นทาง+หน้างาน) = ขึ้นยอดเลย ไม่ต้องติ๊กบิลรถ */
-function frxTriMiss(t){ return [!t.s?'ต้นทาง':'', !t.d?'หน้างาน':''].filter(Boolean); }
+/* คุณหลิง 11 ธ.ค. 69: หน้าจอแยก 3 ช่อง 🚩 ต้นทาง (ท่า + วันชั่ง + น้ำหนัก) · 🧾 เลขบิล/รูปบิล · 📍 หน้างาน — ใช้แสดงผล/ตัวกรองเท่านั้น เงื่อนไขจ่ายและเพดานเบิกยังใช้ frxTri().ok เดิม */
+function frxTriShow(x){ var r=x.r||{}; return {o:!!r.wd && !!String(r.sup||'').trim() && (+r.k>0 || +r.kg>0), n:tpRealBill(r.bill), d:!!x.tri.d}; }
+function frxTriMiss(v){ return [!v.o?'ต้นทาง':'', !v.n?'เลขบิล':'', !v.d?'หน้างาน':''].filter(Boolean); }
 function frxStab(x){ return JSON.stringify(x, function(k,v){ return (v && typeof v==='object' && !Array.isArray(v)) ? Object.keys(v).sort().reduce(function(o,kk){ o[kk]=v[kk]; return o; },{}) : v; }); }   /* r30i: เทียบแบบไม่ขึ้นกับลำดับ key */
 function frxAllDocs(proj){ var T=FRX.trips[proj]; return T ? T.docs.map(function(d){ return {id:tpDocId(proj, d.per), at:d.at||'', tok:d.tok||''}; }).sort(function(a,b){ return a.id<b.id?-1:a.id>b.id?1:0; }) : []; }
 function frxAbsentIds(proj){ var T=FRX.trips[proj]; if(!T) return []; var have={}, mx=0; T.docs.forEach(function(d){ have[tpDocId(proj, d.per)]=1; var n=tpPerNo(d.per); if(n>mx) mx=n; });
@@ -20373,25 +20375,25 @@ function frxWaitBox(n){ return '<div class="frx-wbox"><b>ข้อมูลไ�
 function frxTriSel(v){ FRX.sel.tri=v; frxPayDraw(); }
 function frxTriHtml(tag, per, trips){
   var adm=frxAdm(), f=(FRX.sel.tri==='b'?'all':FRX.sel.tri)||'all', ok=trips.filter(function(x){ return x.tri.ok; }), w=trips.filter(function(x){ return !x.tri.ok; });
-  var nx=w.filter(function(x){ return x.dup; }).length, nb=w.filter(function(x){ return !x.tri.b; }).length, ns=w.filter(function(x){ return !x.tri.s; }).length, nd=w.filter(function(x){ return !x.tri.d; }).length;
+  var nx=trips.filter(function(x){ return x.dup; }).length, ns=trips.filter(function(x){ return !frxTriShow(x).o; }).length, nb=trips.filter(function(x){ return !frxTriShow(x).n; }).length, nd=trips.filter(function(x){ return !x.tri.d; }).length;
   var chip=function(v, l, warn){ return '<button type="button" class="frx-chip'+(f===v?' on':'')+(warn?' frx-chw':'')+'" data-v="'+v+'" onclick="frxTriSel(this.dataset.v)">'+l+'</button>'; };
-  var shown=trips.filter(function(x){ return f==='all' ? true : f==='ok' ? x.tri.ok : f==='x' ? !!x.dup : f==='b' ? !x.tri.b : f==='s' ? !x.tri.s : !x.tri.d; })
+  var shown=trips.filter(function(x){ return f==='all' ? true : f==='ok' ? x.tri.ok : f==='x' ? !!x.dup : f==='n' ? !frxTriShow(x).n : f==='s' ? !frxTriShow(x).o : !x.tri.d; })
     .sort(function(a,b){ return (a.tri.ok-b.tri.ok) || String(a.r.rd||'').localeCompare(String(b.r.rd||'')) || String(a.r.plate||'').localeCompare(String(b.r.plate||'')); });
   var lim=FRX.triLim||60, more=shown.length>lim;
   var tk=function(on, lbl, tid, can){ var cls='frx-tk '+(on?'ok':'no'), t=lbl+(on?' ✓':' ✗');
     return can ? '<button type="button" class="'+cls+'" data-p="'+frxE(tag.project)+'" data-t="'+tid+'" data-on="'+(on?'0':'1')+'" onclick="frxTickSet(this.dataset.p,this.dataset.t,this.dataset.on===\'1\')">'+t+'</button>' : '<span class="'+cls+'">'+t+'</span>'; };
-  var rows=shown.slice(0, lim).map(function(x){ var r=x.r, m=frxTriMiss(x.tri);
+  var rows=shown.slice(0, lim).map(function(x){ var r=x.r, v=frxTriShow(x), m=frxTriMiss(v);
     return '<div class="frx-trip"><div class="frx-tr1"><span><b>'+frxE(r.plate||'')+'</b> · '+frxE(vrBE(r.rd))+' · '+frxE((r.sup||'')+' '+(r.bill||''))+'</span><span class="frx-tk-k">'+xsN(+r.fk||0)+'</span></div>'
       +'<div class="vr-mut" style="font-size:12px">'+frxE(x.own||'ยังไม่มีเจ้าของ')+(r.per!==per?' · ยกมาจาก'+frxE(r.per):'')+'</div>'
-      +'<div class="frx-tks">'+tk(x.tri.s, '🏗️ ต้นทาง')+tk(x.tri.d, '📍 หน้างาน')+'</div>'
+      +'<div class="frx-tks">'+tk(v.o, '🚩 ต้นทาง')+tk(v.n, '🧾 เลขบิล/รูปบิล')+tk(v.d, '📍 หน้างาน')+'</div>'
       +(x.dup?'<div style="margin-top:5px"><span class="frx-tst">⛔ เลขบิล+ทะเบียนซ้ำกับอีกแถว — แก้ไฟล์แล้วนำเข้าใหม่</span></div>':'')
       +(m.length?'<div style="margin-top:5px"><span class="frx-tst">⏳ รอ'+m.join(' + ')+(x.tgt?' → ข้อมูลครบแล้วไปรอจ่ายใน '+frxE(x.tgt):' → รอนำเข้างวดถัดไป')+'</span></div>':'')+'</div>'; }).join('');
   return '<details class="frx-tri"'+(FRX.triOpen?' open':'')+' ontoggle="FRX.triOpen=this.open"><summary>🔎 เช็กข้อมูลเที่ยว · '+frxE(per)+' <span class="vr-mut">(ข้อมูลครบ '+ok.length+' · รอข้อมูลบางส่วน '+w.length+')</span></summary>'
     +'<div class="frx-tsum"><div class="frx-tbx g"><b>'+ok.length+'</b>ข้อมูลครบ พร้อมจ่าย</div><div class="frx-tbx o"><b>'+w.length+'</b>รอข้อมูลบางส่วน</div></div>'
-    +'<div>'+chip('all','ทั้งหมด ('+trips.length+')')+chip('ok','ครบแล้ว ('+ok.length+')')+chip('s','⏳ รอต้นทาง ('+ns+')', ns>0)+chip('d','⏳ รอหน้างาน ('+nd+')', nd>0)+(nx?chip('x','⛔ บิลซ้ำ ('+nx+')', true):'')+'</div>'
+    +'<div>'+chip('all','ทั้งหมด ('+trips.length+')')+chip('ok','ครบแล้ว ('+ok.length+')')+chip('s','⏳ รอต้นทาง ('+ns+')', ns>0)+chip('n','⏳ รอเลขบิล ('+nb+')', nb>0)+chip('d','⏳ รอหน้างาน ('+nd+')', nd>0)+(nx?chip('x','⛔ บิลซ้ำ ('+nx+')', true):'')+'</div>'
     +(rows||'<div class="vr-mut" style="padding:8px 0">ไม่มีเที่ยวในกลุ่มนี้</div>')
     +(more?'<button type="button" class="vr-rb" onclick="FRX.triLim=(FRX.triLim||60)+200;frxPayDraw()">ดูเพิ่ม ('+(shown.length-lim)+')</button>':'')
-    +'<div class="vr-mut" style="margin-top:8px;font-size:12px">🏗️ ต้นทาง (มีท่า + เลขบิลท่า + วันชั่ง) และ 📍 หน้างาน (มีวันที่รับ และสถานะว่างหรือ "รับแล้ว") ติ๊กเองจากไฟล์ที่นำเข้า · ครบ 2 ช่อง = ขึ้นยอดการ์ดเลย · ไม่ครบ = รอข้อมูลบางส่วน ยกไปงวดถัดไปเอง · จ่ายแล้วล็อก</div></details>';
+    +'<div class="vr-mut" style="margin-top:8px;font-size:12px">🚩 ต้นทาง (มีท่า + วันชั่ง + น้ำหนัก) · 🧾 เลขบิล/รูปบิล (มีเลขบิลท่าจริงในไฟล์ — มีแค่รูปบิลแต่ยังไม่ใส่เลข = ยังไม่นับ) · 📍 หน้างาน (มีวันที่รับ และสถานะว่างหรือ "รับแล้ว") ติ๊กเองจากไฟล์ที่นำเข้า · ครบ 3 ช่อง = ขึ้นยอดการ์ดเลย (ยกเว้น ⛔ บิลซ้ำ ต้องแก้ไฟล์ก่อน) · ไม่ครบ = รอข้อมูลบางส่วน ยกไปงวดถัดไปเอง · จ่ายแล้วล็อก</div></details>';
 }
 /* เพดานเบิก: แสดงในฟอร์มเบิก + กันบันทึกเกิน */
 function frxCapCur(){
