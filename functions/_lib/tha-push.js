@@ -104,7 +104,7 @@ function noAcct(x) { return String(x || '').replace(/[0-9๐-๙](?:[^0-9๐-๙
 export function paidText(po, tagShort) {
   const a = po.acct && typeof po.acct === 'object' ? po.acct : {}, k = po.calc && typeof po.calc === 'object' ? po.calc : {}, seq = Number(po.seq) || 0;
   const where = [oneLine(noAcct(tagShort), 30), oneLine(noAcct(po.per || po.docNo), 40), po.per && seq > 0 ? 'ครั้งที่ ' + seq : ''].filter(Boolean).join(' · ');
-  return { title: '✅ จ่ายรถร่วมแล้ว พร้อมแชร์สลิป', body: (oneLine(noAcct(a.acctName) || noAcct(po.owner), 60) || '–') + ' · ' + baht(k.net) + ' บาท\n' + where };
+  return { title: '✅ จ่ายรถร่วมแล้ว พร้อมแชร์สลิป', body: (oneLine(noAcct(a.acctName) || noAcct(po.owner), 60) || '–') + ' · ' + baht(Number(k.real) > 0 ? k.real : k.net) + ' บาท\n' + where };
 }
 // งานที่พนักงานไม่มีสิทธิ์เห็น: ข้อความกลาง ไม่มีชื่อ/ยอด/งาน (เครื่องเจ้าของอาจถูกพนักงานใช้ต่อ แล้วข้อความที่ค้างส่งเด้งทีหลัง)
 const PRIVATE_MSG = { title: '✅ จ่ายรถร่วมแล้ว', body: 'เปิดโปรแกรมเพื่อดูรายการ' };
@@ -119,7 +119,7 @@ export async function paid(env, id) {
     if (mk && mk.st === 'run' && Date.now() - Date.parse(mk.at) < TP.LEASE) return { writes: [], result: { wait: true } };
     // เวลาที่ฐานบันทึกใบจ่ายจริง (ไม่พึ่งนาฬิกามือถือ)
     const age = Date.now() - Date.parse(d.createTime || ''); if (!(age < TP.AGE)) return { writes: [], result: { old: true } };
-    const po = { tag: pick(d, ['tag']), owner: pick(d, ['owner']), per: pick(d, ['per']), docNo: pick(d, ['docNo']), seq: pick(d, ['seq']), acct: { acctName: pick(d, ['acct', 'acctName']) }, calc: { net: pick(d, ['calc', 'net']) } }, tag = String(po.tag), end = mk && Array.isArray(mk.end) ? mk.end : [], ok = live(g);
+    const po = { tag: pick(d, ['tag']), owner: pick(d, ['owner']), per: pick(d, ['per']), docNo: pick(d, ['docNo']), seq: pick(d, ['seq']), acct: { acctName: pick(d, ['acct', 'acctName']) }, calc: { net: pick(d, ['calc', 'net']), real: pick(d, ['calc', 'real']) } }, tag = String(po.tag), end = mk && Array.isArray(mk.end) ? mk.end : [], ok = live(g);
     const devs = listOf(g[DEV]).list.filter(function (v) { return ok(v) && end.indexOf(v.id) < 0 && (roleOf(v) === 'admin' || STAFF_TAGS.indexOf(tag) >= 0); });
     if (!devs.length) return { writes: [], result: end.length ? { dup: true } : { none: true } };
     let short = 'ท่าสังคม';
