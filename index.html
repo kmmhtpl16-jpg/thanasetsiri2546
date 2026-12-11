@@ -1287,7 +1287,7 @@ html.mb #mbpCyc .mb-p-fld{display:none;}
             <label>ถึง <input type="date" id="tpRTo" onchange="tpRosDraw()" style="width:140px;min-width:140px"></label>
             <label>ค้นหา <input type="search" id="tpRQ" placeholder="ทะเบียน / เลขบิล" oninput="tpRosDraw()" style="width:150px;min-width:150px"></label>
           </div>
-          <div class="brow" style="margin:8px 0"><button class="btn btn-gold" style="color:#fff" onclick="tpRosPrint()">🖨️ พิมพ์ / PDF</button><button class="btn btn-ghost" onclick="tpRosXlsx()">📊 ดาวน์โหลด Excel</button><button class="btn btn-ghost" onclick="tpRosReset()">ล้างตัวกรอง</button></div>
+          <div class="brow" style="margin:8px 0"><button class="btn btn-gold" style="color:#fff" onclick="tpRosPrint()">🖨️ พิมพ์ / PDF</button><label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:14px" title="ใบพิมพ์ไม่มี สถานะ · ผู้รับเงิน · คิวค่าบรรทุก · ค่าขนส่ง (ไม่มีผลกับ Excel)"><input type="checkbox" id="tpRCust" style="width:18px;height:18px;min-width:18px;margin:0"> ฉบับส่งลูกค้า</label><button class="btn btn-ghost" onclick="tpRosXlsx()">📊 ดาวน์โหลด Excel</button><button class="btn btn-ghost" onclick="tpRosReset()">ล้างตัวกรอง</button></div>
           <div id="tpRos"></div>
         </div>
         <div class="card">
@@ -15379,6 +15379,45 @@ function tpRosTable(rows, rate, click){
     +(T.bad?'<tr><td colspan="10" style="font-size:12px;color:#b91c1c;font-weight:700">⚠ มี '+T.bad+' แถวที่ตัวเลข/วันที่ผิดรูป (นับเป็น 0 / ไม่มีวันที่) — ยอดรวมอาจไม่ครบ ให้นำเข้าไฟล์ใหม่</td></tr>':'');
   return '<table class="tp-t tp-ros"><thead><tr>'+th+'</tr></thead><tbody>'+body+'</tbody><tfoot>'+foot+'</tfoot></table>';
 }
+/* ฉบับส่งลูกค้า (คุณหลิงสั่ง 11 ธ.ค. 69): ไม่ใส่ สถานะ/หมายเหตุ · ผู้รับเงิน · คิวค่าบรรทุก · ค่าขนส่ง ลงในเอกสารเลย (ไม่ใช่แค่ซ่อน) */
+function tpRosCustTable(rows){
+  var T=tpRosTot(rows.map(function(x){ return Object.assign({}, x, {fk:0}); }), 0), by=Object.create(null);
+  var body=rows.length ? rows.map(function(x){ var cut=x.per===TP_CUT, p=x.plate||'ไม่มีทะเบียน';
+    if(!cut){ var g=by[p]||(by[p]={t:0,k:0}); g.t++; g.k+=x.k; }
+    return '<tr'+(x._bad?' style="background:rgba(254,202,202,.7)"':cut?' style="background:rgba(254,226,226,.45)"':'')+'>'
+      +'<td class="nw">'+xsEsc(xsTh(x.wd))+(x.wt?' <span style="font-size:11px;color:#666;white-space:normal">'+xsEsc(x.wt)+'</span>':'')+'</td><td><b>'+xsEsc(x.plate)+'</b></td><td>'+xsEsc(x.sup)+'</td><td>'+xsEsc(x.bill||'ไม่มี')+'</td>'
+      +'<td class="r">'+xsN(x.k)+'</td><td class="nw">'+(x.rd?xsEsc(xsTh(x.rd)):'–')+'</td><td>'+xsEsc(x.per)+'</td></tr>'; }).join('')
+    : '<tr><td colspan="7" style="text-align:center;color:#888">ไม่มีเที่ยวตามตัวกรองนี้</td></tr>';
+  var foot=T.err ? '<tr><th colspan="7" style="color:#b91c1c">⚠ คำนวณยอดรวมไม่ได้ — มีตัวเลขใหญ่ผิดปกติในข้อมูล</th></tr>'
+    : '<tr><th colspan="4">รวม'+(T.xt?' (ไม่นับตัดออก)':'')+' '+xsN(T.t,0)+' เที่ยว</th><th class="r">'+xsN(T.k)+'</th><th colspan="2"></th></tr>'
+      +(T.xt?'<tr><td colspan="7" style="font-size:12px;color:#b91c1c">ตัดออก '+T.xt+' เที่ยว · คิวจ่าย '+xsN(T.xk)+' — ไม่นับในรวม</td></tr>':'')
+      +(T.bad?'<tr><td colspan="7" style="font-size:12px;color:#b91c1c;font-weight:700">⚠ มี '+T.bad+' แถวที่ตัวเลข/วันที่ผิดรูป — ยอดรวมอาจไม่ครบ</td></tr>':'');
+  var h='<table class="tp-t"><thead><tr><th>วันชั่ง</th><th>ทะเบียน</th><th>ท่าทราย</th><th>บิลท่า</th><th class="r">คิวจ่าย</th><th>หน้างานรับ</th><th>งวด</th></tr></thead><tbody>'+body+'</tbody><tbody class="sum">'+foot+'</tbody></table>';
+  var ps=Object.keys(by).sort(function(a,b){ return a.localeCompare(b,'th'); });
+  if(T.err || ps.length<2) return h;
+  return h+'<h3>สรุปรายทะเบียน</h3><table class="tp-t" style="width:auto;min-width:300px"><thead><tr><th>ทะเบียน</th><th class="r">เที่ยว</th><th class="r">คิวจ่าย</th></tr></thead><tbody>'
+    +ps.map(function(p){ return '<tr><td><b>'+xsEsc(p)+'</b></td><td class="r">'+xsN(by[p].t,0)+'</td><td class="r">'+xsN(xsR2(by[p].k))+'</td></tr>'; }).join('')
+    +'</tbody><tbody class="sum"><tr><th>รวม</th><th class="r">'+xsN(T.t,0)+'</th><th class="r">'+xsN(T.k)+'</th></tr></tbody></table>';
+}
+function tpRosCustWarn(D){   /* เตือนคนพิมพ์: อยู่ในแถบปุ่มของหน้าพิมพ์ (.bar) เห็นบนจอ ไม่ติดกระดาษ/PDF */
+  var a=[], nx=D.rows.filter(function(x){ return x.per===TP_CUT; }).length;
+  if(D.f.fp) a.push('ตอนนี้กรองไว้แค่คนรับเงินคนเดียว ใบนี้ไม่ใช่ทุกคัน และในใบไม่ได้บอกไว้ — ถ้าจะส่งครบ ปิดหน้านี้ แล้วเลือก "ทุกคน"');
+  if(nx) a.push('มีเที่ยวที่ตัดออก '+nx+' เที่ยว ลูกค้าจะเห็นด้วย — ถ้าไม่ต้องการ ปิดหน้านี้ แล้วเลือกงวด "ทั้งหมด ไม่รวมตัดออก" หรือเลือกงวดเดียว');
+  if(D.changed) a.push('ตัวกรองบนหน้าจอเปลี่ยนระหว่างโหลด — ใบนี้ใช้ค่าตอนกดปุ่มพิมพ์');
+  return a.length ? '<div style="margin-top:8px;padding:8px 10px;border:1px solid #fca5a5;background:#fee2e2;color:#991b1b;border-radius:6px;font-size:13px"><b>⚠️ ดูก่อนส่งลูกค้า</b> (กล่องนี้ไม่ติดไปในใบพิมพ์)<br>'+a.map(xsEsc).join('<br>')+'</div>' : '';
+}
+function tpRosCustHtml(D, short){   /* หัวเอกสารไม่บอกว่ากรองผู้รับเงินไว้ · ไม่มีกล่อง "ค่าทรายจ่ายในงวด…" */
+  var rd=D.rows.filter(function(x){ return x.per!==TP_CUT && x.rd; }).map(function(x){ return x.rd; }).sort(), bad=tpRosBadMsg(D.all);
+  return '<!doctype html><html lang="th"><head><meta charset="utf-8"><title>'+xsEsc('รายละเอียดเที่ยวขนส่งทราย '+short)+'</title><style>'
+    +'body{font-family:Sarabun,"TH Sarabun New",Tahoma,sans-serif;font-size:13px;color:#111;margin:14px}h2{margin:0 0 2px;font-size:19px}h3{margin:14px 0 4px;font-size:15px}'
+    +'.sub{color:#555;font-size:12px;margin-bottom:6px}table.tp-t{border-collapse:collapse;width:100%}.tp-t th,.tp-t td{border:1px solid #bbb;padding:2px 5px;vertical-align:top;overflow-wrap:anywhere}.tp-t .nw,.tp-t th{white-space:nowrap}.tp-t thead th{background:#eee}.tp-t .sum th{background:#f6f6f6}'
+    +'.r{text-align:right}.bar{margin-bottom:10px}@page{size:A4;margin:10mm}@media print{.bar{display:none}tr{break-inside:avoid}h3{break-after:avoid}thead{display:table-header-group}}'
+    +'*{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head><body><div class="bar"><button onclick="window.print()">🖨️ พิมพ์ / บันทึก PDF</button>'+tpRosCustWarn(D)+'</div>'
+    +'<h2>รายละเอียดเที่ยวขนส่งทราย โครงการ'+xsEsc(short)+'</h2><div class="sub">หจก.ธนเศรษฐ์ศิริ 2546 · '+xsEsc(tpRosDesc(Object.assign({}, D.f, {fp:''}), D.q))
+    +(rd.length && !D.f.from && !D.f.to ? ' · หน้างานรับ '+xsEsc(xsTh(rd[0])+' – '+xsTh(rd[rd.length-1])) : '')+'</div>'
+    +(bad?'<div class="sub" style="color:#b91c1c;font-weight:700">'+xsEsc(bad)+'</div>':'')
+    +tpRosCustTable(D.rows)+'<div class="sub" style="margin-top:12px">พิมพ์ '+xsEsc(xsTh(todayYMD()))+'</div></body></html>';
+}
 function tpRosNote(all, f, shown){   /* ดูงวด N: ค่าทรายจ่ายงวดนี้ แต่เป็นทรายงวดถัดไป (อยู่ในงวดถัดไป) */
   if(!tpPerNo(f.per)) return '';
   var shownSet=new Set(shown);
@@ -15455,12 +15494,17 @@ function tpRosFresh(){
   });
 }
 function tpRosPrint(){
+  var ce=document.getElementById('tpRCust'), cust=!!(ce && ce.checked);   /* ฉบับส่งลูกค้า: ใช้ค่าตอนกดปุ่ม */
   if(!TP.proj || !TP.docs.length){ uiAlert('ยังไม่มีข้อมูลให้พิมพ์'); return; }
   var w=window.open('','_blank'); if(!w){ uiAlert('เบราว์เซอร์บล็อกหน้าต่างใหม่ — อนุญาต pop-up แล้วกดอีกครั้ง'); return; }
   try{ w.document.body.innerHTML='<p style="font-family:sans-serif;padding:24px">กำลังโหลดข้อมูลล่าสุด…</p>'; }catch(e){}
   tpRosFresh().then(function(D){
     if(w.closed) return;
     var c=xsPtCfg(D.proj), short=(c && c.rep && c.rep.short) || D.proj;
+    if(cust){
+      w.document.open(); w.document.write(tpRosCustHtml(D, short)); w.document.close();
+      return;
+    }
     w.document.open(); w.document.write('<!doctype html><html lang="th"><head><meta charset="utf-8"><title>'+xsEsc('รายเที่ยว (รายคัน) '+short)+'</title><style>'
       +'body{font-family:Sarabun,"TH Sarabun New",Tahoma,sans-serif;font-size:13px;color:#111;margin:14px}h2{margin:0 0 2px;font-size:19px}'
       +'.sub{color:#555;font-size:12px;margin-bottom:6px}table.tp-t{border-collapse:collapse;width:100%}.tp-t th,.tp-t td{border:1px solid #bbb;padding:2px 5px;vertical-align:top}.tp-t thead th{background:#eee}.tp-t tfoot th{background:#f6f6f6}'
