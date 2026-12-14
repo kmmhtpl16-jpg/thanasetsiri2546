@@ -78,6 +78,40 @@ button,input,select,textarea{font:inherit; color:inherit}
 .tab[aria-selected="true"]{background:var(--ink); color:var(--bg)}
 .badge{background:var(--accent); color:var(--accent-ink); border-radius:999px; padding:0 7px; font-size:12px; font-weight:700; line-height:19px}
 .tab[aria-selected="true"] .badge{background:var(--bg); color:var(--ink)}
+/* เมนูใหม่ 14 ธ.ค. 69: เจ้าของ/แอดมิน — แถบล่างบนมือถือ + หน้าเมนูจัดกลุ่ม */
+.tab .tic{display:none}
+@media (max-width:899px){
+  body.bnav .tabs{position:fixed; left:0; right:0; bottom:0; z-index:40; background:var(--surface); border-top:1px solid var(--line);
+    padding:5px 4px calc(7px + env(safe-area-inset-bottom)); gap:2px; overflow:visible; box-shadow:0 -2px 10px rgba(31,26,21,.06)}
+  body.bnav .tab{flex:1 1 0; min-width:0; flex-direction:column; gap:0; padding:3px 2px 4px; border-radius:14px; font-size:11.5px; position:relative; color:var(--ink3)}
+  body.bnav .tab .tic{display:block; font-size:20px; line-height:28px}
+  body.bnav .tab[aria-selected="true"]{background:var(--surface2); color:var(--ink); font-weight:700}
+  body.bnav .tab .badge{position:absolute; top:0; left:calc(50% + 6px); font-size:11px; line-height:16px; padding:0 5px}
+  body.bnav .tab[aria-selected="true"] .badge{background:var(--accent); color:var(--accent-ink)}
+  body.bnav .tab .badge.warn{background:var(--warn); color:#fff}
+  body.bnav .toast{bottom:calc(88px + env(safe-area-inset-bottom))}
+  body.bnav .wrap{padding-bottom:calc(130px + env(safe-area-inset-bottom))}
+}
+@media print{ body.bnav .tabs{display:none!important} }
+#v-set[data-mode] #setNav, #scat-orph{display:none!important}
+#v-set[data-mode="menu"] .scat, #v-set[data-mode="menu"] #setBack{display:none!important}
+#v-set[data-mode="cat"] .scat:not(.cat-on), #v-set[data-mode="cat"] #setMenu{display:none!important}
+#v-set[data-mode="cat"] .scat.cat-on{margin-top:10px}
+.setback{display:inline-flex; align-items:center; gap:4px; border:0; background:none; color:var(--accent); font-weight:700; font-size:16px; padding:14px 2px 2px; cursor:pointer}
+.smenu{padding-top:4px}
+.sm-grp{font-size:13px; color:var(--ink3); font-weight:700; margin:16px 4px 6px}
+.sm-list{background:var(--surface); border:1px solid var(--line); border-radius:14px; overflow:hidden}
+.sm-it{display:flex; align-items:center; gap:12px; width:100%; border:0; border-top:1px solid var(--line); background:none; padding:12px 14px;
+  font:inherit; font-size:16px; color:var(--ink); text-align:left; cursor:pointer}
+.sm-it:first-child{border-top:0}
+.sm-it:active{background:var(--surface2)}
+.sm-ic{width:30px; height:30px; border-radius:9px; background:var(--surface2); display:grid; place-items:center; font-size:16px; flex:none}
+.sm-t{min-width:0; overflow:hidden; text-overflow:ellipsis}
+.sm-n{margin-left:auto; color:var(--ink3); font-size:13.5px; white-space:nowrap}
+.sm-ar{margin-left:auto; color:var(--ink3); font-size:20px; line-height:1}
+.sm-n+.sm-ar{margin-left:8px}
+.sm-red{color:#a33a3a}
+.smenu #setAdmNote{margin:16px 4px 0!important; font-size:13px; font-weight:500!important}
 
 .card{background:var(--surface); border:1px solid var(--line); border-radius:var(--r); box-shadow:var(--shadow)}
 .pad{padding:16px}

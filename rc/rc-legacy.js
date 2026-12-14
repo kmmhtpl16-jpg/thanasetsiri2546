@@ -574,7 +574,7 @@ function lgNavCheck() {
       if (!lgNavWho()) return;
       if (lgSaving()) { toast('กำลังบันทึกอยู่ รอสักครู่แล้วกดอีกครั้ง'); return false; }
       if (PRV.on) { RC.nav.save(t.tag).then(function () { location.reload(); }); return; }   /* อยู่ในโหมดลองดูหน้าจอคนขับ → โหลดใหม่ด้วยข้อมูลจริงก่อน */
-      if (t.k === 'req') { if (isOwner(me)) { go('set'); if (LG_SET_ON) RCOwner.focusReq(t.id); } return; }
+      if (t.k === 'req') { if (isOwner(me)) { SETCAT = 'devBlock'; go('set'); if (LG_SET_ON) RCOwner.focusReq(t.id); } return; }
       lgNavJob(t, 0, tab);
     };
     if (t.k === 'req' && !isOwner(PRV.on ? PRV.real : me)) return;
@@ -2129,9 +2129,9 @@ function prvExit(){
   /* ของที่กดเล่นไว้ยังอยู่ในหน่วยความจำ — ดึงของจริงมาทับให้หมดทุกตาราง */
   setBusy(true);
   bootstrap().then(function(){
-    go("set"); toast("กลับหน้าจอเจ้าของแล้ว · ดึงข้อมูลจริงมาใหม่เรียบร้อย");
+    SETCAT="prvBlock"; go("set"); toast("กลับหน้าจอเจ้าของแล้ว · ดึงข้อมูลจริงมาใหม่เรียบร้อย");
   }).catch(function(){
-    go("set"); toast("กลับมาแล้ว แต่ดึงข้อมูลใหม่ไม่สำเร็จ — กด \"ดึงข้อมูลล่าสุดจากคลาวด์\" อีกครั้ง");
+    SETCAT="prvBlock"; go("set"); toast("กลับมาแล้ว แต่ดึงข้อมูลใหม่ไม่สำเร็จ — กด \"ดึงข้อมูลล่าสุดจากคลาวด์\" อีกครั้ง");
   }).then(function(){ setBusy(false); });
 }
 /* ช่องเลือกคน — ไม่เอาเจ้าของคนอื่น เพราะหน้าจอเหมือนของตัวเองอยู่แล้ว */
@@ -2152,7 +2152,8 @@ function tabsFor(){
   /* แอดมินไม่มีแท็บ "รอใส่ราคา" กับ "สมุดราคางาน" เพราะสองหน้านั้นคือการใส่ราคาล้วนๆ
      ตัดออกไปเลยดีกว่าปล่อยให้เข้าไปแล้วกดอะไรไม่ได้สักปุ่ม */
   if(isAdmin(me)) return [["today","วันนี้"],["jobs","งานทั้งหมด"],["ofuel","ค่าน้ำมัน"],["month","สรุปสิ้นเดือน"],["set","ตั้งค่า"]];
-  return [["wait","รอใส่ราคา"],["today","วันนี้"],["jobs","งานทั้งหมด"],["ofuel","ค่าน้ำมัน"],["rates","สมุดราคางาน"],["month","สรุปสิ้นเดือน"],["set","ตั้งค่า"]];
+  /* เมนูใหม่ 14 ธ.ค. 69 (คุณหลิง: ลดความทับซ้อน) — สมุดราคางาน/สรุปสิ้นเดือน อยู่ใน "เมนู" */
+  return [["wait","รอใส่ราคา"],["today","วันนี้"],["jobs","งานทั้งหมด"],["ofuel","ค่าน้ำมัน"],["set","ตั้งค่า"]];
 }
 function enterApp(){
   $("loginView").classList.add("hidden");
@@ -2161,12 +2162,17 @@ function enterApp(){
   $("meAvatar").textContent=initials(me.name);
   go(isOwner(me) ? (waiting().length?"wait":"today") : (isAdmin(me) ? "today" : "home"));
 }
+/* แถบล่าง (มือถือ) ของเจ้าของ/แอดมิน — ไอคอน + ชื่อสั้น · คนขับใช้แถบเดิม */
+var TAB_IC={wait:"💰",today:"📅",jobs:"📋",ofuel:"⛽",month:"📊",set:"☰"};
+var TAB_SHORT={ofuel:"น้ำมัน",month:"สรุปเดือน",set:"เมนู"};
 function buildTabs(){
   var el=$("tabs"); el.innerHTML="";
+  var staff=isStaff(me); document.body.classList.toggle("bnav", staff);
   tabsFor().forEach(function(t){
     var b=document.createElement("button");
     b.className="tab"; b.setAttribute("role","tab"); b.dataset.k=t[0];
-    b.appendChild(document.createTextNode(t[1]));
+    if(staff && TAB_IC[t[0]]){ var ic=document.createElement("span"); ic.className="tic"; ic.setAttribute("aria-hidden","true"); ic.textContent=TAB_IC[t[0]]; b.appendChild(ic); }
+    b.appendChild(document.createTextNode(staff && TAB_SHORT[t[0]] ? TAB_SHORT[t[0]] : t[1]));
     if(t[0]==="wait"){
       var n=waiting().length;
       if(n){ var s=document.createElement("span"); s.className="badge"; s.textContent=n; b.appendChild(s); }
@@ -2175,8 +2181,8 @@ function buildTabs(){
       var ns=suspectCount();
       if(ns){ var w=document.createElement("span"); w.className="badge warn"; w.textContent="⚠️"+ns; w.title="พิกัดน่าสงสัย "+ns+" งาน"; b.appendChild(w); }
     }
-    b.setAttribute("aria-selected", t[0]===tab?"true":"false");
-    b.onclick=function(){ go(t[0]); };
+    b.setAttribute("aria-selected", (t[0]===tab || (t[0]==="set" && setInMenu(tab)))?"true":"false");
+    b.onclick=function(){ if(t[0]==="set") SETCAT=null; go(t[0]); };
     el.appendChild(b);
   });
 }
@@ -2186,7 +2192,82 @@ function go(k){
   var vs=document.querySelectorAll(".view");
   for(var i=0;i<vs.length;i++) vs[i].classList.add("hidden");
   var v=$("v-"+k); if(v) v.classList.remove("hidden");
+  if(k!=="set") SETCAT=null;   /* ออกจากเมนูแล้ว หมวดที่เปิดไว้ไม่ค้าง — กลับมาทางไหนก็เจอหน้าเมนู เว้นแต่ทางเข้านั้นตั้งหมวดเอง */
+  if(v && setInMenu(k)) setBackLink(v);
   buildTabs(); render(); window.scrollTo(0,0);
+}
+/* ---------- เมนู (หน้าตั้งค่าเดิม) จัดกลุ่ม กดทีละเรื่อง (14 ธ.ค. 69) ----------
+   คุณหลิง: "หัวข้อที่ไม่ได้เปิดใช้ ให้ซ่อนไว้ ไม่ต้องแผ่แบบนี้" · ของข้างในแต่ละหมวดเหมือนเดิมทุกอย่าง เปลี่ยนแค่ทางเข้า
+   หมวดไหนแสดงได้ ยังตัดสินโดย renderSettings/lgDevBlock เดิม (ซ่อน = ไม่มีในเมนู) → สิทธิ์เหมือนเดิม */
+var SETCAT=null;
+var SMENU=[
+  ["งานประจำ",[["tab:rates","📖","สมุดราคางาน"],["tab:month","📊","สรุปสิ้นเดือน"]]],
+  ["คนและรถ",[["empBlock"],["scat-truck"],["devBlock"],["prvBlock"]]],
+  ["ราคาและสถานที่",[["scat-base"],["rvBlock"],["scat-place"],["scat-mat"]]],
+  ["ตรวจและระบบ",[["jrBlock"],["trashBlock"],["scat-data+scat-help","🔄","ข้อมูล · คู่มือ"],["frzBlock"]]]
+];
+function setInMenu(k){ return !!(me && isOwner(me) && (k==="rates" || k==="month")); }
+function setBackLink(v){
+  if(v.querySelector(":scope > .setback")) return;
+  var a=document.createElement("button"); a.type="button"; a.className="setback"; a.textContent="‹ เมนู";
+  a.onclick=function(){ SETCAT=null; go("set"); };
+  v.insertBefore(a, v.firstChild);
+}
+function setOpen(id){ SETCAT=id; if(tab!=="set") go("set"); else { setMenuPaint(); window.scrollTo(0,0); } }
+function setMenuPaint(){
+  var v=$("v-set"); if(!v || !isStaff(me)) return;
+  var m=$("setMenu");
+  if(!m){ m=document.createElement("div"); m.id="setMenu"; m.className="smenu"; v.insertBefore(m, $("setNav")); }
+  var bk=$("setBack");
+  if(!bk){ bk=document.createElement("button"); bk.type="button"; bk.id="setBack"; bk.className="setback"; bk.textContent="‹ เมนู";
+    bk.onclick=function(){ SETCAT=null; setMenuPaint(); window.scrollTo(0,0); }; v.insertBefore(bk, m); }
+  Array.prototype.forEach.call(v.querySelectorAll(".scat.cat-on"), function(x){ x.classList.remove("cat-on"); });
+  var vis=function(id){ var s=$(id); return s && !s.classList.contains("hidden") ? s : null; };
+  if(SETCAT){
+    var any=false;
+    SETCAT.split("+").forEach(function(id){ var s=vis(id); if(s){ s.classList.add("cat-on"); any=true; } });
+    if(any){ v.setAttribute("data-mode","cat"); return; }
+    SETCAT=null;   /* หมวดนี้ไม่มีสิทธิ์/ถูกซ่อน → กลับหน้าเมนู */
+  }
+  v.setAttribute("data-mode","menu");
+  var h="";
+  SMENU.forEach(function(g){
+    var rows="";
+    g[1].forEach(function(it){
+      var key=it[0], ic=it[1], label=it[2], n="";
+      if(key.indexOf("tab:")===0){ if(!setInMenu(key.slice(4))) return; }
+      else {
+        var s=null; key.split("+").some(function(id){ s=vis(id); return !!s; }); if(!s) return;
+        ic=ic||s.getAttribute("data-ic"); label=label||String(s.getAttribute("data-t")||"").replace(/ \(.*\)$/,"");
+        var ne=s.querySelector(".scat-n"); n=ne?ne.textContent:"";
+      }
+      rows+='<button type="button" class="sm-it'+(key==="frzBlock"?' sm-red':'')+'" data-open="'+esc(key)+'"><span class="sm-ic" aria-hidden="true">'+esc(ic)+'</span>'+
+            '<span class="sm-t">'+esc(label)+'</span>'+(n?'<span class="sm-n">'+esc(n)+'</span>':'')+'<span class="sm-ar" aria-hidden="true">›</span></button>';
+    });
+    if(rows) h+='<div class="sm-grp">'+esc(g[0])+'</div><div class="sm-list">'+rows+'</div>';
+  });
+  var note=$("setAdmNote"); if(note && note.parentNode===m) v.insertBefore(note, m);   /* ย้ายออกก่อนวาดใหม่ ไม่งั้นหายไปกับ innerHTML */
+  m.innerHTML=h;
+  if(note) m.appendChild(note);
+  Array.prototype.forEach.call(m.querySelectorAll("[data-open]"), function(b){
+    b.onclick=function(){ var k=b.getAttribute("data-open"); if(k.indexOf("tab:")===0) go(k.slice(4)); else setOpen(k); };
+  });
+  /* ตัวเลขบนหัวหมวดบางอัน (เช่น รออนุมัติ) มาทีหลังจากโหลดเสร็จ → ตามไปแก้ป้ายในเมนูด้วย */
+  if(!v._smObs){
+    v._smObs=new MutationObserver(setMenuCounts);
+    Array.prototype.forEach.call(v.querySelectorAll(".scat-n"), function(n){ v._smObs.observe(n,{childList:true, characterData:true, subtree:true}); });
+  }
+}
+function setMenuCounts(){
+  var m=$("setMenu"); if(!m) return;
+  Array.prototype.forEach.call(m.querySelectorAll("[data-open]"), function(b){
+    var k=b.getAttribute("data-open"); if(k.indexOf("tab:")===0) return;
+    var s=$(k.split("+")[0]), ne=s && s.querySelector(".scat-n"), t=ne ? ne.textContent : "";   /* ป้ายตัวเลขใช้หมวดแรกของแถว */
+    var el=b.querySelector(".sm-n");
+    if(!t){ if(el) el.remove(); return; }
+    if(!el){ el=document.createElement("span"); el.className="sm-n"; b.insertBefore(el, b.querySelector(".sm-ar")); }
+    if(el.textContent!==t) el.textContent=t;
+  });
 }
 
 /* ---------- รูป ---------- */
@@ -6356,7 +6437,7 @@ function renderPendBanner(){
     '<div class="hint" style="margin:4px 0 10px">'+esc(p.map(function(x){ return x.name||"(ยังไม่มีชื่อ)"; }).join(" · ")) +
     ' — เข้ามาแล้วแต่ยังบันทึกงานไม่ได้จนกว่าจะกดเปิด</div>' +
     '<button class="btn primary" id="pendGo">ไปหน้าตั้งค่า</button></div>';
-  $("pendGo").onclick=function(){ go("set"); };
+  $("pendGo").onclick=function(){ SETCAT="empBlock"; go("set"); };
 }
 /* =============== เก็บกวาดรูปกำพร้าในถัง ===============
    Why ต้องระวังเป็นพิเศษ: นี่คือปุ่มลบไฟล์ถาวร และรูปพวกนี้คือบิลที่ลูกค้าเซ็นรับของ
@@ -7039,7 +7120,7 @@ function render(){
   if(tab==="jobs")  renderJobs();
   if(tab==="rates") renderRates();
   if(tab==="month") renderMonth();
-  if(tab==="set"){ renderSettings(); foldInit(); }
+  if(tab==="set"){ renderSettings(); foldInit(); setMenuPaint(); }
   if(tab==="fuel")  renderFuel();
   if(tab==="ofuel") renderOwnerFuel();
 }
