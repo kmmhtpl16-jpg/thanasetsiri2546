@@ -5503,15 +5503,16 @@ function renderWait(){
       var rs=(typeof rvc!=="undefined" && rvc) ? rvc.state() : null;
       var v=parseFloat(pin.value)||0, m=mSel.value, u=r.unit||"เที่ยว";
       if(v===r.price && m===u) return null;
+      if(isFlat(v, m)) return null;   /* [stated 14 ธ.ค. 69 คุณหลิง] วันลงงานทั่วไป + ออกส่งของ/รับหินใกล้ๆ = ได้เหมา 50 ถูกต้องแล้ว ไม่ต้องเตือน */
       if(rs && rs.kind==="round" && rs.used && rs.rounds>0 && m==="เที่ยว" && u==="เที่ยว" && r.price===rs.rate && v===rs.rounds*rs.rate) return null;   /* ราคา = รอบ × ราคาต่อรอบของชื่องาน จริง */
-      var K=!!(rs && rs.used && (rs.kind==="book" || (rs.kind==="round" && m==="เที่ยว"))) || isFlat(v, m);   /* ตรงกับเงื่อนไขเขียนสมุดใน ok.onclick: ใช้ปุ่มเรต = ไม่ทับ · งานรอบ = จำราคาต่อรอบ */
+      var K=!!(rs && rs.used && (rs.kind==="book" || (rs.kind==="round" && m==="เที่ยว")));   /* ตรงกับเงื่อนไขเขียนสมุดใน ok.onclick: ใช้ปุ่มเรต = ไม่ทับ · งานรอบ = จำราคาต่อรอบ */
       return {r:r, v:v, m:m, u:u, keep:K, rnd:(rs && rs.kind==="round" && rs.used && m==="เที่ยว") ? rs.rate : null, key:v+"|"+m+"|"+lbl+"|"+(K ? "keep" : "book")+"|"+r.price+"|"+u};   /* ราคาในสมุดเปลี่ยนระหว่างกด (อีกเครื่องแก้) = ต้องกดสองครั้งใหม่ */
     }
     function paintMis(){
       var x=bookMis();
       pw.classList.toggle("hidden", !x);
       pw.innerHTML = x ? ('⚠️ <b>ราคาในช่อง '+baht(x.v)+' บาท/'+esc(x.m)+' ไม่ตรงกับราคาของชื่องาน</b> "'+esc(x.r.label)+'" = <b>'+baht(x.r.price)+' บาท/'+esc(x.u)+'</b>'+
-        '<br>'+(x.rnd!=null ? 'สมุดจำราคาต่อรอบ '+baht(x.rnd)+' บาท' : isFlat(x.v, x.m) ? 'เป็นค่าเที่ยวเหมาของวันนี้ ราคาของชื่องานในสมุดไม่เปลี่ยน' : x.keep ? 'ราคาของชื่องานในสมุดไม่เปลี่ยน' : 'ถ้ายืนยัน ราคาของชื่องานนี้ในสมุดจะเปลี่ยนเป็น '+baht(x.v)+' บาท/'+esc(x.m)+' ด้วย')+
+        '<br>'+(x.rnd!=null ? 'สมุดจำราคาต่อรอบ '+baht(x.rnd)+' บาท' : x.keep ? 'ราคาของชื่องานในสมุดไม่เปลี่ยน' : 'ถ้ายืนยัน ราคาของชื่องานนี้ในสมุดจะเปลี่ยนเป็น '+baht(x.v)+' บาท/'+esc(x.m)+' ด้วย')+
         ' · ตรวจแล้วกด "ยืนยันราคา" สองครั้ง') : "";
       if(ok && ok.getAttribute("data-mis") && (!x || ok.getAttribute("data-mis")!==x.key)){ ok.removeAttribute("data-mis"); ok.textContent="ยืนยันราคา"; }
     }
@@ -5520,7 +5521,12 @@ function renderWait(){
        Why แยกสองกรณี: การ "เลือก" คือเจตนาชัดว่าจะเอาราคานั้น ส่วนการพิมพ์อาจแค่แก้ตัวสะกด */
     function suggest(picked){
       var lbl=nf.get(), r = picked || findRate(j.type, lbl);
-      if(r){
+      var fl = (typeof flatW==="number" && flatW>0);   /* วันลงงานทั่วไป = ค่าเที่ยวเหมา เลือกชื่องานแล้วราคายังเป็นเหมา (14 ธ.ค. 69) */
+      if(r && fl){
+        sug.innerHTML='วันนี้ '+esc(emp(j.emp).name)+' ลงงานทั่วไปด้วย → <b>ค่าเที่ยวเหมา '+baht(flatW)+' บาท</b> (ใส่ให้แล้ว กดยืนยันได้เลย) · ชื่องานนี้ปกติ '+baht(r.price)+' บาท/'+esc(r.unit||"เที่ยว");
+        pin.value=flatW; mSel.value="เที่ยว";
+      }
+      else if(r){
         var w=rateWhat(r);
         sug.textContent="เคยคิดงานนี้ไว้ "+baht(r.price)+" บาท/"+(r.unit||"เที่ยว") +
                         (w?" · ปกติ "+w:"") + " (แก้ล่าสุด "+fmtDate(r.at)+")";
@@ -5602,7 +5608,7 @@ function renderWait(){
         /* จำสินค้า/ปลายทางของงานนี้ไว้ด้วย ครั้งหน้าในช่องเลือกจะได้รู้ว่างานนี้คืองานอะไร */
         /* [3 พ.ย. 2569] ราคาจากปุ่มเรตใหม่ ห้ามเขียนทับราคาเดิมในสมุด (เคยดันขี้ปูน 200→250 · วังป่าวังแข้ 100→200 เงียบๆ) */
         if(r){ if(!(rvs.used && rvs.kind!=="round") && !isFlat(v, m)){ r.price=bookP; r.unit=m; r.at=today(); } if(j.mat) r.mat=j.mat; if(j.dest) r.dest=j.dest; }
-        else DB.rate.push({id:uid("r"), type:j.type, label:j.label, price:bookP, unit:m, at:today(),
+        else if(!isFlat(v, m)) DB.rate.push({id:uid("r"), type:j.type, label:j.label, price:bookP, unit:m, at:today(),   /* ชื่องานใหม่ในวันเหมา: ไม่จำ 50 เป็นราคาประจำชื่องาน (14 ธ.ค. 69) */
                            mat:j.mat||"", dest:j.dest||""});
       }
       save(); toast("ใส่ค่าเที่ยวแล้ว "+baht(payOf(j))+" บาท"); go("wait");
