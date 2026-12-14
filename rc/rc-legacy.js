@@ -1685,10 +1685,35 @@ function isAdmin(e){ return !!e && e.role==="admin"; }
 function isStaff(e){ return !!e && (e.role==="owner" || e.role==="admin"); }
 function roleLabel(r){ return r==="owner" ? "เจ้าของ" : (r==="admin" ? "แอดมิน" : "คนขับ"); }
 function rolePill(r){  return r==="owner" ? "t2"      : (r==="admin" ? "t3"     : "t1"); }
+/* [stated 14 ธ.ค. 69 คุณหลิง: "จัดรูปแบบชื่องานให้เหมือนกัน"] ชื่องานที่พิมพ์ใหม่ = ช่องว่างตัวเดียว + เว้นวรรครอบขีด " - "
+   ขีดระหว่างตัวเลขสองตัวไม่แตะ (ทะเบียนรถ 85-1056 · 6-10 ล้อ) · ใช้กับชื่อที่พิมพ์ใหม่ในหน้ารอใส่ราคาและช่องเพิ่มราคางานเท่านั้น (แก้ชื่อในสมุด = เจ้าของพิมพ์เอง ไม่จัดให้) ชื่อเดิมในสมุดไม่เปลี่ยนเอง */
+function jnFmt(x){
+  var s=String(x||"").replace(/\s+/g," ").trim();
+  return s.replace(/\s*[-–—]\s*/g, function(m, at, all){
+    var a=all.charAt(at-1), b=all.charAt(at+m.length);
+    if(/[0-9]/.test(a) && /[0-9]/.test(b) && m.length===1) return m;
+    if(m.length===1 && all.slice(at-2, at+5)==="ไป-กลับ") return m;   /* คำว่า ไป-กลับ ไม่ใช่ขีดคั่นต้นทาง-ปลายทาง */
+    if(!a || !b) return m.trim();
+    if(!/[\u0E00-\u0E7F]/.test(a) && !/[\u0E00-\u0E7F]/.test(b)) return m;   /* ไม่มีอักษรไทยติดขีด (รหัส ABC-123 · 6 - 10) = ไม่แตะ */
+    return " - ";
+  });
+}
 function findRate(type,label){
   var L=(label||"").trim(); if(!L) return null;
   for(var i=0;i<DB.rate.length;i++){ var r=DB.rate[i]; if(r.type===type && r.label.trim()===L) return r; }
   return null;
+}
+/* ใช้เฉพาะตอน "พิมพ์ชื่องาน" (ช่องพิมพ์ชื่อใหม่ · เพิ่มราคางาน) — findRate ยังตรงเป๊ะเหมือนเดิม เพราะที่อื่นใช้ตั้งราคาอัตโนมัติ
+   ตรงเป๊ะก่อน · ไม่เจอค่อยเทียบแบบไม่สนช่องว่าง/ตัวพิมพ์ (พิมพ์ "น้ำโสม-ร้านค้า" ต้องเจอ "น้ำโสม - ร้านค้า" ไม่กลายเป็นชื่อซ้ำ)
+   คืน {hit, n} — n>1 = คล้ายหลายชื่อ (กำกวม) ห้ามเดา ห้ามเพิ่มชื่อใหม่ */
+/* คีย์เทียบชื่อ: จัดรูปแบบก่อน (ขีด – — → -) แล้วตัดช่องว่าง/ตัวพิมพ์ — "ก–ข" กับ "ก - ข" = ชื่อเดียวกัน */
+function jnKey(x){ return jnNorm(jnFmt(x).replace(/[–—]/g,"-")); }
+function rateLoose(type,label){
+  var ex=findRate(type,label); if(ex) return {hit:ex, n:1};
+  var L=(label||"").trim(); if(!L) return {hit:null, n:0};
+  var N=jnKey(L), hit=null, n=0;
+  for(var k=0;k<DB.rate.length;k++){ var x=DB.rate[k]; if(x.type===type && jnKey(x.label)===N){ hit=x; n++; } }
+  return {hit: n===1 ? hit : null, n:n};
 }
 /* รายชื่องานเดิมสำหรับช่องเลือก — เรียงตามตัวอักษรไทย (เจ้าของสั่ง 2 พ.ย. 2569 · เดิมเรียงตามจำนวนครั้งที่ใช้ หายาก)
    ยังนับ "ใช้ n ครั้ง" ไว้โชว์ท้ายชื่อเหมือนเดิม
@@ -1782,7 +1807,9 @@ function guessRate(j){
 /* [stated 3 พ.ย. 2569] ช่องค้นหาชื่องาน — พิมพ์แล้วกรองรายการในช่องเลือก (หลายคำ = ต้องเจอทุกคำ ไม่สนช่องว่าง/ตัวพิมพ์)
    setType(t) = เปลี่ยนประเภทงานในฟอร์มแก้ไขแล้วรายชื่อเปลี่ยนตาม (เดิมค้างรายชื่อของประเภทเก่า ชื่องานที่ต้องการเลยไม่โผล่) */
 function jnNorm(x){ return String(x||"").toLowerCase().replace(/\s+/g,""); }
-function jobNameField(type, initial, caption){
+/* loose=true (เฉพาะหน้ารอใส่ราคา 14 ธ.ค. 69): ชื่อที่พิมพ์ต่างแค่ช่องว่าง/ขีด = ชื่อเดิมในสมุด · ชื่อใหม่จัดรูปแบบ jnFmt · กำกวม = ห้ามบันทึก
+   ไม่ส่ง loose (หน้าแก้ไขงานที่ยืนยันราคาแล้ว) = พฤติกรรมเดิมทุกอย่าง */
+function jobNameField(type, initial, caption, loose){
   var box=document.createElement("label"); box.className="f";
   var cap=document.createElement("span"); cap.textContent=caption; box.appendChild(cap);
   var q=document.createElement("input");
@@ -1839,10 +1866,13 @@ function jobNameField(type, initial, caption){
     list.forEach(function(y){ if(y.r.label===sel.value) hit=y.r; });
     if(cb) cb(hit);
   };
-  inp.oninput=function(){ cur=inp.value.trim(); if(cb) cb(findRate(type, inp.value)); };
+  inp.oninput=function(){ cur=inp.value.trim(); if(cb) cb(loose ? rateLoose(type, inp.value).hit : findRate(type, inp.value)); };
   return {
     box: box,
-    get: function(){ return (sel.value==="__new" ? inp.value : sel.value).trim(); },
+    /* ชื่อที่พิมพ์ใหม่: ถ้าตรงชื่อเดิมในสมุดแบบไม่สนช่องว่าง = ใช้ชื่อเดิม (ไม่เกิดชื่อซ้ำ) · ไม่ตรง = จัดรูปแบบ jnFmt */
+    get: function(){ if(sel.value!=="__new" || !loose) return (sel.value==="__new" ? inp.value : sel.value).trim(); var lo=rateLoose(type, inp.value); return lo.hit ? lo.hit.label.trim() : jnFmt(inp.value); },
+    /* ชื่อที่พิมพ์คล้ายหลายชื่อในสมุด (ต่างกันแค่ช่องว่าง) = ให้เลือกจากรายการ ไม่บันทึกเป็นชื่อใหม่ */
+    ambig: function(){ return !!loose && sel.value==="__new" && rateLoose(type, inp.value).n>1; },
     set: function(label){
       var L=(label||"").trim(); if(!L) return false;
       if(!list.some(function(x){ return x.r.label===L; })) return false;
@@ -5273,9 +5303,11 @@ function rvCard(j, setPrice){
     } else if(st.kind==="far"){
       h+=line("ระยะขาไปส่ง", kmTxt(st.leg.km)+" กม.")+'<div class="hint">ไกลเกินตาราง (เกิน '+rv2().bands[rv2().bands.length-1].to+' กม.) — ใส่ราคาเอง</div>';
     } else if(st.kind==="book"){
-      h+='<div class="hint">งานนี้มีราคาในสมุดแล้ว <b>'+baht(st.rate.price)+' บาท</b> · เรตใหม่คิดได้ '+baht(st.newp)+(st.newp>st.rate.price?' (แพงกว่า)':' (เท่ากัน)')+' → <b>ใช้ราคาเดิม</b></div>'+
-         /* [stated 11 พ.ย. 2569 เจ้าของ: "ก่อนหน้านี้กล่องแสดงราคาใหม่มาเลย ให้ฉันกดยืนยัน · อันนี้ต้องแก้เป็นราคาใหม่เองทุกครั้ง"] เรตใหม่แพงกว่าสมุด = มีปุ่มกดใช้เรตใหม่ (ไม่เขียนทับสมุด — ดูบรรทัด r.price ใน confirm) */
-         (st.newp>st.rate.price ? useBtn(st.newp, 'ใช้ราคาเรตใหม่ '+baht(st.newp)) : '');
+      var bu=st.rate.unit||"เที่ยว";
+      h+='<div class="hint">ใช้ราคาของชื่องานนี้ <b>'+baht(st.rate.price)+' บาท/'+esc(bu)+'</b> (ใส่ในช่องค่าเที่ยวให้แล้ว)'+
+         (st.newp!=null ? ' · เรตตามระยะคิดได้ '+baht(st.newp)+(st.newp>st.rate.price?' (แพงกว่า)':st.newp<st.rate.price?' (ถูกกว่า)':' (เท่ากัน)') : '')+'</div>'+
+         /* [stated 11 พ.ย. 2569 เจ้าของ: "...ต้องแก้เป็นราคาใหม่เองทุกครั้ง"] + [14 ธ.ค. 69] เรตตามระยะไม่เท่าราคาชื่องาน = มีปุ่มกดใช้เอง (ไม่เขียนทับสมุด — ดูบรรทัด r.price ใน confirm) */
+         (st.newp!=null && st.newp!==st.rate.price ? useBtn(st.newp, 'ใช้เรตตามระยะ '+baht(st.newp)+' แทน') : '');
     } else if(st.kind==="nokm"){
       h+='<div class="hint">ยังไม่มีระยะทาง (พิกัดไม่ครบ) — ใส่ราคาเอง</div>';
     }
@@ -5290,7 +5322,7 @@ function rvCard(j, setPrice){
         var tot=rounds*st.rate;
         if(live()){
           t.innerHTML = rounds ? (rounds+' รอบ × '+baht(st.rate)+' = <b>'+baht(tot)+' บาท</b> (ใส่ในช่องค่าเที่ยวให้แล้ว)') : 'กรอกจำนวนรอบ แล้วระบบคูณให้';
-          setPrice(rounds ? tot : ""); used = rounds>0;
+          used = rounds>0; setPrice(rounds ? tot : "");   /* ตั้ง used ก่อน — setPrice → calc → กล่องเตือนอ่านสถานะนี้ */
         } else {
           t.innerHTML = rounds ? (rounds+' รอบ × '+baht(st.rate)+' = <b>'+baht(tot)+' บาท</b>') : 'กรอกจำนวนรอบ แล้วระบบคูณให้';
           bb.innerHTML = rounds ? useBtn(tot, 'ใช้ '+baht(tot)+' (เรตใหม่)') : '';
@@ -5305,7 +5337,7 @@ function rvCard(j, setPrice){
     box.querySelectorAll("[data-rvuse]").forEach(function(u){
       u.onclick=function(){
         var v=parseFloat(u.getAttribute("data-rvuse"))||0;
-        setPrice(v); used=true; toast("ใส่ "+baht(v)+" บาทแล้ว ตรวจแล้วกดยืนยัน");
+        used=true; setPrice(v); toast("ใส่ "+baht(v)+" บาทแล้ว ตรวจแล้วกดยืนยัน");
         var keep=rounds; paint(); if(keep!=null){ var n=box.querySelector("[data-rvn]"); if(n && !n.value) n.value=keep; }
       };
     });
@@ -5315,14 +5347,20 @@ function rvCard(j, setPrice){
     apply: function(label){
       st=rvSuggest(j, label); used=false;
       /* [stated 3 พ.ย. 2569 เจ้าของ: "เกือบทุกงานจ่ายแพงขึ้น"] งานที่มีราคาในสมุดแล้ว เรตใหม่ห้ามเสนอแพงกว่าราคาเดิม */
+      /* [stated 14 ธ.ค. 69 คุณหลิง: "เลือกชื่องานแล้วราคาเปลี่ยนตามเสมอ"] ชื่องานที่มีราคาในสมุด = ราคาของชื่องานชนะเสมอ
+         เดิม: เรตตามระยะถูกกว่าสมุด → เขียนทับช่องค่าเที่ยวเงียบๆ (ส่งบล็อก กุดจับ 57.4 กม. = ขั้น 46–70 = 250 ทับ 500 ของชื่องาน 13 ธ.ค.)
+         ตอนนี้: ช่องค่าเที่ยว = ราคาของชื่องาน (suggest()/guessRate เติมไว้แล้ว ไม่แตะซ้ำ) · เรตตามระยะเหลือเป็นปุ่มให้กดเองถ้าจะใช้ */
       var bk=findRate(j.type, label!=null ? label : j.label), bp=(st.kind==="band") ? st.price : (st.kind==="noplace" && st.band ? st.band.price : null);
-      if(bk && bk.price>0 && (bk.unit||"เที่ยว")==="เที่ยว" && bp!=null && bp>=bk.price) st={kind:"book", rate:bk, newp:bp};
+      if(bk && bk.price>0 && st.kind!=="round" && st.kind!=="off") st={kind:"book", rate:bk, newp:bp};
+      /* งานแบบรอบ: ราคาต่อรอบ = ราคาของชื่องานในสมุด (ถ้ามี · หน่วยเที่ยว) — ตารางรอบในหน้าตั้งค่าบอกแค่ว่าชื่อนี้คิดเป็นรอบ */
+      if(st.kind==="round" && bk && bk.price>0 && (bk.unit||"เที่ยว")==="เที่ยว") st.rate=bk.price;
       if(st.kind==="band" && live()){ setPrice(st.price); used=true; }
-      if(st.kind==="book" && live()){ setPrice(st.rate.price); }
       paint();
     },
     state: function(){ return {kind:st.kind, rate:st.rate, rounds:rounds, used:used}; },
-    off: function(){ st={kind:"off"}; paint(); }
+    off: function(){ st={kind:"off"}; paint(); },
+    /* เจ้าของพิมพ์ราคาเอง = ราคาไม่ได้มาจากปุ่มเรตแล้ว (ตอนยืนยันจะได้อัปเดตสมุดตามจริง และกล่องเตือนบอกถูก) */
+    unuse: function(){ if(used && (st.kind==="book" || st.kind==="band")){ used=false; paint(); } }
   };
 }
 /* ---------- เตือนช่วงค่าแรงในสรุปสิ้นเดือน (เจ้าของเท่านั้น) ---------- */
@@ -5394,7 +5432,7 @@ function renderWait(){
       sbr.appendChild(sbt); c.appendChild(sbr); c.appendChild(spn);
     }
     var form=document.createElement("div"); form.className="row"; form.style.alignItems="flex-end";
-    var nf=jobNameField(j.type, j.label, "ชื่องาน (เลือกงานเดิมแล้วราคาเด้งมาให้)");
+    var nf=jobNameField(j.type, j.label, "ชื่องาน (เลือกงานเดิมแล้วราคาเด้งมาให้)", true);
     var lab=nf.box; lab.style.flex="2"; lab.style.minWidth="210px";
     /* [stated 3 พ.ย. 2569] แก้ประเภทงานได้จากหน้ารอใส่ราคา (รับ/ส่ง/อื่นๆ) — เดิมต้องยืนยันราคาก่อนแล้วไปกดแก้ไข
        ยังไม่เขียนลงงานจนกดยืนยันราคา · ระหว่างนี้คำนวณราคาเสนอด้วยประเภทใหม่ชั่วคราว */
@@ -5451,6 +5489,31 @@ function renderWait(){
         (stopsPay(j) ? ' &nbsp;+ ค่าแวะ '+baht(stopsPay(j)) : '') + (wv ? ' &nbsp;+ ค่ารอ '+baht(wv) : '') +
         (per ? ' &nbsp;('+baht(pv)+' × '+q+' '+unitWord()+' = '+baht(base)+')' : '') +
         (n>0 ? ' &nbsp;+ ค้างคืน '+n+' × '+baht(rr)+' = '+baht(n*rr) : '');
+      paintMis();
+    }
+    /* [stated 14 ธ.ค. 69 คุณหลิง] ราคาในช่องไม่ตรงกับราคาของชื่องาน = เตือนชัดๆ ใต้ฟอร์ม + ปุ่มยืนยันต้องกดสองครั้ง (ยังแก้ราคาเองได้)
+       ไม่เตือน: ชื่องานยังไม่มีราคาในสมุด · งานคิดเป็นรอบที่ราคา = จำนวนรอบ × ราคาต่อรอบ
+       คีย์ยืนยันรวม "สมุดจะเปลี่ยนไหม" — ผลต่อสมุดเปลี่ยนหลังกดครั้งแรก = ต้องกดสองครั้งใหม่ */
+    var pw=document.createElement("div"); pw.className="hint hidden"; pw.style.cssText="width:100%; background:var(--warn-soft); border-radius:10px; padding:8px 10px; color:var(--ink)";
+    /* ราคาในช่อง = ค่าเที่ยวเหมาตามกติกา (วันนั้นลงงานทั่วไป) → เป็นราคาเฉพาะวัน ห้ามเขียนลงสมุดราคาของชื่องาน */
+    function isFlat(v, m){ return typeof flatW==="number" && flatW>0 && v===flatW && m==="เที่ยว"; }
+    function bookMis(){
+      var lbl=nf.get(); if(!lbl) return null;
+      var r=findRate(tSel ? tSel.value : j.type, lbl); if(!r || !(r.price>0)) return null;
+      var rs=(typeof rvc!=="undefined" && rvc) ? rvc.state() : null;
+      var v=parseFloat(pin.value)||0, m=mSel.value, u=r.unit||"เที่ยว";
+      if(v===r.price && m===u) return null;
+      if(rs && rs.kind==="round" && rs.used && rs.rounds>0 && m==="เที่ยว" && u==="เที่ยว" && r.price===rs.rate && v===rs.rounds*rs.rate) return null;   /* ราคา = รอบ × ราคาต่อรอบของชื่องาน จริง */
+      var K=!!(rs && rs.used && (rs.kind==="book" || (rs.kind==="round" && m==="เที่ยว"))) || isFlat(v, m);   /* ตรงกับเงื่อนไขเขียนสมุดใน ok.onclick: ใช้ปุ่มเรต = ไม่ทับ · งานรอบ = จำราคาต่อรอบ */
+      return {r:r, v:v, m:m, u:u, keep:K, rnd:(rs && rs.kind==="round" && rs.used && m==="เที่ยว") ? rs.rate : null, key:v+"|"+m+"|"+lbl+"|"+(K ? "keep" : "book")+"|"+r.price+"|"+u};   /* ราคาในสมุดเปลี่ยนระหว่างกด (อีกเครื่องแก้) = ต้องกดสองครั้งใหม่ */
+    }
+    function paintMis(){
+      var x=bookMis();
+      pw.classList.toggle("hidden", !x);
+      pw.innerHTML = x ? ('⚠️ <b>ราคาในช่อง '+baht(x.v)+' บาท/'+esc(x.m)+' ไม่ตรงกับราคาของชื่องาน</b> "'+esc(x.r.label)+'" = <b>'+baht(x.r.price)+' บาท/'+esc(x.u)+'</b>'+
+        '<br>'+(x.rnd!=null ? 'สมุดจำราคาต่อรอบ '+baht(x.rnd)+' บาท' : isFlat(x.v, x.m) ? 'เป็นค่าเที่ยวเหมาของวันนี้ ราคาของชื่องานในสมุดไม่เปลี่ยน' : x.keep ? 'ราคาของชื่องานในสมุดไม่เปลี่ยน' : 'ถ้ายืนยัน ราคาของชื่องานนี้ในสมุดจะเปลี่ยนเป็น '+baht(x.v)+' บาท/'+esc(x.m)+' ด้วย')+
+        ' · ตรวจแล้วกด "ยืนยันราคา" สองครั้ง') : "";
+      if(ok && ok.getAttribute("data-mis") && (!x || ok.getAttribute("data-mis")!==x.key)){ ok.removeAttribute("data-mis"); ok.textContent="ยืนยันราคา"; }
     }
     /* picked = เจ้าของเพิ่งเลือกงานเดิมจากช่องเลือก → ทับราคาที่ค้างอยู่ได้เลย
        ถ้าแค่พิมพ์ชื่อเอง ยังคงพฤติกรรมเดิมคือเติมให้เฉพาะตอนช่องราคายังว่าง
@@ -5470,8 +5533,8 @@ function renderWait(){
     /* เรตใหม่ (rv2) — วางไว้ใต้ฟอร์ม เติมราคาตามระยะ/รอบให้ */
     var rvc=rvCard(j, function(v){ pin.value=v; mSel.value="เที่ยว"; calc(); });
     nf.onPick(function(r){ asType(function(){ suggest(r); if(flatW===null) rvc.apply(nf.get()); }); });
-    pin.oninput=calc; nin.oninput=calc; rin.oninput=calc;
-    qin.oninput=calc; mSel.onchange=calc;
+    pin.oninput=function(){ rvc.unuse(); calc(); }; nin.oninput=calc; rin.oninput=calc;
+    qin.oninput=calc; mSel.onchange=function(){ rvc.unuse(); calc(); };   /* เปลี่ยนวิธีคิดหลังกดปุ่มเรต = ไม่ใช่ราคาจากปุ่มแล้ว */
     suggest();
     /* งานที่เหมือนเดิม — ใส่ชื่องาน+ราคาให้เลย เจ้าของแค่ตรวจแล้วกดยืนยัน
        เติมเฉพาะใบที่ยังไม่มีชื่องาน และจับคู่ได้ชัดเจนใบเดียว (ดู guessRate)
@@ -5502,6 +5565,7 @@ function renderWait(){
     }
     var ok=document.createElement("button"); ok.className="btn primary"; ok.textContent="ยืนยันราคา";
     ok.onclick=function(){
+      if(nf.ambig()){ toast("ชื่องานที่พิมพ์คล้ายหลายชื่อในสมุด (ต่างกันแค่ช่องว่าง) — เลือกจากรายการแทน", 5000); return; }
       var m=mSel.value, per=(m!=="เที่ยว");
       var v=parseFloat(pin.value);
       if(!v||v<=0){ toast(per?("กรอกราคาต่อ"+unitWord()+"ก่อน"):"กรอกค่าเที่ยวก่อน"); pin.focus(); return; }
@@ -5509,6 +5573,13 @@ function renderWait(){
       /* ฐานข้อมูลกันไว้อีกชั้นด้วย constraint jobs_qty_chk แต่บอกตรงนี้ก่อนเข้าใจง่ายกว่า
          Why ต้องกัน: ถ้าจำนวนว่าง ยอดจะกลายเป็น 0 บาทเงียบๆ โดยดูเผินๆ เหมือนใส่ราคาแล้ว */
       if(per && (!q || q<=0)){ toast("กรอกจำนวน"+unitWord()+"ก่อน ไม่งั้นยอดจะเป็น 0"); qin.focus(); return; }
+      var rvs0=rvc.state();
+      if(rvs0.kind==="round" && rvs0.used && !(rvs0.rounds>0)){ toast("กรอกจำนวนรอบก่อน"); return; }   /* เช็กก่อนแก้ข้อมูลงาน (เดิมเช็กหลังตั้ง priced) */
+      var mis=bookMis();
+      if(mis && ok.getAttribute("data-mis")!==mis.key){
+        ok.setAttribute("data-mis", mis.key); ok.textContent="ราคาไม่ตรงชื่องาน — กดอีกครั้งเพื่อยืนยัน "+baht(mis.v);
+        paintMis(); toast("ราคาไม่ตรงกับชื่องาน ("+baht(mis.r.price)+") — ตรวจก่อน ถ้าถูกแล้วกดยืนยันอีกครั้ง", 5000); return;
+      }
       j.nights=Math.max(0, parseInt(nin.value,10)||0);
       j.nightRate=Math.max(0, parseFloat(rin.value)||0);
       j.payMode=m;
@@ -5524,13 +5595,13 @@ function renderWait(){
       /* งานคิดเป็นรอบ: ช่องค่าเที่ยว = รอบ × ราคาต่อรอบ · สมุดราคาต้องจำ "ราคาต่อรอบ" ไม่ใช่ยอดรวม */
       var rvs=rvc.state();
       if(rvs.kind==="round" && rvs.used && !(rvs.rounds>0)){ toast("กรอกจำนวนรอบก่อน"); return; }
-      var bookP = (rvs.kind==="round" && rvs.used) ? rvs.rate : v;
+      var bookP = (rvs.kind==="round" && rvs.used && m==="เที่ยว") ? rvs.rate : v;   /* เปลี่ยนวิธีคิดเป็นวัน/คิว = ไม่ใช่ราคาต่อรอบแล้ว (14 ธ.ค. 69) */
       if(tSel && tSel.value!==j.type){ j.type=tSel.value; if(j.type!=="รับสินค้า") j.dest=""; }
       if(j.label){
         var r=findRate(j.type,j.label);
         /* จำสินค้า/ปลายทางของงานนี้ไว้ด้วย ครั้งหน้าในช่องเลือกจะได้รู้ว่างานนี้คืองานอะไร */
         /* [3 พ.ย. 2569] ราคาจากปุ่มเรตใหม่ ห้ามเขียนทับราคาเดิมในสมุด (เคยดันขี้ปูน 200→250 · วังป่าวังแข้ 100→200 เงียบๆ) */
-        if(r){ if(!(rvs.used && rvs.kind!=="round")){ r.price=bookP; r.unit=m; r.at=today(); } if(j.mat) r.mat=j.mat; if(j.dest) r.dest=j.dest; }
+        if(r){ if(!(rvs.used && rvs.kind!=="round") && !isFlat(v, m)){ r.price=bookP; r.unit=m; r.at=today(); } if(j.mat) r.mat=j.mat; if(j.dest) r.dest=j.dest; }
         else DB.rate.push({id:uid("r"), type:j.type, label:j.label, price:bookP, unit:m, at:today(),
                            mat:j.mat||"", dest:j.dest||""});
       }
@@ -5540,7 +5611,8 @@ function renderWait(){
     if(tWarn) form.appendChild(tWarn);
     if(tSel) tSel.onchange=function(){
       nf.setType(tSel.value);
-      asType(function(){ suggest(); if(flatW===null) rvc.apply(nf.get()); });
+      /* เปลี่ยนประเภทแล้วชื่องานนี้มีราคาในประเภทใหม่ = ใช้ราคานั้นเลย (ราคาตามชื่องานเสมอ 14 ธ.ค. 69) */
+      asType(function(){ suggest(findRate(j.type, nf.get())||undefined); if(flatW===null) rvc.apply(nf.get()); });
       var f=rcFactory(), back=false;
       if(tSel.value==="ส่งสินค้า" && f && !stopsOf(j).length && j.start && j.end && j.start.lat!=null && j.end.lat!=null){
         var r=(f.r||1000)/1000; back = haversine(j.end,f)<=r && haversine(j.start,f)>r;
@@ -5572,7 +5644,8 @@ function renderWait(){
       form.appendChild(wbx);
       calc();
     }
-    form.appendChild(rvc.box); form.appendChild(ok); form.appendChild(sug); form.appendChild(tot);
+    form.appendChild(rvc.box); form.appendChild(pw); form.appendChild(ok); form.appendChild(sug); form.appendChild(tot);
+    paintMis();
     c.appendChild(form); host.appendChild(c);
   });
 }
@@ -7799,10 +7872,10 @@ document.addEventListener("keydown",function(e){
   else if(e.key==="0"){ e.preventDefault(); lbZoomBy(1,true); }
 }, true);
 $("rAdd").onclick=function(){
-  var l=$("rLabel").value.trim(), p=parseFloat($("rPrice").value);
+  var l=jnFmt($("rLabel").value), p=parseFloat($("rPrice").value);
   if(!l){ toast("ใส่ชื่องานก่อน"); return; }
   if(!p||p<=0){ toast("กรอกราคาก่อน"); return; }
-  if(findRate($("rType").value,l)){ toast("งานนี้มีราคาอยู่แล้ว แก้ในตารางด้านบนได้"); return; }
+  if(rateLoose($("rType").value,l).n){ toast("งานนี้มีราคาอยู่แล้ว (หรือชื่อต่างกันแค่ช่องว่าง) แก้ในตารางด้านบนได้"); return; }
   DB.rate.push({id:uid("r"), type:$("rType").value, label:l, price:p, at:today(), detail:$("rDetail").value.trim()});
   save(); $("rLabel").value=""; $("rPrice").value=""; $("rDetail").value=""; toast("เพิ่มราคางานแล้ว"); render();
 };
