@@ -2206,6 +2206,27 @@ var SMENU=[
   ["ราคาและสถานที่",[["scat-base"],["rvBlock"],["scat-place"],["scat-mat"]]],
   ["ตรวจและระบบ",[["jrBlock"],["trashBlock"],["scat-data+scat-help","🔄","ข้อมูล · คู่มือ"],["frzBlock"]]]
 ];
+/* ตารางกว้างบนมือถือ (14 ธ.ค. 69): ใส่ชื่อหัวคอลัมน์ลงทุกช่อง (data-l) ให้ CSS โชว์เป็นการ์ด · ช่องแรกเป็นหัวการ์ด */
+function stkLabel(){
+  Array.prototype.forEach.call(document.querySelectorAll("table.stk"), function(t){
+    var hd=t.querySelector("thead tr"); if(!hd) return;
+    var names=[]; Array.prototype.forEach.call(hd.children, function(c){ var n=+c.colSpan||1; for(var i=0;i<n;i++) names.push(i?"":c.textContent.trim()); });
+    Array.prototype.forEach.call(t.querySelectorAll("tbody tr, tfoot tr"), function(tr){
+      var x=0;
+      Array.prototype.forEach.call(tr.children, function(c){
+        var l=names[x]||""; if(c.getAttribute("data-l")!==l) c.setAttribute("data-l", l);
+        if(x===0 && !c.classList.contains("stk-t") && (+c.colSpan||1)===1) c.classList.add("stk-t");
+        x+=(+c.colSpan||1);
+      });
+    });
+  });
+}
+(function(){
+  var q=0, mo=new MutationObserver(function(){ if(q) return; q=1; requestAnimationFrame(function(){ q=0; stkLabel(); }); });
+  /* เฝ้าเฉพาะตารางที่ต้องจัด (+ กล่องเทียบเรตที่สร้างตารางใหม่ทุกครั้ง) ไม่เฝ้าทั้งหน้า */
+  var st=function(){ Array.prototype.forEach.call(document.querySelectorAll("table.stk, #monCmp"), function(t){ mo.observe(t,{childList:true, subtree:true}); }); stkLabel(); };
+  if(document.body) st(); else document.addEventListener("DOMContentLoaded", st);
+})();
 function setInMenu(k){ return !!(me && isOwner(me) && (k==="rates" || k==="month")); }
 function setBackLink(v){
   if(v.querySelector(":scope > .setback")) return;
@@ -3319,7 +3340,7 @@ function jobList(host,list,showEmp){
     if(j.status==="active"){ amt.className="amt"; amt.textContent="—"; }
     else if(!j.priced){ amt.className="amt wait"; amt.textContent="รอเจ้าของใส่ราคา"; }
     else { amt.className="amt"; amt.textContent=baht(payOf(j)); }
-    var side=document.createElement("div");
+    var side=document.createElement("div"); side.className="jside";
     side.style.cssText="display:flex; flex-direction:column; align-items:flex-end; gap:7px";
     side.appendChild(amt);
     var pan=document.createElement("div"); pan.className="jobedit hidden";
@@ -5332,7 +5353,7 @@ function rvPaintCmp(m){
   host.className="card pad";
   host.innerHTML='<div style="font-weight:600">เทียบเรตเดิม – เรตใหม่ · '+fmtMonth(m)+' <span class="pill t4">ทดลองคู่กัน</span></div>'+
     '<p class="hint" style="margin:4px 0 8px">ช่องซ้าย = ยอดตามราคาที่ยืนยันจริง (ใช้จ่ายเงิน) · ช่องขวา = ถ้าทุกใบใช้เรตใหม่ · เห็นเฉพาะเจ้าของ</p>'+
-    '<div class="tablewrap"><table>'+rvCmpHtml(m)+'</table></div><p class="hint" style="margin:6px 0 0">'+RV_SIMNOTE+'</p>';
+    '<div class="tablewrap"><table class="stk">'+rvCmpHtml(m)+'</table></div><p class="hint" style="margin:6px 0 0">'+RV_SIMNOTE+'</p>';
 }
 /* ช่วงค่าแรงของคนนี้ในเดือน m — เดือนที่จบแล้วและคนนั้นเริ่มงานกลางเดือน = คิดตามสัดส่วนวันเหมือนเบี้ยเลี้ยง
    เดือนที่ยังไม่จบ = ใช้ช่วงเต็ม (allowDays ของเดือนนี้คือ "วันที่ผ่านไป" ถ้าเอามาหารจะเตือนเกินเพดานมั่ว) */

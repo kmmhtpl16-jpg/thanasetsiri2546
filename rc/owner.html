@@ -251,6 +251,53 @@ tr:last-child td{border-bottom:0}
 td.r,th.r{text-align:right}
 tfoot td{font-weight:600; background:var(--surface2)}
 table input{padding:8px 10px; font-size:15px}
+/* มือถือ: ตารางพอดีจอ ไม่ต้องเลื่อนด้านข้าง (คุณหลิง 14 ธ.ค. 69)
+   ตารางทั่วไป = ย่อช่องไฟ · ตารางกว้าง (class stk) = แต่ละแถวเป็นการ์ด ป้ายหัวคอลัมน์อยู่ซ้าย ค่าอยู่ขวา */
+@media screen and (max-width:640px){
+  table{min-width:0; font-size:14px}
+  th,td{padding:9px 7px}
+  th{letter-spacing:.02em}
+  table.stk thead{display:none}
+  table.stk, table.stk tbody, table.stk tfoot, table.stk tr{display:block; width:100%}
+  table.stk tr{padding:6px 0; border-bottom:1px solid var(--line)}
+  table.stk tr:last-child{border-bottom:0}
+  table.stk tr.hidden{display:none}
+  table.stk td, table.stk tbody th, table.stk tfoot th{display:flex; justify-content:space-between; align-items:center; gap:12px;
+    border:0; padding:5px 12px; text-align:right; min-width:0}
+  table.stk td::before, table.stk tbody th::before, table.stk tfoot th::before{content:attr(data-l); color:var(--ink3); font-size:13px;
+    font-weight:500; text-align:left; flex:none; max-width:45%; letter-spacing:0; text-transform:none}
+  table.stk td.stk-t{justify-content:flex-start; text-align:left; font-weight:600; font-size:15.5px; flex-wrap:wrap}
+  table.stk td.stk-t::before, table.stk td[colspan]:not([colspan="1"])::before{content:none}
+  table.stk td[colspan]:not([colspan="1"]){display:block; text-align:left}
+  table.stk td[data-l=""]:not(.stk-t){justify-content:flex-end; flex-wrap:wrap}
+  table.stk td[data-l=""]::before{content:none}
+  table.stk td > select{flex:0 1 62%; width:62%}
+  table.stk tfoot tr{background:var(--surface2)}
+  /* การ์ดงานของเจ้าของ/แอดมิน: ปุ่มเป็นแถวเต็มความกว้างใต้รายละเอียด (คนขับ/โหมดลองดูจอไม่มี bnav = แบบเดิม) */
+  body.bnav .job{position:relative}
+  body.bnav .job .jt{padding-right:86px}
+  body.bnav .job > .jside{flex:1 1 100%; display:grid!important; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; align-items:stretch}
+  body.bnav .job > .jside > .amt:not(.wait){position:absolute; top:14px; right:15px}
+  body.bnav .job > .jside > .amt.wait{grid-column:1/-1; text-align:left; max-width:none; white-space:nowrap; font-size:13.5px}
+  body.bnav .job > .jside > .btn{width:100%; min-width:0; justify-content:center; padding-left:6px; padding-right:6px; white-space:normal; line-height:1.25; text-align:center}
+  body.bnav .job > .jside > .hint{grid-column:1/-1; text-align:left!important; max-width:none!important}
+  table.stk tfoot td{background:transparent}
+  table.stk tfoot td:empty{display:none}
+  /* แถวเรตตามระยะ: ช่องหดได้ ปุ่ม ✕ ไม่ล้นกรอบ */
+  .rvrow{gap:4px}
+  .rvrow > .num{min-width:40px!important}
+  .rvrow input{flex:1 1 52px; width:auto}
+  /* ตารางตัวเลข (สรุปเดือน/เทียบเรต): การ์ดละ 2 คอลัมน์ ไม่ยาวเกิน */
+  table.stk2 tr{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); column-gap:0}
+  table.stk2 td.stk-t, table.stk2 td[colspan]:not([colspan="1"]){grid-column:1/-1}
+  table.stk2 td{padding:4px 10px}
+}
+/* มือถือ: ช่องกรอกในแถวเดียวกันชิดล่างเสมอ ป้ายยาว 2 บรรทัดก็ไม่ดันช่องให้เหลื่อม (14 ธ.ค. 69) */
+@media screen and (max-width:640px){
+  .row > label.f{align-self:stretch}
+  .row > label.f > input:last-child, .row > label.f > select:last-child{margin-top:auto}
+  .row > label.f.emp-full{flex:1 1 100%!important}
+}
 #yearTable{min-width:0; font-size:13.5px}
 #yearTable th,#yearTable td{padding:9px 8px}
 
@@ -962,7 +1009,7 @@ img.ph-bad{background:var(--surface2); outline:1.5px dashed var(--line)}
     <section id="v-rates" class="view hidden">
       <div class="sec-title">สมุดราคางาน</div>
       <p class="hint" style="margin:0 0 12px">งานที่เคยใส่ค่าเที่ยวไปแล้ว ระบบจะเสนอราคานี้ให้อัตโนมัติเมื่อเจอชื่องานเดิม จนกว่าจะแก้</p>
-      <div class="tablewrap"><table id="rateTable"></table></div>
+      <div class="tablewrap"><table id="rateTable" class="stk"></table></div>
       <div class="sec-title">เพิ่มราคางานใหม่</div>
       <div class="card pad grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
         <label class="f">ประเภท<select id="rType"></select></label>
@@ -981,7 +1028,7 @@ img.ph-bad{background:var(--surface2); outline:1.5px dashed var(--line)}
       <div class="tiles" id="monTiles" style="margin-top:10px"></div>
       <div class="sec-title">ค่าจ้างรายคน</div>
       <p class="hint" id="monHint" style="margin:-4px 0 10px">เบี้ยเลี้ยงจ่ายเต็มเดือน หักเฉพาะวันที่ขาดงาน — กรอกวันขาดในตารางได้เลย</p>
-      <div class="tablewrap"><table id="monTable"></table></div>
+      <div class="tablewrap"><table id="monTable" class="stk stk2"></table></div>
       <div id="monRange" class="hidden" style="margin:10px 0"></div>
       <div id="monCmp" class="hidden" style="margin:10px 0"></div>
       <div class="sec-title">วันหยุด / วันลา</div>
@@ -1092,7 +1139,7 @@ img.ph-bad{background:var(--surface2); outline:1.5px dashed var(--line)}
         <div class="row" style="align-items:flex-end">
           <label class="f" style="width:200px">เดือน<select id="rvSimM"></select></label>
         </div>
-        <div class="tablewrap"><table id="rvSim"></table></div>
+        <div class="tablewrap"><table id="rvSim" class="stk"></table></div>
         <p class="hint" id="rvSimNote" style="margin:0"></p>
       </div>
       </div></div>
@@ -1120,8 +1167,8 @@ img.ph-bad{background:var(--surface2); outline:1.5px dashed var(--line)}
       </div>
       <div id="empTable"></div>
       <div class="card pad row" style="margin-top:10px">
-        <label class="f" style="flex:2; min-width:160px">ชื่อ–สกุล<input type="text" id="eName" placeholder="เช่น สมชาย ทองดี"></label>
-        <label class="f" style="flex:1; min-width:120px">ชื่อเล่น (โชว์หน้าล็อกอิน)<input type="text" id="eNick" maxlength="40" placeholder="ไม่ใส่ก็ได้"></label>
+        <label class="f emp-full" style="flex:2; min-width:160px">ชื่อ–สกุล<input type="text" id="eName" placeholder="เช่น สมชาย ทองดี"></label>
+        <label class="f emp-full" style="flex:1; min-width:120px">ชื่อเล่น (โชว์หน้าล็อกอิน)<input type="text" id="eNick" maxlength="40" placeholder="ไม่ใส่ก็ได้"></label>
         <label class="f" style="flex:1; min-width:120px">บทบาท<select id="eRole"><option value="driver">คนขับ</option><option value="admin">แอดมิน (ออฟฟิศ)</option><option value="owner">เจ้าของ</option></select></label>
         <label class="f" style="justify-content:flex-end"><span style="visibility:hidden">.</span><button class="btn scat-add" id="eAdd">＋ เพิ่ม</button></label>
       </div>
@@ -1130,7 +1177,7 @@ img.ph-bad{background:var(--surface2); outline:1.5px dashed var(--line)}
       <div class="scat" id="scat-truck" data-cat="truck" data-ic="🚚" data-t="รถ" style="--cc:#d9822b">
       <div class="scat-head"><span class="scat-ic" aria-hidden="true">🚚</span><span>รถ</span><span class="scat-n" id="scatN-truck"></span></div>
       <div class="scat-body">
-      <div class="tablewrap"><table id="truckTable"></table></div>
+      <div class="tablewrap"><table id="truckTable" class="stk"></table></div>
       <div class="card pad row" style="margin-top:10px">
         <label class="f" style="flex:2; min-width:160px">ทะเบียน<input type="text" id="tPlate" placeholder="82-1234 อด"></label>
         <label class="f" style="flex:1; min-width:130px">ประเภทรถ<select id="tSize"></select></label>
