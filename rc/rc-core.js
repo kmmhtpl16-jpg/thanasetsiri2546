@@ -127,6 +127,7 @@
     if (!keepQueue && empQ) jdel(empQ);
     if (!keepQueue) { try { IDB.deleteDatabase('rc-photos'); } catch (e) {} }   // ออกเอง = ลบรูปที่ยังไม่ส่งด้วย (ถูกตัดสิทธิ์ = เก็บไว้คู่กับคิว)
     var p = auth ? auth.signOut().catch(function () {}) : Promise.resolve();
+    jdel('rc.staff');
     p = p.then(pushStateClear);   // Codex PUSH r14: ออก/ถูกตัดสิทธิ์ = เลิกแสดงชื่อคนขับในแจ้งเตือนที่ค้าง (service worker เทียบค่านี้)
     // ที่เก็บถูกซ่อนอยู่ = ล้างจริงไม่ได้ → คงธง NEEDCLEAR + SEEN ไว้ ให้ล้างตอนเปิดครั้งหน้า
     return p.then(function () { return db && !idbHidden ? db.terminate().then(function () { return db.clearPersistence(); }).then(function () { jdel(NEEDCLEAR); jdel(SEEN); }).catch(function () {}) : null; })
@@ -432,6 +433,9 @@
   // ดูรูปที่อัปแล้ว: อ่านผ่าน Storage REST พร้อมบัตร (กฎ Storage ตรวจสิทธิ์ทุกครั้ง) → blob URL ในเครื่อง · ไม่ใช้ลิงก์ token ถาวร (แบบข้อ 5)
   var PATH_OK = /^[0-9a-f-]{36}\/\d{4}-\d{2}\/\d{13}-(?:[a-z0-9]{6}(?:-swap)?|fixbill)\.(jpg|webp|png)$/, urlCache = {}, photoFlight = {};
   // cache ผูกกับรุ่นตัวตน (GEN) และอายุ 10 นาที — หมดอายุ/เปลี่ยนตัวตน = revoke แล้วขอใหม่ผ่านกฎ Storage อีกครั้ง
+  RC.photoOk = function (path) { return PATH_OK.test(String(path || '')); };
+  var dropped = [];
+  RC.photoDrop = function (path, u) { var c = urlCache[path]; if (c && (!u || c.u === u)) { dropped.push(c.u); delete urlCache[path]; } };   // รูปเสีย = ลองใหม่จากระบบ (revoke ทีหลังตอนล้าง: <img> อื่นอาจใช้ URL เดียวกันอยู่)
   RC.photoUrl = function (path) {
     if (!PATH_OK.test(String(path || ''))) return Promise.reject(new Error('path รูปผิดรูป'));
     var c = urlCache[path];
@@ -440,17 +444,26 @@
     if (!auth || !auth.currentUser) return Promise.reject(new Error('ยังไม่ได้เข้าสู่ระบบ'));
     var key = GEN + '|' + path; if (photoFlight[key]) return photoFlight[key];   // ขอรูปเดียวกันพร้อมกัน = ใช้คำขอเดียว (URL เดียว revoke ได้ครบ)
     var g = GEN, base = DEV ? 'http://127.0.0.1:9198' : 'https://firebasestorage.googleapis.com';
-    return (photoFlight[key] = auth.currentUser.getIdToken().then(function (t) {
-      return fetch(base + '/v0/b/' + encodeURIComponent(FB_CFG.storageBucket) + '/o/' + encodeURIComponent('rc/' + path) + '?alt=media', { headers: { Authorization: 'Firebase ' + t }, cache: 'no-store', credentials: 'omit' });
+    var me = auth.currentUser, ac = typeof AbortController === 'function' ? new AbortController() : null;
+    var cut = null, over = false, fp = me.getIdToken().then(function (t) {
+      if (over) throw new Error('หมดเวลาแล้ว');
+      if (g !== GEN || auth.currentUser !== me) throw new Error('ตัวตนเปลี่ยนแล้ว');
+      return fetch(base + '/v0/b/' + encodeURIComponent(FB_CFG.storageBucket) + '/o/' + encodeURIComponent('rc/' + path) + '?alt=media', { headers: { Authorization: 'Firebase ' + t }, cache: 'no-store', credentials: 'omit', signal: ac && ac.signal });
     }).then(function (r) {
       if (!r.ok) throw new Error('เปิดรูปไม่ได้ (' + r.status + ')');
       return r.blob();
     }).then(function (b) {
-      if (g !== GEN) throw new Error('ตัวตนเปลี่ยนแล้ว');   // คำตอบมาช้าหลังออก/เปลี่ยนคน = ทิ้ง
+      if (over) throw new Error('หมดเวลาแล้ว');   // หมดเวลาไปแล้ว = ทิ้ง (รอบใหม่อาจเขียนแคชไปแล้ว)
+      if (g !== GEN || auth.currentUser !== me) throw new Error('ตัวตนเปลี่ยนแล้ว');   // คำตอบมาช้าหลังออก/เปลี่ยนคน = ทิ้ง
       var u = URL.createObjectURL(b); urlCache[path] = { u: u, at: Date.now(), gen: g }; return u;
-    }).then(function (u) { delete photoFlight[key]; return u; }, function (e) { delete photoFlight[key]; throw e; }));
+    });
+    // ทั้งขั้นตอน (บัตร+ดาวน์โหลด) ไม่จบใน 20 วิ = ล้ม · ปลดคำขอนี้ให้ลองใหม่ได้ · ผลที่มาช้าทีหลังไม่ไปปลดคำขอรอบใหม่
+    var all = Promise.race([fp, new Promise(function (_, rej) { cut = setTimeout(function () { over = true; if (ac) ac.abort(); rej(new Error('โหลดรูปนานเกินไป')); }, 20000); })]);
+    var end = function () { clearTimeout(cut); if (photoFlight[key] === all) delete photoFlight[key]; };
+    all.then(end, end);
+    return (photoFlight[key] = all);
   };
-  function clearPhotoUrls() { Object.keys(urlCache).forEach(function (k) { try { URL.revokeObjectURL(urlCache[k].u); } catch (e) {} }); urlCache = {}; }
+  function clearPhotoUrls() { Object.keys(urlCache).forEach(function (k) { try { URL.revokeObjectURL(urlCache[k].u); } catch (e) {} }); urlCache = {}; dropped.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} }); dropped = []; }
 
   // ---------- อ่านข้อมูล (Firestore ตรง · rules ตรวจบัตร/เครื่อง/บทบาท) ----------
   RC.db = function () { return db; };

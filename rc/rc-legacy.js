@@ -403,7 +403,7 @@ function lgStopPhotoAdd(t, files) {
           if (!r2 || r2.void) return stuck('จุดแวะนี้ถูกลบ/เปลี่ยนจากที่อื่นระหว่างบันทึก');
           var real = (r2.photos || []).slice();
           // ลิงก์รูปทีละตำแหน่งตาม path จริง (ไม่ใช้รูปในเครื่องแทน) · ตัวไหนขอลิงก์ไม่ได้ = ไม่แสดง (นับจากรายการจริง)
-          return Promise.all(real.map(function (p) { return SIGNED[p] ? SIGNED[p] : lgSignOne(p).then(function (u) { if (u) { SIGNED[p] = u; ROTPATH[u] = p; } return u; }); })).then(function (us) {
+          return Promise.resolve(real.map(function (p) { return signFill([p])[0] || null; })).then(function (us) {
             t._p = real; t.shots = us.filter(Boolean);
             var k = rowKey('stop', t); if (SNAP[k]) { var o = JSON.parse(SNAP[k]); o.photos = real.slice(); SNAP[k] = JSON.stringify(o); }
             release();
@@ -621,7 +621,7 @@ function lgWait() {
 function lgBoot() {
   $('loginView').classList.add('hidden');
   var waitDone = lgWait();
-  var back = function (why) { try { if (why) sessionStorage.setItem('rc.why', why); sessionStorage.setItem('rc.legacyBack', String(Date.now())); } catch (e) {} location.replace('./?legacy=0'); };
+  var back = function (why) { try { localStorage.removeItem('rc.staff'); if (why) sessionStorage.setItem('rc.why', why); sessionStorage.setItem('rc.legacyBack', String(Date.now())); } catch (e) {} location.replace('./?legacy=0'); };
   RC.on('signedout', function () { back(''); });
   RC.single(false).then(function (ok) {
     if (ok !== true) return back('');
@@ -631,7 +631,7 @@ function lgBoot() {
       var e = RC.me; me = { id: e.emp, name: e.name, nickname: null, role: e.role };
       AUTH.token = 'rc'; AUTH.exp = Date.now() + 864e5;
       $('logoutBtn').onclick = function () { var b = $('logoutBtn'); if (!b.dataset.arm) { b.dataset.arm = '1'; setTimeout(function () { delete b.dataset.arm; }, 5000); toast('กดอีกครั้งเพื่อออก'); return; } RC.logout().then(function (x) { if (x && x.ok === false) toast(x.error, 7000); }); };
-      waitDone(); enterApp(); setBusy(true);
+      try { localStorage.setItem("rc.staff", e.emp); } catch (x) {} waitDone(); enterApp(); setBusy(true);
       LG.ready = new Promise(function (res, rej) { lgListen(res, rej); });
       return LG.ready.then(bootstrap).then(function () { setBusy(false); enterApp(); if (/[?&]tab=set(?:&|$)/.test(location.search)) go('set'); lgQueueGuard(true); RC.nav.watch(lgNavCheck); lgNavCheck(); RC.on('queue', function () { setTimeout(lgQueueGuard, 600); }); RC.on('failed', function () { setTimeout(lgQueueGuard, 600); }); RC.on('sent', function () { setTimeout(lgQueueGuard, 600); }); });   // เปิดหน้าแรกตามข้อมูลจริง (มีงานรอราคา = หน้ารอใส่ราคา) แบบแอปเดิม
     });
@@ -1397,26 +1397,60 @@ function bootstrap(){
   }).then(takeSnapshot);
 }
 
-/* ---------- ขอลิงก์ชั่วคราวให้รูปทุกใบ (ถังปิด เปิดตรงๆ ไม่ได้) ---------- */
-/* 14 พ.ย. 2569 (เจ้าของสั่ง): ตอนเปิดแอปขอลิงก์รูปเฉพาะ 7 วันล่าสุด
-   + งานที่ยังไม่ปิด/ยังไม่ใส่ราคา (หน้ารอใส่ราคาต้องเห็นบิลเสมอ ไม่ว่าเก่าแค่ไหน)
-   รูปเก่ากว่านั้นขอทีหลังตอนรายการนั้นโผล่บนจอจริง (lazySign ใน jobList/fuelList)
-   ไฟล์ในถังไม่ถูกแตะเลย · Supabase รับได้ครั้งละไม่เกิน 1000 path จึงแบ่งยิงทีละ 500 */
-var SIGNED={};    /* path → ลิงก์ชั่วคราว */
-var SIGN_TRIED={};/* path ที่ขอไปแล้ว (ได้หรือไม่ได้ก็ตาม) กันวนขอซ้ำไม่จบ */
-var PHOTO_DAYS=7;
-function signPaths(paths){
-  var uniq=[], seen={};
-  paths.forEach(function(p){ if(p && !seen[p] && !SIGN_TRIED[p]){ seen[p]=1; uniq.push(p); } });
-  if(!uniq.length) return Promise.resolve();
-  uniq.forEach(function(p){ SIGN_TRIED[p]=1; });
-  return Promise.all(uniq.map(function(p){ return RC.photoUrl(p).then(function(u){ SIGNED[p]=u; }, function(){}); }));
-}
-
 /* จำไว้ว่าลิงก์ชั่วคราวใบนี้มาจาก path ไหนในถัง — ตอนหมุนรูปต้องรู้ว่าจะบันทึกทับใคร */
 function signFill(ps){
-  return (ps||[]).map(function(p){ var u=SIGNED[p]; if(u) ROTPATH[u]=p; return u; }).filter(Boolean);
+  return (ps||[]).map(function(p){
+    if(LG.refUrl[p]){ ROTPATH[LG.refUrl[p]]=p; return LG.refUrl[p]; }      /* เพิ่งถ่ายในเครื่องนี้ */
+    if(!RC.photoOk(p)) return null;
+    var t=PH+p; ROTPATH[t]=p; return t;                                    /* ตั๋วรูป — ตัวรูปโหลดตอนโผล่บนจอ (phSet) */
+  }).filter(Boolean);
 }
+/* ---------- โหลดรูปเฉพาะที่เห็น (11 ธ.ค. 69 — คุณหลิงแจ้งเข้าแอปช้า) ----------
+   Why: เดิมเปิดแอปแล้วต้องรอโหลดรูปเต็มใบของ 7 วันให้ครบก่อน (วัดจริง 217 รูป 7.7 MB) ปุ่มถึงจะใช้ได้
+   ตอนนี้รายการถือแค่ "ตั๋ว" (rcph:<path>) จำนวนรูปถูกทันที · <img> ไปขอไฟล์จริงตอนใกล้โผล่บนจอ · rc-core จำไฟล์ไว้ในเครื่อง */
+var PH="rcph:";
+var PH_GIF="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+var PH_IO=typeof IntersectionObserver==="function" ? new IntersectionObserver(function(es){
+  es.forEach(function(e){
+    if(!e.isIntersecting) return;
+    var tr=e.target.closest && e.target.closest(".car-track");             /* แถวเลื่อนข้าง: ใบแรกโผล่ = เตรียมใบข้าง ๆ ไว้เลย */
+    (tr ? Array.prototype.slice.call(tr.querySelectorAll("img[data-ph]")) : [e.target]).forEach(phLoad);
+  });
+},{rootMargin:"500px 0px"}) : null;
+function phSet(im, src){
+  if(String(src).indexOf(PH)!==0){ im.src=src; return; }
+  im.setAttribute("data-ph", src); im.classList.add("ph-wait"); im.src=PH_GIF;
+  if(PH_IO) PH_IO.observe(im); else phLoad(im);
+}
+function phLoad(im, again){
+  var t=im.getAttribute("data-ph"); if(!t || (im._ph && again!==true)) return;
+  im._ph=1; if(PH_IO) PH_IO.unobserve(im);
+  var n=im._phN=(im._phN||0)+1, path=t.slice(PH.length), done=false;   /* รอบโหลดของรูปนี้ · ผลของรอบเก่าที่มาทีหลัง = ทิ้ง */
+  var fail=function(){
+    if(!im.isConnected){ im._ph=0; return; }
+    if(again!==true){ setTimeout(function(){ if(n!==im._phN) return; if(im.isConnected) phLoad(im, true); else im._ph=0; }, 3000); return; }   /* เน็ตสะดุด: ลองให้อีกครั้ง · ยังไม่ได้ = แตะรูปเพื่อเปิดใหม่ */
+    im.classList.remove("ph-wait"); im.classList.add("ph-bad"); im.title="โหลดรูปไม่ได้ แตะเพื่อลองใหม่";
+  };
+  var finish=function(ok, u){
+    if(done) return; done=true; clearTimeout(tm);
+    if(n!==im._phN) return;
+    if(!ok){ if(u) RC.photoDrop(path, u); return fail(); }
+    if(im.closest("#lbBox")) im.addEventListener("load", function(){ if(n===im._phN) lbPaint(); }, {once:true});
+    im.src=u; im.classList.remove("ph-wait");
+  };
+  var got=null, tm=setTimeout(function(){ finish(false, got); }, 25000);   /* ทั้งขั้นตอน (บัตร+ดาวน์โหลด+ถอดรหัส) ไม่จบใน 25 วิ = ถือว่าล้ม */
+  RC.photoUrl(path).then(function(u){
+    got=u; if(done || n!==im._phN) return;
+    var pre=new Image();   /* ตัวโหลดของรอบนี้โดยเฉพาะ — ไม่ปนกับรูปรอ (gif) บน <img> */
+    pre.onload=function(){ finish(true, u); }; pre.onerror=function(){ finish(false, u); };
+    pre.src=u;
+  }, function(){ finish(false); });
+}
+document.addEventListener("click", function(e){
+  var im=e.target && e.target.closest && e.target.closest("img.ph-bad[data-ph]"); if(!im) return;
+  e.stopPropagation(); e.preventDefault(); im.classList.remove("ph-bad"); im.classList.add("ph-wait"); im.title=""; phLoad(im, true);
+}, true);
+function phScan(root){ Array.prototype.forEach.call((root||document).querySelectorAll("img[data-ph]:not([src])"), function(im){ phSet(im, im.getAttribute("data-ph")); }); }
 function hasLocalShot(arr){ return (arr||[]).some(function(s){ return String(s).indexOf("data:")===0; }); }
 function jobPaths(j, out){
   (j._ps||[]).forEach(function(p){out.push(p);}); (j._pe||[]).forEach(function(p){out.push(p);});
@@ -1435,39 +1469,8 @@ function applyFuelShots(f){
   if(!hasLocalShot(f.shots)) f.shots=signFill(f._pr);
   if(!hasLocalShot(f.odoShots)) f.odoShots=signFill(f._po);
 }
-function signPhotos(){
-  SIGNED={}; SIGN_TRIED={};    /* เปิดแอป/ดึงข้อมูลใหม่ = ขอลิงก์อายุ 12 ชม. ชุดใหม่ */
-  var cut=shift(today(), -(PHOTO_DAYS-1));
-  var jobs=DB.job.filter(function(j){ return (j.date||"")>=cut || !j.priced || j.status!=="done"; });
-  var fuels=DB.fuel.filter(function(f){ return (f.date||"")>=cut; });
-  var paths=[];
-  jobs.forEach(function(j){ jobPaths(j,paths); });
-  fuels.forEach(function(f){ fuelPaths(f,paths); });
-  if(!paths.length){ return Promise.resolve(); }
-  return signPaths(paths).then(function(){
-    jobs.forEach(applyJobShots);
-    fuels.forEach(applyFuelShots);
-  }).catch(function(){ /* เปิดรูปไม่ได้ ไม่ควรทำให้ทั้งแอปพัง */ });
-}
-/* เรียกจาก jobList/fuelList: รายการเก่าที่ยังไม่มีลิงก์ → ขอเฉพาะชุดที่อยู่บนจอ แล้ววาดใหม่ */
-var LAZY_T=null, LAZY_J=[], LAZY_F=[];
-function lazySign(jobs, fuels){
-  var need=[];
-  (jobs||[]).forEach(function(j){ var ps=[]; jobPaths(j,ps);
-    if(ps.some(function(p){ return !SIGNED[p] && !SIGN_TRIED[p]; })){ LAZY_J.push(j); need=need.concat(ps); } });
-  (fuels||[]).forEach(function(f){ var ps=[]; fuelPaths(f,ps);
-    if(ps.some(function(p){ return !SIGNED[p] && !SIGN_TRIED[p]; })){ LAZY_F.push(f); need=need.concat(ps); } });
-  if(!need.length || LAZY_T) return;
-  LAZY_T=setTimeout(function(){
-    var js=LAZY_J, fs=LAZY_F, ps=[];
-    LAZY_J=[]; LAZY_F=[];
-    js.forEach(function(j){ jobPaths(j,ps); }); fs.forEach(function(f){ fuelPaths(f,ps); });
-    signPaths(ps).then(function(){
-      LAZY_T=null;
-      js.forEach(applyJobShots); fs.forEach(applyFuelShots);
-      render();
-    }).catch(function(){ LAZY_T=null; });
-  }, 50);
+function signPhotos(){   /* ใส่ตั๋วรูปให้ทุกรายการ ไม่โหลดไฟล์ ไม่รอเน็ต */
+  DB.job.forEach(applyJobShots); DB.fuel.forEach(applyFuelShots);
 }
 
 /* ---------- หมุนรูป (เจ้าของเลือกวิธีนี้ 1 ก.ย. 2569) ----------
@@ -1498,7 +1501,7 @@ function repaintRot(src){
   var d=rotOf(src), all=document.querySelectorAll("img"), i, im;
   for(i=0;i<all.length;i++){
     im=all[i];
-    if(im.src!==src) continue;
+    if((im.getAttribute("data-ph")||im.src)!==src) continue;
     if(im.closest && im.closest("#lbBox")) continue;   /* ในกล่องขยาย lbPaint() คุมเอง */
     fitRot(im, d);
   }
@@ -2238,7 +2241,7 @@ function carousel(host,arr,counter,onChange,noZoom){
   var track=document.createElement("div"); track.className="car-track";
   arr.forEach(function(src,i){
     var fig=document.createElement("figure");
-    var im=document.createElement("img"); im.src=src; im.alt="รูปที่ "+(i+1);
+    var im=document.createElement("img"); phSet(im,src); im.alt="รูปที่ "+(i+1);
     if(!noZoom){
       im.style.cursor="zoom-in";
       im.onclick=function(){ zoom(arr,i); };
@@ -2841,7 +2844,7 @@ function buildStopsView(j, pan){
     var bar=document.createElement("div");
     bar.style.cssText="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; align-items:center";
     (st.shots||[]).forEach(function(u,i){
-      var im=document.createElement("img"); im.className="thumb"; im.src=u; im.alt="รูปบิล";
+      var im=document.createElement("img"); im.className="thumb"; phSet(im,u); im.alt="รูปบิล";
       paintRot(im,u); im.onclick=function(){ zoom(st.shots,i); };
       bar.appendChild(im);
     });
@@ -3195,13 +3198,12 @@ var SUSP_ONLY=false;
 function jobList(host,list,showEmp){
   host.innerHTML="";
   if(!list.length){ host.innerHTML='<div class="pad hint">ยังไม่มีรายการ</div>'; return; }
-  lazySign(list, null);
   var SUS=isStaff(me) ? suspectAll() : {};
   list.forEach(function(j){
     var row=document.createElement("div"); row.className="job";
     var pics=coverShots(j);
     if(pics.length){
-      var im=document.createElement("img"); im.className="thumb"; im.src=pics[0]; im.alt="รูปงาน";
+      var im=document.createElement("img"); im.className="thumb"; phSet(im,pics[0]); im.alt="รูปงาน";
       paintRot(im, pics[0]);
       im.title="ดูรูปทั้งหมด "+pics.length+" รูป";
       im.onclick=function(){ zoom(pics,0); };
@@ -3918,7 +3920,7 @@ function swapThumb(src, label, on, isAdd){
   b.style.cssText="border:2px solid "+(on?"var(--accent)":"var(--line)")+"; border-radius:10px; padding:4px; background:var(--card,#fff);"+
                   " width:92px; display:flex; flex-direction:column; align-items:center; gap:4px; cursor:pointer";
   if(src){
-    var im=document.createElement("img"); im.src=src; im.alt=label;
+    var im=document.createElement("img"); phSet(im,src); im.alt=label;
     im.style.cssText="width:80px; height:80px; object-fit:cover; border-radius:6px";
     paintRot(im, src);
     b.appendChild(im);
@@ -4066,7 +4068,7 @@ function buildSwapPhoto(kind, o, pan){
   function askHide(p, i, total){
     if(busyGuard()) return;
     var f=fdef(), u=urlOfPath(o[f[2]], p, o[f[1]]||[]);
-    var body=(u ? '<img src="'+esc(u)+'" alt="รูปที่จะลบ" style="width:120px; height:120px; object-fit:cover; border-radius:8px; display:block; margin:0 0 10px">' : '')+
+    var body=(u ? '<img '+(u.indexOf(PH)===0?'data-ph':'src')+'="'+esc(u)+'" alt="รูปที่จะลบ" style="width:120px; height:120px; object-fit:cover; border-radius:8px; display:block; margin:0 0 10px">' : '')+
       esc(f[3])+' · รูปที่ '+(i+1)+' จาก '+total+' รูป<br>'+
       'รูปจะหายจากงานนี้ แต่ <b>ไฟล์ไม่ถูกลบจริง</b> ย้อนดูได้ที่ "ดูรูปเดิมที่เคยถูกเปลี่ยน/ลบ" · แจ้งกลุ่ม Telegram';
     if(total===1){
@@ -4081,6 +4083,7 @@ function buildSwapPhoto(kind, o, pan){
     });
     /* askChoice มี 3 ปุ่ม — "ไม่ลบ" ซ้ำกับ "ยกเลิก" เอาออก เหลือ ลบ / ยกเลิก */
     var nb=document.querySelector("#askChoice [data-n]"); if(nb) nb.remove();
+    phScan($("askChoice"));
   }
   function doHide(f, p, u){
     var paths=(o[f[1]]||[]);
@@ -7226,7 +7229,6 @@ function fuelLock(on){
 function fuelList(host,list,showEmp){
   host.innerHTML="";
   if(!list.length){ host.innerHTML='<div class="pad hint">ยังไม่มีรายการ</div>'; return; }
-  lazySign(null, list);
   list.forEach(function(f){
     var row=document.createElement("div"); row.className="job";
     /* รูปใบเสร็จ + รูปเลขไมล์ แยกให้เห็นทั้งสองใบ (20 ต.ค. 2569 — เจ้าของขอ)
@@ -7238,7 +7240,7 @@ function fuelList(host,list,showEmp){
      [oc[0],rc.length,"เลขไมล์"+(oc.length>1?" ("+oc.length+")":"")]].forEach(function(x){
       var cell=document.createElement("div"); cell.className="fpic";
       if(x[0]){
-        var im=document.createElement("img"); im.className="thumb"; im.src=x[0]; im.alt=x[2]; im.loading="lazy";
+        var im=document.createElement("img"); im.className="thumb"; phSet(im,x[0]); im.alt=x[2];
         paintRot(im, x[0]);
         im.title="แตะเพื่อดูรูปเต็ม";
         im.onclick=function(){ zoom(fpics, x[1]); };

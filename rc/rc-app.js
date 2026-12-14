@@ -312,7 +312,17 @@
   RC.on('signedout', function () { OUT = true; unsub.forEach(function (f) { f(); }); unsub = []; detachTabs(); JOBS = OPEN = null; window.RCDriver.wipe(); VIEWS.forEach(function (v) { if (DRIVER_TABS.indexOf(v) < 0) $('v-' + v).textContent = ''; }); show('appView', false); show('loginView', true); say('กำลังล้างข้อมูลในเครื่อง…', true); });
   window.addEventListener('online', paintNet); window.addEventListener('offline', paintNet);
 
+  // ทางลัด (11 ธ.ค. 69): เครื่องที่ครั้งก่อนเข้าเป็นเจ้าของ/แอดมินสำเร็จ → ไปหน้าเจ้าของเลย ไม่ขอบัตร/ลงชื่อที่นี่ก่อนแล้วทำซ้ำอีกรอบ
+  // ไม่ใช่ด่านสิทธิ์: owner.html ขอบัตรและตรวจบทบาทเองทุกครั้ง · เข้าไม่ได้ = ลบธงนี้แล้วกลับมา (?legacy=0 → ทางเดิม)
+  function staffGo() {
+    try {
+      if (EARN || WANT === 'jr' || sessionStorage.getItem('rc.why')) return false;
+      var d = RC.device(), s = localStorage.getItem('rc.staff');
+      return !!(d && s && d.emp_id === s && legacyGo(WANT === 'set' ? '?tab=set' : ''));
+    } catch (e) { return false; }
+  }
   function boot() {
+    if (staffGo()) return;
     show('retryBtn', false);
     var why = null; try { why = sessionStorage.getItem('rc.why'); sessionStorage.removeItem('rc.why'); } catch (e) {}
     var go2 = RC.device() ? enter() : loadNames();
