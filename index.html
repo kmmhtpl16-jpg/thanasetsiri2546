@@ -3497,7 +3497,7 @@ async function renderPayHistory() {
       <div style="font-size:11px;color:var(--text-secondary);">${ym} | ${prWithdrawals.length} รายการ | ${dates.length} ครั้ง</div>
     </div>
   </div>`;
-  if (curRole === 'admin') { const _un = prSlipUntagged(); if (_un) html += `<div style="max-width:520px;margin:0 auto 10px;">${prSlipUntaggedBar(_un)}</div>`; }
+  if (curRole === 'admin') { const _un = prSlipUntagged(); if (_un) html += `<div style="max-width:520px;margin:0 auto 10px;">${prSlipUntaggedBar(_un, null)}</div>`; }
 
   dates.forEach(date => {
     const rows = byDate[date];
@@ -4538,6 +4538,7 @@ async function renderCycleSummary(){
   await prLoadWithdrawals(ym);
   await prLoadSettlements(ym);
   await prLoadSlips(ym);
+  if(typeof _slipCycMark==='function') _slipCycMark(ym);   // รายชื่อติดชื่อสลิปงวดก่อนปิด (15 ธ.ค. 69)
 
   const rows = cycleBuildRows(ym, period);
   const periodLabel = period==='1-15' ? 'รอบที่ 1 (1–15)' : 'รอบที่ 2 (16–สิ้นเดือน)';
@@ -4646,8 +4647,10 @@ async function settleCycle(){
   const rows = cycleBuildRows(ym, period).filter(r=> r.pending>0);
   if(!rows.length){ toast('⚠️ ไม่มียอดรอรับให้จ่าย'); return; }
   const total = rows.reduce((s,r)=> s + r.pending, 0);
+  if(typeof prLoadSlips==='function') await prLoadSlips(ym);   // เช็กชื่อในสลิปจากฐานล่าสุด (อีกเครื่องอาจติดชื่อไปแล้ว · Codex r1)
   const _ns=(prSlips[prCycSlipKey(ym,period)]||[]).length;
-  if(!(await uiConfirm('ยืนยันจ่ายยอดรอรับ '+periodLabel+'\nรวม '+fmtBaht(total)+' ฿ ('+rows.length+' คน)\n'+(_ns?'สลิปที่แนบไว้ '+_ns+' ใบ':'⚠️ ยังไม่ได้แนบสลิปงวดนี้')+'\n\nระบบจะบันทึกการจ่ายและปิดงวด — ยอดรอรับจะเป็น 0 และกันการจ่ายซ้ำ'))) return;
+  const _sw=(typeof _slipSettleWarn==='function')?_slipSettleWarn(prCycSlipKey(ym,period), rows):'';
+  if(!(await uiConfirm('ยืนยันจ่ายยอดรอรับ '+periodLabel+'\nรวม '+fmtBaht(total)+' ฿ ('+rows.length+' คน)\n'+(_ns?'สลิปที่แนบไว้ '+_ns+' ใบ':'⚠️ ยังไม่ได้แนบสลิปงวดนี้')+_sw+'\n\nระบบจะบันทึกการจ่ายและปิดงวด — ยอดรอรับจะเป็น 0 และกันการจ่ายซ้ำ'))) return;
   toast('⏳ กำลังบันทึกการจ่าย...');
   try{
     // เขียนแบบ batch = สำเร็จทั้งหมดหรือไม่ทำเลย (กันค้างครึ่งทางแล้วกดซ้ำกลายเป็นจ่ายซ้อน)
@@ -8473,26 +8476,139 @@ function _slipRefresh(){
 }
 /* ══ ติดชื่อในสลิป (9 ธ.ค. 69) — wd_slips เพิ่มช่อง emps:[thaEmpId] + empsAt + empsBy (ไม่แตะรูป)
    สลิปที่ไม่ติดชื่อ คนขับจะไม่เห็นในแอป · รายชื่อให้ติ๊ก = คนที่เบิกวันนั้น (สลิปงวด = คนในงวดนั้น)
-   ระบบเดาให้: (ก) วันนั้นเบิกคนเดียว → คนนั้น (ข) แนบจากการ์ดโอนรวม → ติดทั้งกลุ่มตอนแนบ (ค) อื่น ๆ ไม่ติ๊กให้ */
+   ระบบเดาให้: (ก) วันนั้นเบิกคนเดียว → คนนั้น (ข) แนบจากการ์ดโอนรวม → ติดทั้งกลุ่มตอนแนบ (ค) อื่น ๆ ไม่ติ๊กให้
+   15 ธ.ค. 69 (คุณหลิง):
+   (1) สลิปงวดที่ยังไม่ปิด ติดชื่อได้เลย — รายชื่อ = คนที่ "รอรับงวดนี้" > 0 จากสรุปงวดที่เปิดอยู่ · ตอนปิดงวดเช็กซ้ำ (เตือน ไม่ลบเงียบ)
+   (2) จำบัญชีปลายทาง — อ่านเลขบัญชี 4 ตัวท้าย (สลิปปิดบังไว้แล้ว) + ชื่อผู้รับจากรูป · จับคู่กับคนที่เคยติดไว้ (wd_slips/_acct_map)
+       รอบหน้าติ๊กให้ แต่ยังต้องกดบันทึกเอง · บัญชีที่เคยติดมากกว่า 1 คน = ไม่ติ๊กให้ ถามทุกครั้ง
+   (3) เทียบยอดสลิปกับยอดที่ต้องได้รายคน (โอนรวมหลายคน = เทียบรวมกลุ่ม)
+   (4) บันทึกแล้วไม่วาดทั้งหน้าใหม่ (หน้าไม่เด้งขึ้นบน) — อัปเดตเฉพาะกล่องสลิป แล้วเปิดใบถัดไปที่ยังไม่ติดชื่อให้เลย */
 function _slipEmpName(id){ var e=(prEmployees||[]).find(function(x){ return x.id===id; }); return e?String(e.nickname||id):String(id); }
+/* งวดที่ยังไม่ปิด: ใช้สรุปงวดที่โหลดอยู่ในหน้าเท่านั้น (ข้อมูลเวลาทำงาน/รายการเบิกชุดเดียวกับตอนเปิดหน้าสรุปงวด) — เดือนอื่น/โหลดใหม่ไปแล้ว = ไม่มีรายชื่อ */
+var _slipCyc={ym:'', att:null, wd:null};
+function _slipCycMark(ym){ _slipCyc={ym:ym, att:(typeof prAttendance!=='undefined'?prAttendance:null), wd:(typeof prWithdrawals!=='undefined'?prWithdrawals:null)}; }
+function _slipCycReady(ym){ return _slipCyc.ym===ym && _slipCyc.att===prAttendance && _slipCyc.wd===prWithdrawals; }
+function _slipCycPre(ym, per, WL){
+  if(!_slipCycReady(ym) || typeof cycleBuildRows!=='function') return [];
+  if((Array.isArray(WL)?WL:[]).some(function(w){ return w && w.month===ym && w.period===per && w.kind==='settle'; })) return [];   // ฐานล่าสุดปิดงวดแล้ว → ไม่ใช้ยอดก่อนปิด
+  /* ส่งรายการเบิกที่อ่านสดมา (ตอนบันทึก) = คำนวณยอดรอรับจากรายการสดนั้น (สลับชั่วคราวแบบไม่มี await คั่น · Codex r1) */
+  var keep=prWithdrawals, useFresh=Array.isArray(WL) && WL!==prWithdrawals;
+  try{
+    if(useFresh) prWithdrawals=WL.filter(function(w){ return w && w.month===ym; });
+    return cycleBuildRows(ym, per).filter(function(r){ return r.pending>0; }).map(function(r){ return {empId:r.emp.id, amount:r.pending}; });
+  }
+  catch(e){ console.warn('slip cyc rows', e); return []; }
+  finally{ if(useFresh) prWithdrawals=keep; }
+}
 function prSlipCands(key, list){
   var WL=Array.isArray(list)?list:(prWithdrawals||[]);   // list = รายการเบิกที่อ่านสดจากฐาน (ใช้ตอนตรวจก่อนบันทึก)
-  var by={}, order=[];
+  var by={}, order=[], mode='day';
   var add=function(w){ if(!w||!w.empId) return; if(!(w.empId in by)){ by[w.empId]=0; order.push(w.empId); } by[w.empId]+=(+w.amount||0); };
   if(_slipIsCyc(key)){
     var p=String(key).split('_'), ym=p[1], per=p[2];
     var st=WL.filter(function(w){ return w.month===ym && w.period===per && w.kind==='settle'; });
-    st.forEach(add);   // ยังไม่ปิดงวด = ยังไม่มีรายชื่อ → ติดชื่อสลิปงวดได้หลังกดจ่ายปิดงวด (รายชื่อ = คนที่ได้รับเงินปิดงวดจริง · Codex PR r4)
+    if(st.length){ mode='settle'; st.forEach(add); }   // ปิดงวดแล้ว = คนที่ได้รับเงินปิดงวดจริง (Codex PR r4)
+    else { mode='pre'; _slipCycPre(ym, per, WL).forEach(add); }   // ยังไม่ปิด = คนที่รอรับงวดนี้ > 0 (15 ธ.ค. 69)
   } else {
     WL.filter(function(w){ return w.date===key && w.kind!=='settle'; }).forEach(add);
   }
-  return order.map(function(id){ return {id:id, nick:_slipEmpName(id), amt:Math.round(by[id]*100)/100}; });
+  var out=order.map(function(id){ return {id:id, nick:_slipEmpName(id), amt:Math.round(by[id]*100)/100}; });
+  out.mode=mode;
+  return out;
 }
 function _slipTagged(s){ return !!(s && Array.isArray(s.emps) && s.emps.length); }
-// ชื่อที่ติ๊กไว้ให้ในหน้าติดชื่อ: ติดแล้ว = ตามที่บันทึก · ยังไม่ติด + มีคนเดียว = คนนั้น · อื่น ๆ = ว่าง
+
+/* ── (2) อ่านบัญชีปลายทางจากรูปสลิป (ใช้ตัวอ่านเดียวกับหน้าจ่ายรถร่วม · อ่าน 2 ขนาด ขัดกัน = ไม่เอา) ── */
+var _slipOcrC={}, _slipOcrQ=Promise.resolve();
+function _slipNk(nm){ return typeof frxNameKey==='function' ? frxNameKey(nm) : ''; }
+function _slipRcv(s){
+  if(!s) return null;
+  if(s.rcv && typeof s.rcv==='object'){ var a4=/^\d{4}$/.test(String(s.rcv.a4||''))?String(s.rcv.a4):'', nm=String(s.rcv.nm||'').slice(0,60); return {a4:a4, nm:nm, nk:_slipNk(nm), amt:0, saved:true}; }
+  var c=_slipOcrC[s.id]; return (c && c.r) || null;
+}
+function _slipRcvParse(T){
+  if(!Array.isArray(T) || T.length<2) return null;
+  var P=T.map(function(t){
+    t=String(t||'');
+    var A=(t.match(/(?:^|[^\d.,])(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}(?![\d.,])/g)||[]).map(function(x){ return +x.replace(/[^\d.]/g,''); }).filter(function(v){ return v>0; });
+    var L=t.split('\n'), ac=[]; L.forEach(function(l,n){ var m=/[%xX×]\s*(\d{4})\s*-\s*[%xX×]/.exec(l); if(m) ac.push({n:n, d:m[1]}); });
+    var nm=ac.length>=2 ? L.slice(ac[ac.length-2].n+1, ac[ac.length-1].n).map(function(l){ return l.trim(); }).filter(function(l){ return !/ธนาคาร|ไปยัง/.test(l) && _slipNk(l).length>=4; }) : [];
+    return {amt:A[0]||0, a4:ac.length>=2 ? ac[ac.length-1].d : '', nm:nm[0]||''};   /* ยอด = ตัวแรก (ไม่ใช่ค่าธรรมเนียม) · บัญชี = ตัวสุดท้าย (ผู้รับ) */
+  });
+  var both=function(a,b){ return (a && b && a===b) ? a : ''; };   /* ยอด/เลขบัญชี ต้องอ่านได้ตรงกันทั้งสองรอบ (Codex r1) */
+  var amt=+both(P[0].amt, P[1].amt)||0, a4=String(both(P[0].a4, P[1].a4)||'');
+  var n0=P[0].nm, n1=P[1].nm, nm=(n0 && n1) ? ((typeof frxNameSim==='function' && frxNameSim(_slipNk(n0), _slipNk(n1))>=0.75) ? n0 : '') : '';   /* ชื่อสองรอบต้องใกล้เคียงกัน */
+  nm=String(nm).slice(0,60);
+  var r={a4:/^\d{4}$/.test(a4)?a4:'', nm:nm, nk:_slipNk(nm), amt:(amt>0 && amt<1e7)?Math.round(amt*100)/100:0};
+  return (r.a4 || r.amt || r.nk.length>=4) ? r : null;
+}
+function _slipOcrRun(key, s, i, cb){
+  if(!s || !s.id || !s.img || typeof frxOcrRead!=='function' || typeof _slipFile!=='function') return;
+  var c=_slipOcrC[s.id];
+  if(c){ if(c.st==='done'){ if(cb) cb(c.r); } else if(cb) c.cbs.push(cb); return; }
+  c=_slipOcrC[s.id]={st:'run', r:null, cbs:cb?[cb]:[]};
+  var p=_slipOcrQ.then(function(){ return frxOcrRead(_slipFile(s, i, key)); });   /* ทีละรูป (กันมือถือหน่วยความจำเต็ม) */
+  _slipOcrQ=p.catch(function(){});
+  p.catch(function(){ return null; }).then(function(T){
+    c.st='done'; try{ c.r=_slipRcvParse(T); }catch(e){ c.r=null; }
+    var f=c.cbs; c.cbs=[]; f.forEach(function(fn){ try{ fn(c.r); }catch(e){ console.warn(e); } });
+  });
+}
+/* สมุดจำบัญชี: wd_slips/_acct_map {v, at, a:{<เลข 4 ตัวท้าย>:[{nk, nm, at, s:[{i:รหัสสลิป, e:[รหัสพนักงาน]}]}]}}
+   เก็บแค่เลข 4 ตัวท้ายที่สลิปโชว์อยู่แล้ว + ชื่อผู้รับ (ไม่มีเลขบัญชีเต็ม) · ไม่มีช่อง month/createdAt → ไม่ปนกับรายการสลิปรายเดือน */
+var _slipMap=null, _slipMapP=null;
+function _slipMapRef(){ return prDb().collection('wd_slips').doc('_acct_map'); }
+function _slipMapLoad(force){
+  if(_slipMapP && !force) return _slipMapP;
+  _slipMapP=_slipMapRef().get().then(function(d){ var x=d.exists?(d.data()||{}):{}; _slipMap=(x.a && typeof x.a==='object')?x.a:{}; return _slipMap; })
+    .catch(function(e){ console.warn('slip acct map', e); _slipMapP=null; return _slipMap||{}; });
+  return _slipMapP;
+}
+function _slipMapHit(L, nk){
+  var best=null, bs=0;
+  (Array.isArray(L)?L:[]).forEach(function(x){ var v=(typeof frxNameSim==='function')?frxNameSim(nk, String(x&&x.nk||'')):0; if(v>bs){ bs=v; best=x; } });
+  return bs>=0.75 ? best : null;   /* ชื่อต้องใกล้เคียง (ตัวอ่านพลาดวรรณยุกต์บ้าง) + เลข 4 ตัวท้ายตรง */
+}
+function _slipMapFind(rc){
+  if(!_slipMap || !rc || !/^\d{4}$/.test(rc.a4||'') || String(rc.nk||'').length<4) return null;
+  return _slipMapHit(_slipMap[rc.a4], rc.nk);
+}
+function _slipMapEmps(x){ var o=[]; ((x&&x.s)||[]).forEach(function(r){ ((r&&r.e)||[]).forEach(function(id){ id=String(id); if(o.indexOf(id)<0) o.push(id); }); }); return o; }
+/* สมุดใหม่หลังติดชื่อสลิป 1 ใบ (ใช้ในธุรกรรมเดียวกับการบันทึกชื่อ) · ติดใหม่/เอาชื่อออก = ล้างของเดิมของใบนี้ก่อน (แก้ชื่อผิดได้ ไม่ค้าง)
+   เก็บประวัติได้ 200 ใบต่อบัญชี (คนที่เคยติดไม่หลุดง่าย → บัญชีรับแทนหลายคนยังถูกจับได้ · Codex r1) */
+function _slipMapNext(snap, slipId, emps, rc){
+  var a=JSON.parse(JSON.stringify((snap && snap.exists && snap.data() && snap.data().a) || {}));
+  var ok=rc && /^\d{4}$/.test(rc.a4||'') && String(rc.nk||'').length>=4;
+  Object.keys(a).forEach(function(k){
+    a[k]=(Array.isArray(a[k])?a[k]:[]).map(function(x){ x.s=(Array.isArray(x.s)?x.s:[]).filter(function(r){ return r && r.i!==slipId; }); return x; }).filter(function(x){ return x.s.length; });
+    if(!a[k].length) delete a[k];
+  });
+  if(ok && emps.length){
+    var L=a[rc.a4]=a[rc.a4]||[], hit=_slipMapHit(L, rc.nk);
+    if(!hit){ hit={nk:String(rc.nk).slice(0,60), nm:String(rc.nm||'').slice(0,60), s:[]}; L.push(hit); }
+    hit.s.push({i:slipId, e:emps.slice(0,20)}); hit.s=hit.s.slice(-200); hit.at=new Date().toISOString();
+  }
+  return {v:1, a:a, at:new Date().toISOString()};
+}
+async function _slipMapPut(slipId, emps, rc){   // ใช้ตอนลบสลิป (ล้างของใบนั้นออกจากสมุด)
+  var ref=_slipMapRef();
+  await prDb().runTransaction(async function(tx){ var d=await tx.get(ref); tx.set(ref, _slipMapNext(d, slipId, emps, rc)); });
+  await _slipMapLoad(true);
+}
+// ชื่อที่ติ๊กไว้ให้ในหน้าติดชื่อ: ติดแล้ว = ตามที่บันทึก · บัญชีนี้เคยติดคนเดียว = คนนั้น · ยังไม่ติด + มีคนเดียว = คนนั้น · อื่น ๆ = ว่าง
+//   "เคยติดหลายคน" นับทุกชื่อที่เคยอ่านได้ภายใต้เลข 4 ตัวท้ายเดียวกัน (ชื่ออ่านเพี้ยนก็ยังนับ · Codex r1)
 function prSlipSuggest(key, s, cands){
   if(_slipTagged(s)) return { ids:s.emps.slice(), why:'saved' };
   cands=cands||prSlipCands(key);
+  var rc=_slipRcv(s), m=_slipMapFind(rc);
+  if(m){
+    var es=[]; (_slipMap[rc.a4]||[]).forEach(function(x){ _slipMapEmps(x).forEach(function(id){ if(es.indexOf(id)<0) es.push(id); }); });
+    if(es.length>1) return { ids:[], why:'multi', names:es, a4:rc.a4 };   // บัญชีรับแทนหลายคน = ห้ามติ๊กให้ ถามทุกครั้ง
+    if(es.length===1){
+      if(cands.some(function(c){ return c.id===es[0]; })) return { ids:[es[0]], why:'acct', names:es, a4:rc.a4 };
+      return { ids:[], why:'acctout', names:es, a4:rc.a4 };
+    }
+  }
   if(cands.length===1) return { ids:[cands[0].id], why:'one' };
   return { ids:[], why:'' };
 }
@@ -8501,10 +8617,14 @@ function prSlipUntagged(key){
   Object.keys(prSlips).forEach(function(k){ if(k==='__err' || (key!=null && k!==key)) return; (prSlips[k]||[]).forEach(function(s){ if(!_slipTagged(s)) n++; }); });
   return n;
 }
-function prSlipUntaggedBar(n){
-  return n>0 ? '<div class="slp-tagw">⚠️ ยังไม่ติดชื่อ '+n+' ใบ · สลิปที่ไม่ติดชื่อ คนขับจะไม่เห็น</div>' : '';
+function prSlipUntaggedBar(n, key){
+  return '<div data-slipun="'+escHtml(key==null?'*':String(key))+'">'+_slipUnBarIn(n)+'</div>';
 }
-// บันทึกชื่อในสลิป: แก้เฉพาะ emps/empsAt/empsBy ของเอกสารนั้น · รับเฉพาะคนที่อยู่ในรายชื่อของวัน/งวดนั้น (หรือที่ติดไว้เดิม)
+function _slipUnBarIn(n){ return n>0 ? '<div class="slp-tagw">⚠️ ยังไม่ติดชื่อ '+n+' ใบ · สลิปที่ไม่ติดชื่อ คนขับจะไม่เห็น</div>' : ''; }
+function _slipUnRefresh(){
+  document.querySelectorAll('[data-slipun]').forEach(function(el){ var k=el.getAttribute('data-slipun'); el.innerHTML=_slipUnBarIn(prSlipUntagged(k==='*'?null:k)); });
+}
+// บันทึกชื่อในสลิป: แก้เฉพาะ emps/empsAt/empsBy (+ ยอดในสลิป amt / บัญชีปลายทาง rcv ถ้าส่งมา) ของเอกสารนั้น · รับเฉพาะคนที่อยู่ในรายชื่อของวัน/งวดนั้น
 //   ref = รหัสเอกสารสลิป (หน้าดูสลิปส่งรหัส ไม่ใช่ลำดับ — กันเขียนผิดใบถ้ารายการโหลดใหม่ระหว่างเปิด · Codex PR r2) หรือเลขลำดับ
 // อ่านรายการเบิกของเดือนนั้นสดจากฐาน (ไม่แตะตัวแปรกลางของหน้า) — ใช้ตรวจรายชื่อก่อนเขียน (Codex PR r3)
 async function _slipFreshWd(ym){
@@ -8512,45 +8632,165 @@ async function _slipFreshWd(ym){
   try{ var sn=await prDb().collection('withdrawals').where('month','==',ym).get(); return sn.docs.map(function(d){ return Object.assign({fsId:d.id}, d.data()); }); }
   catch(e){ console.warn('slip fresh wd', e); return null; }
 }
-async function prSlipTagSave(key, ref, ids){
+function _slipAmtOk(v){ return typeof v==='number' && isFinite(v) && v>0 && v<1e7; }
+async function prSlipTagSave(key, ref, ids, opt){
   if(typeof curRole!=='undefined' && curRole!=='admin'){ toast('❌ เฉพาะเจ้าของ/CFO'); return false; }
+  opt=opt||{};
   var lst=prSlips[key]||[], s=(typeof ref==='string')?lst.find(function(x){ return x && x.id===ref; }):lst[ref];
   if(!s||!s.id){ toast('❌ ไม่พบสลิปใบนี้แล้ว — เปิดหน้าใหม่แล้วลองอีกครั้ง'); return false; }
+  if(('amt' in opt) && opt.amt!==null && !_slipAmtOk(opt.amt)){ toast('⚠️ ยอดในสลิปไม่ถูกต้อง — พิมพ์ตัวเลข เช่น 6771.19'); return false; }
   var ok={}, cyc=_slipIsCyc(key), fresh=await _slipFreshWd(cyc?String(key).split('_')[1]:(s.month||String(key).slice(0,7)));
   // ตรวจกับรายการเบิกล่าสุดในฐานเท่านั้น · อ่านไม่ได้ = ไม่บันทึก (ไม่ใช้ข้อมูลค้างในหน้า · Codex PR r4)
   if(!fresh){ toast('❌ อ่านรายการเบิกล่าสุดไม่ได้ — ยังไม่ได้บันทึกชื่อ ลองใหม่อีกครั้ง'); return false; }
   var cands=prSlipCands(key, fresh);
   cands.forEach(function(c){ ok[c.id]=1; });   // ชื่อที่ติดไว้เดิมแต่ไม่มีรายการแล้ว = คงไว้ไม่ได้ (Codex PR r5)
   var emps=[]; (ids||[]).forEach(function(id){ id=String(id); if(ok[id] && emps.indexOf(id)<0) emps.push(id); });
-  if((ids||[]).some(function(id){ return !ok[String(id)]; })){ toast('⚠️ รายการเบิกเปลี่ยนไปแล้ว มีชื่อที่ไม่ได้เบิกในวัน/งวดนี้ — เปิดสลิปใหม่แล้วติ๊กอีกครั้ง'); return false; }
+  if((ids||[]).some(function(id){ return !ok[String(id)]; })){ toast(cyc && cands.mode==='pre' ? '⚠️ ยอดรอรับงวดนี้เปลี่ยนไปแล้ว มีชื่อที่ไม่มียอดรอรับ — เปิดหน้าสรุปงวดใหม่แล้วติ๊กอีกครั้ง' : '⚠️ รายการเบิกเปลี่ยนไปแล้ว มีชื่อที่ไม่ได้เบิกในวัน/งวดนี้ — เปิดสลิปใหม่แล้วติ๊กอีกครั้ง'); return false; }
   var patch={ emps:emps, empsAt:new Date().toISOString(), empsBy:(typeof curEmail!=='undefined'?curEmail:'') };
+  if('amt' in opt) patch.amt=(opt.amt===null?null:Math.round(opt.amt*100)/100);
+  var rc=(opt.rcv && typeof opt.rcv==='object') ? opt.rcv : null;
+  if(rc && !(s.rcv && typeof s.rcv==='object') && (/^\d{4}$/.test(rc.a4||'') || String(rc.nm||'').length)) patch.rcv={a4:/^\d{4}$/.test(rc.a4||'')?rc.a4:'', nm:String(rc.nm||'').slice(0,60)};
+  var R=patch.rcv || ((s.rcv && typeof s.rcv==='object') ? s.rcv : null);
+  var mrc=R ? {a4:/^\d{4}$/.test(String(R.a4||''))?String(R.a4):'', nm:String(R.nm||'').slice(0,60), nk:_slipNk(R.nm)} : null;
+  var doMap=!!R;   // สลิปที่มีบัญชีปลายทาง = อัปเดตสมุดจำในธุรกรรมเดียวกัน (สำเร็จพร้อมกัน/ไม่ทำเลย · Codex r1)
   try{
-    var cur=await prDb().collection('wd_slips').doc(s.id).get();   // อีกเครื่องแก้ชื่อไปก่อน → ไม่เขียนทับ
-    if(!cur.exists){ toast('❌ สลิปใบนี้ถูกลบแล้ว'); return false; }
-    var cd=cur.data()||{};
-    if(String(cd.empsAt||'')!==String(s.empsAt||'')){ toast('⚠️ มีคนแก้ชื่อในสลิปนี้ไปแล้ว — เปิดใหม่เพื่อดูล่าสุด'); return false; }
-    await prDb().collection('wd_slips').doc(s.id).update(patch);
+    var sref=prDb().collection('wd_slips').doc(s.id), mref=_slipMapRef(), res='';
+    await prDb().runTransaction(async function(tx){
+      res='';
+      var cur=await tx.get(sref);   // อีกเครื่องแก้ชื่อไปก่อน → ไม่เขียนทับ (ตรวจและเขียนในธุรกรรมเดียวกัน · Codex r1)
+      if(!cur.exists){ res='gone'; return; }
+      if(String((cur.data()||{}).empsAt||'')!==String(s.empsAt||'')){ res='stale'; return; }
+      if(cyc && cands.mode==='pre'){   // รายชื่อก่อนปิดงวด แต่ระหว่างนั้นงวดถูกปิดไปแล้ว = ไม่บันทึก (Codex r2)
+        var _p=String(key).split('_'), sd=await tx.get(prDb().collection('settlements').doc(cycleKey(_p[1], _p[2])));
+        if(sd.exists){ res='changed'; return; }
+      }
+      var md=doMap ? await tx.get(mref) : null;
+      tx.update(sref, patch);
+      if(doMap) tx.set(mref, _slipMapNext(md, s.id, emps, mrc));
+    });
+    if(res==='gone'){ toast('❌ สลิปใบนี้ถูกลบแล้ว'); return false; }
+    if(res==='stale'){ toast('⚠️ มีคนแก้ชื่อในสลิปนี้ไปแล้ว — เปิดใหม่เพื่อดูล่าสุด'); return false; }
+    if(res==='changed'){ toast('⚠️ งวดนี้เพิ่งถูกปิดงวด — เปิดหน้าสรุปงวดใหม่แล้วติดชื่ออีกครั้ง'); return false; }
     s.emps=emps; s.empsAt=patch.empsAt; s.empsBy=patch.empsBy;
+    if('amt' in patch) s.amt=patch.amt;
+    if(patch.rcv) s.rcv=patch.rcv;
+    if(doMap) await _slipMapLoad(true);
     toast(emps.length?('✅ ติดชื่อในสลิปแล้ว: '+emps.map(_slipEmpName).join(', ')):'✅ เอาชื่อออกจากสลิปแล้ว');
     return true;
   }catch(e){ toast('❌ '+(e.message||e)); return false; }
+}
+function _slipNextUntag(key, curId){
+  var L=prSlips[key]||[], at=L.findIndex(function(x){ return x && x.id===curId; });
+  for(var k=1;k<=L.length;k++){ var j=(at+k+L.length)%L.length; if(L[j] && L[j].id!==curId && !_slipTagged(L[j])) return j; }
+  return -1;
+}
+function _slipRcvLine(s){
+  var rc=_slipRcv(s), c=_slipOcrC[s&&s.id];
+  if(rc && (rc.a4 || rc.nm)) return '💳 บัญชีปลายทาง '+(rc.a4?'x'+escHtml(rc.a4):'(อ่านเลขไม่ชัด)')+(rc.nm?' · '+escHtml(rc.nm):'')+(rc.saved?'':' <small>(อ่านจากรูป)</small>');
+  if(c && c.st==='run') return '⏳ กำลังอ่านบัญชีปลายทาง/ยอดจากสลิป… ติ๊กเองได้เลย ไม่ต้องรอ';
+  if(c && c.st==='done') return '<span style="color:#6b7280">อ่านบัญชีปลายทางจากสลิปไม่ชัด — ติ๊กเอง</span>';
+  return '';
+}
+function _slipSugLine(sug, s, cands){
+  var nm=function(L){ return (L||[]).map(function(id){ return escHtml(_slipEmpName(id)); }).join(', '); };
+  if(sug.why==='one') return '<div class="sug">✓ ระบบเลือกให้ ('+(cands.mode==='day'?'วันนี้เบิกคนเดียว':'งวดนี้มีคนเดียว')+') — ตรวจแล้วกดบันทึก</div>';
+  if(sug.why==='acct') return '<div class="sug">✓ ระบบติ๊กให้จากบัญชีที่เคยติดชื่อ (x'+escHtml(sug.a4)+' → '+nm(sug.names)+') — ตรวจแล้วกดบันทึก</div>';
+  if(sug.why==='multi') return '<div class="slp-warn2">⚠️ บัญชี x'+escHtml(sug.a4)+' เคยติดชื่อหลายคน ('+nm(sug.names)+') — ระบบไม่ติ๊กให้ เลือกเองทุกครั้ง</div>';
+  if(sug.why==='acctout') return '<div class="slp-warn2">บัญชี x'+escHtml(sug.a4)+' เคยติดชื่อ '+nm(sug.names)+' แต่ไม่อยู่ในรายชื่อรอบนี้ — เลือกเอง</div>';
+  if(sug.why==='saved') return '<div class="sug">✓ ติดชื่อแล้ว'+(s.empsBy?(' โดย '+escHtml(String(s.empsBy).replace('@sand.local',''))):'')+'</div>';
+  if(cands.length) return '<div style="color:#92400e;font-size:12.5px;margin:4px 0">ยังไม่ติดชื่อ — ติ๊กคนที่อยู่ในสลิปนี้ (ติ๊กได้หลายคน = โอนรวม)</div>';
+  return '';
+}
+function _slipEmptyWhy(key, cands){
+  if(!_slipIsCyc(key)) return 'ไม่มีรายการเบิกของวันนี้ให้เลือก';
+  var ym=String(key).split('_')[1];
+  if(cands.mode==='pre' && !_slipCycReady(ym)) return 'เปิดหน้า “สรุปเงินเดือน” ของงวดนี้ก่อน แล้วกดติดชื่อจากกล่องสลิปในหน้านั้น (รายชื่อ = คนที่มียอดรอรับงวดนี้)';
+  return 'งวดนี้ไม่มีใครมียอดรอรับ — ไม่มีชื่อให้ติด';
 }
 function _slipTagPanel(key, i){
   var s=(prSlips[key]||[])[i]; if(!s) return '';
   var cands=prSlipCands(key), sug=prSlipSuggest(key, s, cands), on={};
   sug.ids.forEach(function(id){ on[id]=1; });
   (Array.isArray(s.emps)?s.emps:[]).forEach(function(id){ if(!cands.some(function(c){ return c.id===id; })) cands.push({id:id, nick:_slipEmpName(id), amt:null, extra:true}); });
+  var real=cands.filter(function(c){ return !c.extra; }).length, nx=_slipNextUntag(key, s.id);
   var h='<div style="font-weight:700;margin-bottom:4px">🏷️ สลิปนี้ของใคร</div>';
-  if(!cands.length) h+='<div style="color:#6b7280;font-size:13px">'+(_slipIsCyc(key)?'ติดชื่อสลิปงวดได้หลังกด "ยืนยันจ่าย &amp; ปิดงวด" (รายชื่อ = คนที่ได้รับเงินปิดงวด)':'ไม่มีรายการเบิกของวันนี้ให้เลือก')+'</div>';
+  h+='<div class="slp-rcv" data-rcv="1">'+_slipRcvLine(s)+'</div>';
+  if(cands.length) h+='<div class="slp-amt"><label>ยอดในสลิป <input type="text" inputmode="decimal" autocomplete="off" data-amt="1" value="'+(_slipAmtOk(s.amt)?String(s.amt):'')+'" placeholder="เช่น 6771.19"> ฿</label><span class="slp-amtw" data-amtw="1"></span></div>';
+  if(cands.mode==='pre' && real) h+='<div class="slp-note">งวดนี้ยังไม่ปิด — รายชื่อ = คนที่มียอด “รอรับงวดนี้” · ตอนกด “ยืนยันจ่าย &amp; ปิดงวด” ระบบจะเช็กชื่อในสลิปซ้ำให้</div>';
+  if(!real) h+='<div class="slp-empty">'+_slipEmptyWhy(key, cands)+'</div>';
   h+=cands.map(function(c){ return c.extra
-      ? '<label style="opacity:.6"><input type="checkbox" disabled><span>'+escHtml(c.nick)+' <small style="color:#b91c1c">(ติดไว้เดิม แต่ไม่มีรายการเบิกแล้ว — กดบันทึกจะเอาออก)</small></span><span class="amt"></span></label>'
-      : '<label><input type="checkbox" data-emp="'+escHtml(c.id)+'"'+(on[c.id]?' checked':'')+'><span>'+escHtml(c.nick)+'</span><span class="amt">'+fmtBaht(c.amt)+'</span></label>'; }).join('');
-  if(sug.why==='one') h+='<div class="sug">✓ ระบบเลือกให้ (วันนี้เบิกคนเดียว) — ตรวจแล้วกดบันทึก</div>';
-  else if(sug.why==='saved') h+='<div class="sug">✓ ติดชื่อแล้ว'+(s.empsBy?(' โดย '+escHtml(String(s.empsBy).replace('@sand.local',''))):'')+'</div>';
-  else if(cands.length) h+='<div style="color:#92400e;font-size:12.5px;margin:4px 0">ยังไม่ติดชื่อ — ติ๊กคนที่อยู่ในสลิปนี้ (ติ๊กได้หลายคน = โอนรวม)</div>';
-  if(cands.length) h+='<div class="slp-ft"><button type="button" data-tagsave="1">บันทึกชื่อในสลิป</button></div>';
+      ? '<label style="opacity:.6"><input type="checkbox" disabled><span>'+escHtml(c.nick)+' <small style="color:#b91c1c">('+(_slipIsCyc(key)?'ติดไว้เดิม แต่ไม่อยู่ในรายชื่องวดนี้แล้ว':'ติดไว้เดิม แต่ไม่มีรายการเบิกแล้ว')+' — กดบันทึกจะเอาออก)</small></span><span class="amt"></span></label>'
+      : '<label><input type="checkbox" data-emp="'+escHtml(c.id)+'"'+(on[c.id]?' checked':'')+'><span>'+escHtml(c.nick)+'</span><span class="amt">'+(cands.mode==='pre'?'รอรับ ':'')+fmtBaht(c.amt)+'</span></label>'; }).join('');
+  h+='<div data-sug="1">'+_slipSugLine(sug, s, cands)+'</div>';
+  if(cands.length){
+    h+='<div class="slp-ft">'+(nx>=0?'<div class="slp-left">ยังไม่ติดชื่ออีก '+prSlipUntagged(key)+' ใบในชุดนี้</div>':'')
+      +'<button type="button" data-tagsave="1">'+(nx>=0?'บันทึก แล้วไปใบถัดไป ➜':'บันทึกชื่อในสลิป')+'</button></div>';
+  }
   else h+='<div style="height:calc(env(safe-area-inset-bottom,0px) + 12px)"></div>';
   return h;
+}
+/* ── (3) เทียบยอดสลิปกับยอดที่ต้องได้ ── สลิปที่ติดหลายคน (โอนรวม) = รวมคนที่เกี่ยวกันเป็นกลุ่ม เทียบรวมกลุ่ม */
+function _slipCmp(key, want){   // want = ยอดที่ต้องได้ชุดที่จะใช้จริง (ตอนปิดงวดส่ง rows ที่จะบันทึก · Codex r3)
+  var list=(prSlips[key]||[]).filter(_slipTagged); if(!list.length && !want) return null;
+  var cands=want||prSlipCands(key), need={}, pos={};
+  cands.forEach(function(c,k){ need[c.id]=+c.amt||0; pos[c.id]=k; });
+  var par={}, f=function(x){ while(par[x]!==x){ par[x]=par[par[x]]; x=par[x]; } return x; };
+  list.forEach(function(s){ s.emps.forEach(function(id){ if(!(id in par)) par[id]=id; }); for(var k=1;k<s.emps.length;k++){ var a=f(s.emps[0]), b=f(s.emps[k]); if(a!==b) par[b]=a; } });
+  var G={}, ord=[];
+  Object.keys(par).forEach(function(id){ var r=f(id); if(!G[r]){ G[r]={emps:[], slips:[]}; ord.push(r); } G[r].emps.push(id); });
+  list.forEach(function(s){ G[f(s.emps[0])].slips.push(s); });
+  var rows=ord.map(function(r){ var g=G[r];
+    g.emps.sort(function(a,b){ return (a in pos?pos[a]:999)-(b in pos?pos[b]:999); });
+    var miss=g.slips.filter(function(s){ return !_slipAmtOk(s.amt); }).length;
+    var sum=Math.round(g.slips.reduce(function(t,s){ return t+(_slipAmtOk(s.amt)?s.amt:0); },0)*100)/100;
+    var nd=Math.round(g.emps.reduce(function(t,id){ return t+(need[id]||0); },0)*100)/100;
+    var diff=Math.round((sum-nd)*100)/100;
+    return {emps:g.emps, n:g.slips.length, miss:miss, sum:sum, need:nd, diff:diff, out:g.emps.filter(function(id){ return !(id in need); }),
+      st: miss?'miss':(Math.abs(diff)<0.005?'ok':(diff<0?'short':'over')), p:Math.min.apply(null, g.emps.map(function(id){ return id in pos?pos[id]:999; }))};
+  }).sort(function(a,b){ return a.p-b.p; });
+  var noslip=cands.filter(function(c){ return !(c.id in par) && (+c.amt||0)>0; });
+  return {rows:rows, noslip:noslip, mode:cands.mode};
+}
+function _slipCmpHtml(key){
+  var C=_slipCmp(key); if(!C) return '';
+  var nm=function(id){ return escHtml(_slipEmpName(id)); };
+  var h='<div class="slp-cmp"><div class="slp-cmph">🧮 เทียบยอดสลิปกับยอดที่ต้องได้'+(C.mode==='pre'?' <small>(ยอดรอรับ ก่อนปิดงวด)</small>':C.mode==='settle'?' <small>(ยอดจ่ายปิดงวด)</small>':' <small>(ยอดเบิกวันนี้)</small>')+'</div>';
+  h+=C.rows.map(function(r){
+    var who=r.emps.length>1 ? 'โอนรวม '+r.emps.map(nm).join(' + ')+'<small> — เทียบรายคนไม่ได้ เทียบรวมกลุ่ม</small>' : nm(r.emps[0]);
+    if(r.out.length) who+='<small style="color:#b91c1c"> ('+r.out.map(nm).join(', ')+' ไม่มียอดต้องได้ในรอบนี้)</small>';
+    var st=r.st==='ok'?'<b class="ok">✓ ครบ</b>':r.st==='short'?'<b class="bad">⚠️ ขาด '+fmtBaht(-r.diff)+'</b>':r.st==='over'?'<b class="bad">⚠️ เกิน '+fmtBaht(r.diff)+'</b>':'<b class="mut">ยังไม่ใส่ยอดสลิป '+r.miss+' ใบ</b>';
+    return '<div class="slp-cr"><div class="w">'+who+'</div><div class="v">'+r.n+' ใบ · สลิป '+fmtBaht(r.sum)+' · ต้องได้ '+fmtBaht(r.need)+'</div><div class="s">'+st+'</div></div>';
+  }).join('');
+  if(C.noslip.length) h+='<div class="slp-cr"><div class="w" style="color:#92400e">ยังไม่มีสลิปติดชื่อ</div><div class="v">'+C.noslip.map(function(c){ return escHtml(c.nick)+' '+fmtBaht(c.amt); }).join(' · ')+'</div></div>';
+  return h+'</div>';
+}
+/* (4) อัปเดตเฉพาะกล่องสลิปของชุดนั้นในหน้า (ไม่วาดทั้งหน้า = ไม่เด้งขึ้นบน) */
+function _slipBoxRefresh(key){
+  var n=0;
+  document.querySelectorAll('.slp-box[data-slipkey]').forEach(function(el){
+    if(el.getAttribute('data-slipkey')!==key) return;
+    var t=''; try{ t=decodeURIComponent(el.getAttribute('data-sliptitle')||''); }catch(e){}
+    var w=document.createElement('div'); w.innerHTML=prSlipBox(key, t);
+    var nb=w.firstElementChild; if(nb){ el.replaceWith(nb); n++; } else el.remove();
+  });
+  _slipUnRefresh();
+  return n;
+}
+/* ตอนปิดงวด: ชื่อที่ติดในสลิปต้องอยู่ในคนที่ได้รับเงินปิดงวดจริง · ไม่ตรง = เตือนในหน้ายืนยัน (ไม่ลบชื่อเงียบ ๆ) — 15 ธ.ค. 69 */
+function _slipSettleWarn(key, rows){
+  var L=prSlips[key]||[], okId={}, bad=[], un=0, m='';
+  (rows||[]).forEach(function(r){ okId[r.emp.id]=1; });
+  L.forEach(function(s){ if(!_slipTagged(s)){ un++; return; } s.emps.forEach(function(id){ if(!okId[id] && bad.indexOf(id)<0) bad.push(id); }); });
+  if(bad.length) m+='\n⚠️ สลิปติดชื่อ '+bad.map(_slipEmpName).join(', ')+' แต่ไม่มียอดรอรับงวดนี้ — ตรวจสลิปก่อน (ระบบไม่ลบชื่อให้)';
+  if(un) m+='\n⚠️ ยังไม่ติดชื่อ '+un+' ใบ (คนขับจะไม่เห็นสลิป)';
+  if(prSlips.__err) return '\n⚠️ อ่านสลิปล่าสุดไม่ได้ — ตรวจชื่อ/ยอดในสลิปไม่ได้ (ปิดงวดได้ แต่ตรวจสลิปเองอีกครั้ง)';
+  var want=(rows||[]).map(function(r){ return {id:r.emp.id, nick:_slipEmpName(r.emp.id), amt:Math.round(r.pending*100)/100}; }); want.mode='pre';
+  var C=_slipCmp(key, want);   // ยอดชุดเดียวกับที่จะบันทึกปิดงวด
+  if(C){ var ok=C.rows.filter(function(r){ return r.st==='ok'; }).length, ng=C.rows.filter(function(r){ return r.st==='short'||r.st==='over'; }), ms=C.rows.reduce(function(t,r){ return t+r.miss; },0);
+    if(C.rows.length) m+='\nเทียบยอดสลิป: ครบ '+ok+' รายการ'+(ng.length?' · ไม่ตรง '+ng.length+' ('+ng.map(function(r){ return r.emps.map(_slipEmpName).join('+')+(r.st==='short'?' ขาด ':' เกิน ')+fmtBaht(Math.abs(r.diff)); }).join(', ')+')':'');
+    if(ms) m+='\n⚠️ สลิปที่ยังไม่ใส่ยอด '+ms+' ใบ (เทียบยอดไม่ได้)';
+    if(C.noslip.length && L.length) m+='\n⚠️ ยังไม่มีสลิปติดชื่อ: '+C.noslip.map(function(c){ return c.nick+' '+fmtBaht(c.amt); }).join(', '); }
+  return m;
 }
 function prSlipShrink(file){
   return new Promise(function(res,rej){
@@ -8623,28 +8863,64 @@ function prSlipPick(date, opt){
 }
 function prSlipView(date,i){
   var s=(prSlips[date]||[])[i]; if(!s) return;
-  var ov=document.createElement('div');
+  var adm=(typeof curRole==='undefined'||curRole==='admin');
+  var old=document.getElementById('slipViewOv'); if(old) old.remove();   // เปิดใบถัดไป = ปิดหน้าต่างเดิมก่อน
+  var ov=document.createElement('div'); ov.id='slipViewOv';
   ov.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.92);display:flex;flex-direction:column;';
   ov.innerHTML='<div style="display:flex;gap:8px;align-items:center;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 8px;color:#fff;font:600 15px sans-serif">'
     +'<button type="button" data-x="1" style="height:42px;border:0;border-radius:10px;padding:0 14px;background:rgba(255,255,255,.2);color:#fff;font:600 15px sans-serif">✕ ปิด</button>'
     +'<span style="flex:1">สลิป '+(i+1)+'/'+prSlips[date].length+' · '+_slipLbl(date)+'</span>'
-    +(typeof curRole==='undefined'||curRole==='admin'?'<button type="button" data-del="1" style="height:42px;border:0;border-radius:10px;padding:0 14px;background:#c0392b;color:#fff;font:600 14px sans-serif">🗑️ ลบ</button>':'')
+    +(adm?'<button type="button" data-del="1" style="height:42px;border:0;border-radius:10px;padding:0 14px;background:#c0392b;color:#fff;font:600 14px sans-serif">🗑️ ลบ</button>':'')
     +'</div><div style="flex:1;overflow:auto;-webkit-overflow-scrolling:touch;display:flex;align-items:flex-start;justify-content:center;padding:8px"><img src="'+s.img+'" style="max-width:100%;height:auto;background:#fff"></div>'
-    +((typeof curRole==='undefined'||curRole==='admin')?'<div class="slp-tagpn" data-tagpn="1">'+_slipTagPanel(date,i)+'</div>':'');
+    +(adm?'<div class="slp-tagpn" data-tagpn="1">'+_slipTagPanel(date,i)+'</div>':'');
   document.body.appendChild(ov);
   ov.querySelector('[data-x]').onclick=function(){ ov.remove(); };
+  if(adm){
+    /* ติ๊กให้/เติมยอดทีหลัง (อ่านรูปเสร็จ/โหลดสมุดจำบัญชีเสร็จ) เฉพาะตอนที่ยังไม่ได้แตะเอง */
+    var st={touched:false, amtDirty:false};
+    ov.addEventListener('change', function(e){ if(e.target && e.target.matches && e.target.matches('input[data-emp]')) st.touched=true; });
+    var ai=ov.querySelector('[data-amt]'); if(ai) ai.addEventListener('input', function(){ st.amtDirty=true; var w=ov.querySelector('[data-amtw]'); if(w) w.textContent=''; });
+    var upd=function(){
+      if(!ov.isConnected) return;
+      var cands=prSlipCands(date), sug=prSlipSuggest(date, s, cands);
+      var r=ov.querySelector('[data-rcv]'); if(r) r.innerHTML=_slipRcvLine(s);
+      var g=ov.querySelector('[data-sug]'); if(g) g.innerHTML=_slipSugLine(sug, s, cands);
+      if(!st.touched && !_slipTagged(s)){ var on={}; sug.ids.forEach(function(id){ on[id]=1; }); ov.querySelectorAll('[data-tagpn] input[data-emp]').forEach(function(x){ x.checked=!!on[x.getAttribute('data-emp')]; }); }
+      var rc=_slipRcv(s), a=ov.querySelector('[data-amt]');
+      if(a && rc && _slipAmtOk(rc.amt) && !st.amtDirty && !String(a.value).trim()){ a.value=String(rc.amt); var w=ov.querySelector('[data-amtw]'); if(w) w.textContent='อ่านจากรูป — ตรวจให้ตรงสลิปก่อนบันทึก'; }
+    };
+    _slipMapLoad().then(upd);
+    if(!(s.rcv && typeof s.rcv==='object')){ _slipOcrRun(date, s, i, upd); upd(); }
+    var nx=_slipNextUntag(date, s.id), ns=(prSlips[date]||[])[nx];   // อ่านใบถัดไปรอไว้ระหว่างดูใบนี้
+    if(ns && !(ns.rcv && typeof ns.rcv==='object')) _slipOcrRun(date, ns, nx);
+  }
   var tsv=ov.querySelector('[data-tagsave]');
   if(tsv) tsv.onclick=async function(){
     var ids=[].slice.call(ov.querySelectorAll('[data-tagpn] input[data-emp]:checked')).map(function(x){ return x.getAttribute('data-emp'); });
+    var av=String((ov.querySelector('[data-amt]')||{}).value||'').replace(/[,\s฿]/g,''), opt={};
+    if(av){ if(!/^\d+(\.\d{1,2})?$/.test(av) || !_slipAmtOk(+av)){ toast('⚠️ ยอดในสลิปไม่ถูกต้อง — พิมพ์ตัวเลข เช่น 6771.19'); return; } opt.amt=+av; }
+    else if(_slipAmtOk(s.amt)) opt.amt=null;   // ลบยอดที่เคยใส่
+    var rc=_slipRcv(s); if(rc && !rc.saved) opt.rcv=rc;
     tsv.disabled=true;
-    var done=await prSlipTagSave(date,s.id,ids);
+    var done=await prSlipTagSave(date,s.id,ids,opt);
     tsv.disabled=false;
-    if(done){ ov.remove(); _slipRefresh(); }
+    if(!done) return;
+    if(!_slipBoxRefresh(date)) _slipRefresh();   // กล่องไม่อยู่ในหน้า = วาดแบบเดิม
+    var j=_slipNextUntag(date, s.id);
+    if(j>=0 && ov.isConnected){ prSlipView(date, j); return; }   // (4) เปิดใบถัดไปที่ยังไม่ติดชื่อให้เลย
+    ov.remove();
+    if(j<0 && !prSlipUntagged(date) && (prSlips[date]||[]).length>1) toast('✅ ติดชื่อครบทุกใบในชุดนี้แล้ว');
   };
   var del=ov.querySelector('[data-del]');
   if(del) del.onclick=async function(){
     if(!(await uiConfirm('ลบสลิปใบนี้?'))) return;
-    prDb().collection('wd_slips').doc(s.id).delete().then(function(){ ov.remove(); toast('🗑️ ลบสลิปแล้ว'); _slipRefresh(); }).catch(function(e){ toast('❌ '+e.message); });
+    /* ลบสลิป + ล้างใบนี้ออกจากสมุดจำบัญชี ในธุรกรรมเดียวกัน (Codex r2) */
+    var sref=prDb().collection('wd_slips').doc(s.id), mref=_slipMapRef();
+    prDb().runTransaction(async function(tx){   // อ่านสมุดล่าสุดทุกครั้ง (อีกเครื่องอาจเพิ่งจำบัญชีของใบนี้ · Codex r3)
+      var md=await tx.get(mref), inMap=md.exists && JSON.stringify((md.data()||{}).a||{}).indexOf('"i":'+JSON.stringify(s.id))>=0;
+      tx.delete(sref);
+      if(inMap) tx.set(mref, _slipMapNext(md, s.id, [], null));
+    }).then(function(){ ov.remove(); toast('🗑️ ลบสลิปแล้ว'); _slipMapLoad(true); _slipRefresh(); }).catch(function(e){ toast('❌ '+(e.message||e)); });
   };
 }
 function _slipFile(s,i,date){
@@ -8666,11 +8942,12 @@ function prSlipBox(date, title){
   if(prSlips.__err) return '<div class="slp-box"><div class="slp-err">อ่านสลิปไม่ได้: '+prSlips.__err+(String(prSlips.__err).indexOf('ermission')>=0?' — ต้องเพิ่มสิทธิ์ wd_slips ใน Firebase rules':'')+'</div></div>';
   var list=prSlips[date]||[], adm=(typeof curRole==='undefined'||curRole==='admin');
   if(!list.length && !adm) return '';
-  return '<div class="slp-box">'
+  return '<div class="slp-box" data-slipkey="'+escHtml(String(date))+'" data-sliptitle="'+encodeURIComponent(title||'')+'">'
     +(title?'<div style="font-weight:700;font-size:13px;margin-bottom:8px;">'+title+'</div>':'')
-    +(adm?prSlipUntaggedBar(prSlipUntagged(date)):'')
+    +(adm?prSlipUntaggedBar(prSlipUntagged(date), date):'')
     +(list.length?'<div class="slp-grid">'+list.map(function(s,i){ return '<span class="slp-cell"><button type="button" class="slp-th" onclick="prSlipView(\''+date+'\','+i+')"><img src="'+s.img+'" alt="สลิป '+(i+1)+'" loading="lazy"></button>'
-      +'<span class="slp-tags">'+(_slipTagged(s)?s.emps.map(function(id){ return '<span class="slp-tag">'+escHtml(_slipEmpName(id))+'</span>'; }).join(''):(adm?'<span class="slp-tag no" onclick="prSlipView(\''+date+'\','+i+')" style="cursor:pointer">🏷️ ติดชื่อ</span>':''))+'</span></span>'; }).join('')+'</div>':'')
+      +(adm && _slipAmtOk(s.amt)?'<span class="slp-am">'+fmtBaht(s.amt)+'</span>':'')+'<span class="slp-tags">'+(_slipTagged(s)?s.emps.map(function(id){ return '<span class="slp-tag">'+escHtml(_slipEmpName(id))+'</span>'; }).join(''):(adm?'<span class="slp-tag no" onclick="prSlipView(\''+date+'\','+i+')" style="cursor:pointer">🏷️ ติดชื่อ</span>':''))+'</span></span>'; }).join('')+'</div>':'')
+    +(adm?_slipCmpHtml(date):'')
     +'<div class="slp-act">'
     +(adm?'<button type="button" class="slp-btn" onclick="prSlipPick(\''+date+'\')">📎 แนบสลิป</button>':'')
     +(list.length?'<button type="button" class="slp-btn slp-go" onclick="prSlipShare(\''+date+'\')">📤 ส่งต่อ / ดาวน์โหลด ('+list.length+' ใบ)</button>':'<span class="slp-mut">ยังไม่มีสลิป</span>')
@@ -17365,6 +17642,22 @@ html.mb .frr-t td{display:block;border:0!important;padding:3px 0!important;text-
 #frr-msg:empty,#fa-msg:empty,#veh-add-msg:empty{display:none}
 /* สลิปเบิกเงิน */
 .slp-box{padding:10px 14px;border-top:1px dashed var(--border,#dfe5e3);background:#fafcfb}
+.slp-am{display:block;font-size:11px;font-weight:700;color:#0f7b3f;text-align:center;margin-top:2px}
+.slp-rcv{font-size:12.5px;color:#1f2937;margin:2px 0 6px}
+.slp-note{font-size:12.5px;color:#1e40af;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:6px 8px;margin:4px 0 8px}
+.slp-empty{font-size:14px;font-weight:600;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:10px;margin:6px 0}
+.slp-warn2{font-size:12.5px;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:6px 8px;margin:4px 0}
+.slp-amt{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 2px;font-size:13.5px}
+.slp-tagpn .slp-amt label{border-bottom:0;padding:0;gap:6px}
+.slp-tagpn .slp-amt label input{width:130px;height:38px;border:1px solid #cfd6dc;border-radius:8px;padding:0 8px;font:inherit;font-size:16px;text-align:right;background:#fff}
+.slp-amtw{font-size:11.5px;color:#1e40af}
+.slp-left{font-size:12px;color:#92400e;margin-bottom:6px}
+.slp-cmp{margin:4px 0 10px;border:1px solid #e5e7eb;border-radius:10px;background:#fff;padding:8px 10px}
+.slp-cmph{font-weight:700;font-size:13px;margin-bottom:4px}
+.slp-cr{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;padding:5px 0;border-top:1px dashed #eef0f2;font-size:13px}
+.slp-cr:first-of-type{border-top:0}
+.slp-cr .w{font-weight:600;flex:1 1 140px}.slp-cr .v{color:#4b5563;flex:1 1 200px}.slp-cr .s{flex:0 0 auto}
+.slp-cr .ok{color:#0f7b3f}.slp-cr .bad{color:#b91c1c}.slp-cr .mut{color:#6b7280;font-weight:600}
 .slp-grid{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
 .slp-th{width:64px;height:84px;border:1px solid #dfe5e3;border-radius:8px;overflow:hidden;padding:0;background:#fff;cursor:pointer}
 .slp-th img{width:100%;height:100%;object-fit:cover;display:block}
