@@ -20157,7 +20157,7 @@ function frxPaidCardHtml(po, cur){
   return '<div class="frx-card frx-done'+(hit?' frx-hit':'')+'">'+(hit?'<div class="frx-hitb">🔔 รายการจากแจ้งเตือน</div>':'')+(badge?'<div class="frx-toprow"><span></span>'+badge+'</div>':'')+'<div class="frx-name">'+frxE(a.acctName||po.owner)+'</div>'
     +(a.acctName && a.acctName!==po.owner?'<div class="vr-mut">เจ้าของรถ: '+frxE(po.owner)+'</div>':'')
     +'<div class="vr-mut">'+(a.acctNo ? frxE(a.bank||'')+' · '+frxE(frxAcctMask(a.acctNo)||'-') : 'ยังไม่มีเลขบัญชี'+(adm && frxAcctMiss(FRX.payees[po.payeeId])?' · <button type="button" class="frx-lk" style="display:inline;padding:0" data-o="'+frxE(po.owner)+'" onclick="frxReqFromCard(this.dataset.o)">ใส่ภายหลัง</button>':''))+'</div><div class="vr-mut">ทะเบียน '+frxE((po.plates||[]).join(', ')||'-')+'</div>'
-    +'<div class="frx-amtrow"><span class="vr-mut">'+(frxRealNeed(po)?'บันทึกไว้เดิม':frxDebtFull(k)?'ไม่มีการโอน':'โอนแล้ว')+'</span><span class="frx-amt">'+frxM(frxRealOf(k))+'</span></div>'+(adm && +k.debt>0?'<div class="frx-tb"><div class="frx-dtag">💳 หักหนี้ novat</div>'+frxDebtPaidRows(k)+'</div>':'')+(adm && +k.real>0 && !(+k.debt>0)?'<div class="frx-tb">'+frxRow2('ยอดตามสูตร 95 − 1%', frxM(k.net))+frxDiffRow(+k.net||0, +k.real)+'</div>':'')+(frxRealNeed(po)?frxRealBox(po):'')
+    +'<div class="frx-amtrow"><span class="vr-mut">'+(frxRealNeed(po)?'บันทึกไว้เดิม':frxDebtFull(k)?'ไม่มีการโอน':'โอนแล้ว')+'</span><span class="frx-amt">'+frxM(frxRealOf(k))+'</span></div>'+(adm && +k.debt>0?'<div class="frx-tb"><div class="frx-dtag">💳 หักหนี้ค้างจ่าย</div>'+frxDebtPaidRows(k)+'</div>':'')+(adm && +k.real>0 && !(+k.debt>0)?'<div class="frx-tb">'+frxRow2('ยอดตามสูตร 95 − 1%', frxM(k.net))+frxDiffRow(+k.net||0, +k.real)+'</div>':'')+(frxRealNeed(po)?frxRealBox(po):'')
     +'<div class="frx-paid">'+(frxDebtFull(k)?'🔒 ปิดยอดแล้ว '+frxE(vrBE(po.paidDate))+(adm?' · หักหนี้ทั้งหมด':' · โดยเจ้าของ'):'✅ จ่ายแล้ว '+frxE(vrBE(po.paidDate))+' · เลขที่ '+frxE(po.txRef||'-')+(po.refFrom==='manual'?' (พิมพ์เอง)':po.refFrom==='ocr'?' (อ่านจากรูป)':''))
     +(diff?'<div class="frx-red" style="margin-top:4px">⚠️ ยอดตอนนี้ต่างจากที่จ่าย '+frxM(cur.net-(+k.net||0))+' บาท — เช็กรายเที่ยว/ราคา</div>':'')+'</div>'
     +'<div class="frx-btns">'+(po.slip?'<button type="button" class="btn btn-green" data-id="'+frxE(po._id)+'" onclick="frxSlipShow(this.dataset.id)">📤 แชร์สลิป</button>':'')
@@ -20187,7 +20187,7 @@ function frxCardHtml(c, paid){
       +(c.advSum>0?'<div class="frx-r"><span>หักเบิกล่วงหน้า</span><span>−'+frxM(c.advSum)+'</span></div>':'');
   }
   var dA=paid?0:frxDebtAmt(c), dRem=frxR2(c.net-dA), dFull=dA>0 && !(dRem>0.004);   /* r47 */
-  bd+=(dA>0?'<div class="frx-r"><span>ยอดที่ต้องจ่าย</span><span>'+frxM(c.net)+'</span></div><div class="frx-r"><span>หักหนี้ novat</span><span>−'+frxM(dA)+'</span></div>':'')+'<div class="frx-r frx-rt"><span>ยอดโอน</span><span>'+frxM(dA>0?dRem:c.net)+'</span></div></details>';
+  bd+=(dA>0?'<div class="frx-r"><span>ยอดที่ต้องจ่าย</span><span>'+frxM(c.net)+'</span></div><div class="frx-r"><span>หักหนี้ค้างจ่าย</span><span>−'+frxM(dA)+'</span></div>':'')+'<div class="frx-r frx-rt"><span>ยอดโอน</span><span>'+frxM(dA>0?dRem:c.net)+'</span></div></details>';
   var diff=paid && paid.calc && Math.abs((+paid.calc.net||0)-c.net)>0.004;
   var foot, blk=!paid && !!c.miss, wbox=(!paid && c.wait && c.wait.length) ? frxWaitBox(c.wait.length) : '';
   if(paid){
@@ -20425,7 +20425,7 @@ function frxPerSumData(tagId, per, pid){
   var list=frxPoIds(tagId, per, pid).map(function(id){ var po=FRX.payouts[id], k=po.calc||{};
     return {seq:frxPoSeqOf(po), paid:true, n:+k.n||0, kiu:+k.kiu||0, rate:+k.rate||0, gross:+k.gross||0, wht:+k.wht||0, whtRate:+k.whtRate||0,
       adv:(k.adv||[]).map(function(a){ var r=FRX.padv.filter(function(x){ return x._id===a.id; })[0]||{}; return {date:a.date||r.date||'', amount:+a.amount||0}; }),
-      net:+k.net||0, debt:+k.debt>0?+k.debt:0, range:po.range||null, paidDate:po.paidDate||'', txRef:po.txRef||'', owner:po.owner||'', plates:po.plates||[]}; });
+      net:+k.net||0, debt:+k.debt>0?+k.debt:0, debtNote:typeof k.debtNote==='string'?k.debtNote:'', range:po.range||null, paidDate:po.paidDate||'', txRef:po.txRef||'', owner:po.owner||'', plates:po.plates||[]}; });
   var R=frxCalcProj(tag, per), wc=R ? R.cards.filter(function(c){ return c.pid===pid && !FRX.payouts[c.id] && c.n>0; })[0] : null;
   if(wc) list.push({seq:wc.seq, paid:false, n:wc.n, kiu:wc.kiu, rate:wc.rate, gross:wc.gross, wht:wc.wht, whtRate:wc.whtRate, adv:wc.adv.map(function(a){ return {date:a.date||'', amount:+a.amount||0}; }), net:wc.net, range:wc.range||null, owner:wc.owner, miss:wc.miss||'', plates:wc.plates||[]});
   list.sort(function(a,b){ return a.seq-b.seq; });
@@ -20454,7 +20454,7 @@ function frxPerSumHtml(D){
       +row(xsN(e.kiu)+' คิว × '+xsN(e.rate, (+e.rate||0)%1 ? 2 : 0), frxM(e.gross), 'mu')
       +(e.wht>0 ? row('หัก ณ ที่จ่าย '+frxR2(e.whtRate*100)+'%', '−'+frxM(e.wht), 'mu') : '')
       +e.adv.map(function(a){ return row('หักเบิกล่วงหน้า (โอน '+frxE(a.date?frxThRange(a.date):'-')+')', '−'+frxM(a.amount), 'adv'); }).join('')
-      +(e.paid && e.debt>0 ? row('หักหนี้ novat', '−'+frxM(e.debt), 'adv') : '')
+      +(e.paid && e.debt>0 ? row('หักหนี้ค้างจ่าย'+(e.debtNote?' ('+frxE(frxDebtNoteOf(e.debtNote))+')':''), '−'+frxM(e.debt), 'adv') : '')
       +(e.paid ? row((e.debt>0 && !(frxR2(e.net-e.debt)>0.004) ? 'ปิดยอด (ไม่มีการโอน) · ' : 'โอนแล้ว · ')+frxE(frxThRange(e.paidDate))+(e.txRef?' · เลขที่ '+frxE(e.txRef):''), frxM(frxR2(e.net-(e.debt||0))), 'ok') : row('รอจ่าย'+(e.miss?' <span class="mi">('+frxE(e.miss)+')</span>':''), frxM(e.net), 'bd'))
       +'</div>'; }).join('');
   var T=D.T;
@@ -20469,7 +20469,7 @@ function frxPerSumHtml(D){
     +row('รวมทั้งงวด '+T.n+' เที่ยว · '+xsN(T.kiu)+' คิว', frxM(T.gross))
     +row('หัก ณ ที่จ่ายรวม', '−'+frxM(T.wht))
     +(T.adv>0 ? row('หักเบิกล่วงหน้ารวม', '−'+frxM(T.adv)) : '')
-    +(T.debt>0 ? row('หักหนี้ novat รวม', '−'+frxM(T.debt)) : '')
+    +(T.debt>0 ? row('หักหนี้ค้างจ่าย รวม', '−'+frxM(T.debt)) : '')
     +row('โอนแล้ว', frxM(T.paid))
     +row('คงเหลือรอจ่าย', frxM(T.wait), 'gr')
     +'</div><div class="sub" style="margin-top:14px;font-size:12px">หจก.ธนเศรษฐ์ศิริ · '+frxE(D.tag.name||D.tag.short||'')+' · พิมพ์ '+frxE(vrBE(frxToday()))+'</div></div></body></html>';
@@ -20874,34 +20874,37 @@ function frxDiffBox(list){
     +L.slice().sort(function(x,y){ return String(x.owner).localeCompare(String(y.owner),'th'); }).map(function(po){ return frxRow2(frxE(po.owner), frxDiffTxt(frxR2((+po.calc.net||0)-po.calc.real))); }).join('')
     +frxRow2('ตามสูตร 95 − 1%', frxM(a))+frxRow2('โอนจริง', frxM(b))+frxRow2('รวม '+L.length+' ราย', frxDiffTxt(frxR2(a-b)), 'frx-df')+'</div><div class="vr-mut" style="font-size:12px">เห็นเฉพาะเจ้าของ · ไม่รวมในรายงานหุ้นส่วน</div></details>';
 }
-/* ── r47 (คุณหลิงเคาะ 15 ธ.ค. 69): หักหนี้ novat ก่อนโอน · เจ้าของเท่านั้น
+/* ── r47 (คุณหลิงเคาะ 15 ธ.ค. 69): หักหนี้ค้างจ่าย ก่อนโอน · เจ้าของเท่านั้น
    ใส่ยอดหักเองทุกครั้ง · หัก ณ ที่จ่าย 1% คงเดิม (net ตามสูตร ใช้ออกใบหัก) · เก็บ calc.debt + calc.real (= net − debt ยอดโอนจริง)
    หักหมด = ปิดยอดไม่มีการโอน ไม่มีสลิป ไม่เด้งแจ้งเตือน · รายงานหุ้นส่วนไม่อ่านใบจ่าย = ไม่เห็นการหักหนี้ ── */
 function frxDebtOk(c){ return frxAdm() && !!c && c.kind==='project' && !c.co && !c.miss && !frxP1Base(c) && c.net>0 && !FRX.payouts[c.id]; }
 function frxDebtAmt(c){ var D=FRX.debt; return frxDebtOk(c) && D && D.id===c.id && D.amt>0 && D.snap===frxSnap(c) && D.amt<=c.net+0.004 ? D.amt : 0; }
 function frxDebtLock(c){ return FRX.busy || !!(FRX.att && FRX.att.id===c.id); }
-function frxDebtOpen(id){ var c=frxFindCard(id); if(!frxDebtOk(c) || frxDebtLock(c)) return; var D=FRX.debt&&FRX.debt.id===id?FRX.debt:null; FRX.debt={id:id, v:D&&D.amt?D.amt.toFixed(2):'', amt:D?D.amt:0, snap:D?D.snap:'', edit:true}; frxPayDraw();
+function frxDebtOpen(id){ var c=frxFindCard(id); if(!frxDebtOk(c) || frxDebtLock(c)) return; var D=FRX.debt&&FRX.debt.id===id?FRX.debt:null; FRX.debt={id:id, v:D&&D.amt?D.amt.toFixed(2):'', amt:D?D.amt:0, snap:D?D.snap:'', note:D?D.note||'':'', n:D?D.note||'':'', edit:true}; frxPayDraw();
   setTimeout(function(){ var e=document.getElementById('frx-debt-v'); if(e){ e.focus(); if(e.scrollIntoView) e.scrollIntoView({block:'center'}); } }, 40); }
 function frxDebtIn(v){ var D=FRX.debt; if(D && D.edit) D.v=String(v==null?'':v); }
+function frxDebtNoteIn(v){ var D=FRX.debt; if(D && D.edit) D.n=String(v==null?'':v); }
+function frxDebtNoteOf(v){ return String(v==null?'':v).replace(/\s+/g,' ').trim().slice(0,120); }   /* รายละเอียดหนี้ (ไม่บังคับ) เช่น VAT 300,000 / novat 200,000 */
 function frxDebtCancel(){ var D=FRX.debt; if(!D) return; var c=frxFindCard(D.id); if(c && frxDebtLock(c)) return; if(D.edit && D.amt>0){ D.edit=false; } else FRX.debt=null; frxPayDraw(); }
 function frxDebtOff(id){ var c=frxFindCard(id); if(c && frxDebtLock(c)) return; if(FRX.debt && FRX.debt.id===id) FRX.debt=null; frxPayDraw(); }
 function frxDebtSet(){
   var D=FRX.debt; if(!D || !D.edit) return; var c=frxFindCard(D.id); if(!frxDebtOk(c) || frxDebtLock(c)) return;
   var v=frxNum(D.v); if(!(v>0)){ uiAlert('ใส่ยอดหนี้ที่จะหัก เป็นตัวเลข เช่น 500000 หรือ 500,000.50'); return; }
   if(v>c.net+0.004){ uiAlert('ยอดหนี้ '+frxM(v)+' มากกว่ายอดที่ต้องจ่าย '+frxM(c.net)+' บาท\nหักได้ไม่เกิน '+frxM(c.net)); return; }
-  D.amt=v; D.snap=frxSnap(c); D.edit=false; frxPayDraw();
+  D.amt=v; D.note=frxDebtNoteOf(D.n); D.snap=frxSnap(c); D.edit=false; frxPayDraw();
 }
 function frxDebtBox(c){
   if(!frxDebtOk(c)) return ''; var D=FRX.debt && FRX.debt.id===c.id ? FRX.debt : null, id=frxE(c.id), lk=frxDebtLock(c), dA=frxDebtAmt(c);
-  if(D && D.edit) return '<div class="frx-debt"><div class="frx-dtag">💳 หักหนี้ novat</div><div class="frx-tb">'+frxRow2('ยอดที่ต้องจ่าย (หัก ณ ที่จ่ายแล้ว)', frxM(c.net))+'</div>'
-    +'<label class="frx-rl"><span>หักหนี้ novat (บาท)</span><input id="frx-debt-v" inputmode="decimal" maxlength="14" placeholder="0.00" value="'+frxE(D.v)+'" oninput="frxDebtIn(this.value)"></label>'
+  if(D && D.edit) return '<div class="frx-debt"><div class="frx-dtag">💳 หักหนี้ค้างจ่าย</div><div class="frx-tb">'+frxRow2('ยอดที่ต้องจ่าย (หัก ณ ที่จ่ายแล้ว)', frxM(c.net))+'</div>'
+    +'<label class="frx-rl"><span>หักหนี้ค้างจ่าย (บาท)</span><input id="frx-debt-v" inputmode="decimal" maxlength="14" placeholder="0.00" value="'+frxE(D.v)+'" oninput="frxDebtIn(this.value)"></label>'
+    +'<label class="frx-rl"><span>รายละเอียด (ไม่บังคับ)</span><input id="frx-debt-n" maxlength="120" placeholder="เช่น VAT 300,000 / novat 200,000" value="'+frxE(D.n||'')+'" oninput="frxDebtNoteIn(this.value)" style="font-size:15px;font-weight:400"></label>'
     +'<div class="frx-btns"><button type="button" class="btn btn-ghost" onclick="frxDebtCancel()">ยกเลิก</button> <button type="button" class="btn btn-green" onclick="frxDebtSet()">ใช้ยอดนี้</button></div></div>';
   if(D && D.amt>0 && !dA) return '<div class="frx-debt"><div class="frx-warn">⚠️ ยอดการ์ดเปลี่ยน — ยอดหักหนี้เดิมใช้ไม่ได้แล้ว</div><button type="button" class="frx-lk" data-id="'+id+'" onclick="frxDebtOpen(this.dataset.id)">💳 ใส่ยอดหักหนี้ใหม่</button></div>';
   if(dA>0){ var rem=frxR2(c.net-dA);
-    return '<div class="frx-debt"><div class="frx-dtag">💳 หักหนี้ novat</div><div class="frx-tb">'+frxRow2('ยอดที่ต้องจ่าย (หัก ณ ที่จ่ายแล้ว)', frxM(c.net))+frxRow2('หักหนี้ novat', '−'+frxM(dA))+frxRow2('เหลือต้องโอน', frxM(rem), 'frx-df')+'</div>'
+    return '<div class="frx-debt"><div class="frx-dtag">💳 หักหนี้ค้างจ่าย</div><div class="frx-tb">'+frxRow2('ยอดที่ต้องจ่าย (หัก ณ ที่จ่ายแล้ว)', frxM(c.net))+frxRow2('หักหนี้ค้างจ่าย', '−'+frxM(dA))+frxRow2('เหลือต้องโอน', frxM(rem), 'frx-df')+'</div>'+(D.note?'<div class="vr-mut" style="margin:4px 0">📝 '+frxE(D.note)+'</div>':'')
       +(lk ? '<div class="vr-mut" style="font-size:13px">แนบสลิปแล้ว — กด “ยกเลิก” ที่สลิปก่อน ถ้าจะแก้ยอดหนี้</div>'
           : '<div class="frx-btns"><button type="button" class="vr-rb" data-id="'+id+'" onclick="frxDebtOpen(this.dataset.id)">✏️ แก้ยอดหนี้</button><button type="button" class="vr-rb" data-id="'+id+'" onclick="frxDebtOff(this.dataset.id)">ยกเลิกหักหนี้</button></div>')+'</div>'; }
-  return lk ? '' : '<button type="button" class="frx-lk frx-dlk" data-id="'+id+'" onclick="frxDebtOpen(this.dataset.id)">💳 หักหนี้ novat ก่อน แล้วโอนส่วนที่เหลือ</button>';
+  return lk ? '' : '<button type="button" class="frx-lk frx-dlk" data-id="'+id+'" onclick="frxDebtOpen(this.dataset.id)">💳 หักหนี้ค้างจ่ายก่อน แล้วโอนส่วนที่เหลือ</button>';
 }
 function frxDebtFullBox(c, dA){
   return '<div class="frx-conote frx-dnote">ไม่ต้องโอน ไม่ต้องแนบสลิป · กดแล้วย้ายไป “จ่ายแล้ว” พร้อมป้าย 💳 หักหนี้</div>'
@@ -20910,11 +20913,11 @@ function frxDebtFullBox(c, dA){
 async function frxDebtClose(id){
   if(!frxAdm() || FRX.busy || FRX.coBusy) return; var c=frxFindCard(id), dA=frxDebtAmt(c); if(!c || !(dA>0) || frxR2(c.net-dA)>0.004) return;
   var sn=frxSnap(c), nm=(c.payee||{}).acctName||c.owner;
-  if(!(await uiConfirm('🔒 ปิดยอด '+nm+' '+(c.per||'')+'?\nยอดที่ต้องจ่าย '+frxM(c.net)+' บาท = หักหนี้ novat ทั้งหมด\nไม่มีการโอน · ไม่ต้องแนบสลิป\n\nบันทึกแล้วย้ายไป “จ่ายแล้ว” แก้กลับในหน้านี้ไม่ได้'))) return;
+  if(!(await uiConfirm('🔒 ปิดยอด '+nm+' '+(c.per||'')+'?\nยอดที่ต้องจ่าย '+frxM(c.net)+' บาท = หักหนี้ค้างจ่าย ทั้งหมด\nไม่มีการโอน · ไม่ต้องแนบสลิป\n\nบันทึกแล้วย้ายไป “จ่ายแล้ว” แก้กลับในหน้านี้ไม่ได้'))) return;
   if(FRX.busy || FRX.coBusy) return; frxPaidSave(id, null, null, sn, 'debt', dA);
 }
 /* ป้ายหักหนี้บนใบที่จ่ายแล้ว (เจ้าของ) */
-function frxDebtPaidRows(k){ return frxRow2('ยอดที่ต้องจ่าย (หัก ณ ที่จ่ายแล้ว)', frxM(k.net))+frxRow2('หักหนี้ novat', '−'+frxM(k.debt)); }
+function frxDebtPaidRows(k){ return frxRow2('ยอดที่ต้องจ่าย (หัก ณ ที่จ่ายแล้ว)', frxM(k.net))+frxRow2('หักหนี้ค้างจ่าย', '−'+frxM(k.debt))+(k.debtNote?'<div class="vr-mut">📝 '+frxE(k.debtNote)+'</div>':''); }
 function frxDebtFull(k){ k=k||{}; return +k.debt>0 && !(frxR2((+k.net||0)-k.debt)>0.004); }
 
 /* ── รถบริษัท ── */
@@ -21036,7 +21039,7 @@ async function frxPaidSave(id, shr, btn, snap, refFrom, debtFull){
   if(srcBad && !c.miss) c.miss='รายเที่ยว/ใบจ่ายอาจไม่ล่าสุด (หลุดเน็ต)';
   if(c.co || c.miss || ['payouts','payees','padv','tags','cos'].some(function(k){ return !FRX.ok[k]; })){ uiAlert('ยังจ่ายไม่ได้: '+(c.miss||'ยังไม่รู้สถานะจ่ายล่าสุด')); return; }
   if(snap && frxSnap(c)!==snap){ FRX.att=null; frxPayDraw(); uiAlert('ยอดหรือบัญชีเปลี่ยนระหว่างยืนยัน — ยังไม่ได้บันทึก ดูยอดล่าสุดบนการ์ด แล้วแนบสลิปใหม่'); return; }
-  var dA=frxDebtAmt(c), full=!!debtFull;   /* r47 */
+  var dA=frxDebtAmt(c), full=!!debtFull, dNote=dA>0?frxDebtNoteOf((FRX.debt||{}).note):'';   /* r47 · r47b: จำรายละเอียดหนี้ก่อนเริ่มบันทึก */
   if(full ? (dA!==debtFull || frxR2(c.net-dA)>0.004 || FRX.att) : (dA!==((FRX.att||{}).debt||0))){ FRX.att=null; frxPayDraw(); uiAlert('ยอดหักหนี้เปลี่ยนระหว่างยืนยัน — ยังไม่ได้บันทึก ดูยอดล่าสุดบนการ์ดแล้วทำใหม่'); return; }
   var ref=full?'':frxRefKey(document.getElementById('frx-pd-ref').value), date=full?frxToday():document.getElementById('frx-pd-date').value;
   if(!full && ref.length<6){ uiAlert('ใส่เลขที่รายการ (อย่างน้อย 6 ตัว)'); return; }
@@ -21120,7 +21123,7 @@ async function frxPaidSave(id, shr, btn, snap, refFrom, debtFull){
         calc:{kiu:c.kiu, n:c.n, type:c.type||'', rate:c.rate||0, gross:c.gross, whtRate:c.whtRate||0, wht:c.wht, credit:c.credit||0, adv:(c.adv||[]).map(function(a){ return {id:a.id, amount:a.amount, date:a.date||''}; }), advSum:c.advSum||0, net:c.net},
         memo:c.memo.text, rowKeys:c.rowKeys||[], acct:{bank:p.bank||'', acctNo:p.acctNo||'', acctName:p.acctName||''}, paidDate:date, txRef:ref, refFrom:refFrom||'manual', slipHash:hash, slip:slipId, by:frxWho(), at:now};
       if(old1 || (c.kind==='project' && frxP1Base(c))) pay.calc.real=old1?real:c.net;   /* r42: ยอดโอนจริงตามสลิป (net คงตามสูตร) */
-      if(dA>0){ if(old1 || frxP1Base(c) || c.kind!=='project') throw new Error('การ์ดนี้หักหนี้ไม่ได้ — โหลดหน้าใหม่'); pay.calc.debt=dA; pay.calc.real=frxR2(c.net-dA); }   /* r47: net คงตามสูตร (ใบหัก ณ ที่จ่าย) · real = ยอดโอนจริง (หักหมด = 0) */
+      if(dA>0){ if(old1 || frxP1Base(c) || c.kind!=='project') throw new Error('การ์ดนี้หักหนี้ไม่ได้ — โหลดหน้าใหม่'); pay.calc.debt=dA; pay.calc.real=frxR2(c.net-dA); if(dNote) pay.calc.debtNote=dNote; }   /* r47: net คงตามสูตร (ใบหัก ณ ที่จ่าย) · real = ยอดโอนจริง (หักหมด = 0) */
       var sz=function(){ return new TextEncoder().encode(JSON.stringify(pay)).length; };   /* ขนาดทั้งเอกสาร (UTF-8 JSON) — Firestore จำกัด 1 MiB · เผื่อ overhead ตัวเลข/ชื่อช่องของ Firestore (≤ ~1.3 เท่า) จึงตั้งเพดาน 500/600 KB */
       if(sz()>500000) pay.detail={v:1, kind:detail.kind, tooBig:true, rows:[]};   /* รายละเอียดใหญ่เกิน = ไม่เก็บรายละเอียด (การจ่ายไม่ล้มเพราะรายละเอียด) */
       if(sz()>600000) throw new Error('ข้อมูลรอบนี้ใหญ่เกินบันทึกในใบเดียว — ยังไม่ได้บันทึกจ่าย แจ้งห้อง Code');   /* rowKeys เอง (~40 ไบต์/เที่ยว) ต้องเกิน 2 หมื่นเที่ยวจึงถึง */
@@ -21234,7 +21237,7 @@ function frxDetailPages(po){
     'ผู้รับเงิน: '+(a.acctName||po.owner||'')+(a.acctName && a.acctName!==po.owner?' (เจ้าของรถ '+po.owner+')':'')+' · '+(a.bank||'')+' '+frxAcctMask(a.acctNo),
     'งาน: '+(tag.name||tag.short||po.tag||'')+' '+(po.per||po.docNo||'')+(port && D.range && D.range.a?' · ช่วงวันที่ '+vrBE(D.range.a)+' – '+vrBE(D.range.b):'')+' · ทะเบียน '+(po.plates||[]).join(', '),
     (frxDebtFull(k)?'ปิดยอดวันที่ '+vrBE(po.paidDate)+' (หักหนี้ ไม่มีการโอน)':'โอนวันที่ '+vrBE(po.paidDate)+' · เลขที่รายการ '+(po.txRef||'-'))+' · รวม '+totN+' เที่ยว · '+(port?fmt3(totK):xsN(totK))+' คิว',
-    'ค่าขนส่ง '+frxM(k.gross)+(+k.wht>0?' − หัก ณ ที่จ่าย '+frxM(k.wht):'')+(+k.credit>0?' − ลงบัญชีค้าง '+frxM(k.credit):'')+(+k.advSum>0?' − เบิกล่วงหน้า '+frxM(k.advSum):'')+(+k.debt>0?' = '+frxM(k.net)+' − หักหนี้ novat '+frxM(k.debt)+' = ยอดโอน '+frxM(frxRealOf(k))+' บาท':' = ยอดโอน '+frxM(k.net)+' บาท')];
+    'ค่าขนส่ง '+frxM(k.gross)+(+k.wht>0?' − หัก ณ ที่จ่าย '+frxM(k.wht):'')+(+k.credit>0?' − ลงบัญชีค้าง '+frxM(k.credit):'')+(+k.advSum>0?' − เบิกล่วงหน้า '+frxM(k.advSum):'')+(+k.debt>0?' = '+frxM(k.net)+' − หักหนี้ค้างจ่าย '+frxM(k.debt)+(k.debtNote?' ('+frxDebtNoteOf(k.debtNote)+')':'')+' = ยอดโอน '+frxM(frxRealOf(k))+' บาท':' = ยอดโอน '+frxM(k.net)+' บาท')];
   if(plateRows) info.push('⚠️ ข้อมูลรายเที่ยวต้นทาง'+(D.why==='build'?'สร้างไม่ได้':'ไม่ตรงกับใบจ่าย')+' — แสดงรวมรายทะเบียนตามใบจ่าย (ใบจ่ายเลขที่ '+(po.docNo||'-')+')');
   /* หัวกระดาษ: ตัดขึ้นบรรทัดใหม่ทุกข้อความ (คำยาวไม่มีช่องว่าง = ตัดทีละตัวอักษร) ไม่ตัดทิ้ง · ตารางเริ่มต่อจากหัวจริง */
   var mg=document.createElement('canvas').getContext('2d'), ln=[], HW=W-2*M;
