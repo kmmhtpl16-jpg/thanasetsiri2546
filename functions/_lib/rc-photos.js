@@ -5,7 +5,7 @@
 // สถานะช่อง: pending (รออัป) · stale (หมดเวลาอัปแล้ว — ไฟล์อาจมีหรือไม่มี B5 ตรวจ) · bound (ผูกกับแถวแล้ว)
 //            · cancelled (ปิดใช้งานคน/ยกเลิกเครื่อง B2e) · orphan / expired (B5 เก็บกวาด)
 // path ในงาน = แบบเดิมของ Supabase "<emp>/<ปปปป-ดด>/<เวลา13หลัก>-<6ตัว>.<นามสกุล>" · path ใน Storage = "rc/" + path ในงาน
-import { Reject, tGet, tQuery, wSet, wPatch } from './rc-store.js';
+import { Reject, tGet, tQuery, wSet, wPatch, withTx5 } from './rc-store.js';
 import { storageToken } from './tha-auth.js';
 
 export const SLOT_TTL = 30 * 60e3;
@@ -32,7 +32,7 @@ export async function storageMeta(env, path) {
   const j = await r.json();
   if (!j || typeof j !== 'object' || j.name !== path) throw new Error('storage meta bad body');
   if (!/^\d{1,20}$/.test(String(j.generation || ''))) throw new Error('storage meta no generation');
-  return { size: Number(j.size), contentType: String(j.contentType || ''), generation: String(j.generation) };
+  return { size: Number(j.size), contentType: String(j.contentType || ''), generation: String(j.generation), md5: md5hex(j.md5Hash) };
 }
 
 // 16 ไบต์แรกของไฟล์ — ใช้ตรวจลายเซ็นเบื้องต้น (ไม่ถอดรหัสภาพเต็ม · ไม่ยืนยันว่าเป็นภาพสมบูรณ์)
@@ -62,15 +62,92 @@ export function magicOk(type, b) {
   return false;
 }
 
+// ---------- กันรูปซ้ำ (15 ธ.ค. 69 · คุณหลิงเลือก "ทำทั้ง 2 อย่าง") ----------
+// md5 = Storage คิดให้เอง (เครื่องปลอมไม่ได้) → ซ้ำเป๊ะ · dh = dHash 64 บิตที่เครื่องคิดก่อนอัป (ตัวช่วย ไม่ใช่หลักฐาน) → รูปเดิมที่ถูกย่อ/บีบอัดซ้ำ
+// ดัชนีต่อเดือน rc_photo_ix/<ปปปป-ดด> { e: { <id รูป>: "md5|dh|tbl|row" } } (ตัวกลางอ่าน/เขียนเท่านั้น · กฎ Firestore ไม่มี = ห้ามหน้าเว็บ)
+// ผูกรูปใหม่ (หลัง commit) → เทียบกับดัชนีเดือนนี้ + เดือนก่อน → เจอ = ติดธง dup_on/dup บน rc_photos (เจ้าของ/แอดมินอ่านได้อยู่แล้ว) · ไม่บล็อกคนขับ
+
+// ทำ "หลังบันทึกคำสั่งสำเร็จแล้ว" (dupAfter) ในธุรกรรมแยก — ดัชนีพัง/เต็ม/ชนกัน = แค่ไม่มีป้าย งานคนขับไม่สะดุด (Codex r1 ข้อ 1–2)
+// ดัชนีรายเดือน rc_photo_ix/<YYYY-MM ตามเวลาผูก (เวลาไทย)> · e = { <id รูป>: "md5|dh|tbl|row" } · เต็ม IX_MAX = หยุดเพิ่ม (ยังเทียบได้)
+// 1 รายการ ≈ 120 ไบต์ → 4,000 รายการ ≈ 0.5 MB (เพดาน Firestore 1 MiB) · ใช้จริง ~900 รูป/เดือน
+// ข้อจำกัดที่ยอมรับ: ดัชนีเดือนไหนเต็ม รูปหลังจากนั้นเทียบได้แค่กับรูปที่อยู่ในดัชนีแล้ว (คู่ใหม่-ใหม่จะไม่เจอ)
+export const DUP = { DH_MAX: 6, WITH_MAX: 5, IX_MAX: 4000, ITEMS_MAX: 40 };
+const DH_RE = /^[0-9a-f]{16}$/, MD5_RE = /^[0-9a-f]{32}$/;
+function md5hex(b64) {
+  if (typeof b64 !== 'string' || !/^[A-Za-z0-9+/]{22}==$/.test(b64)) return null;
+  const bin = atob(b64); let h = '';
+  for (let i = 0; i < bin.length; i++) h += bin.charCodeAt(i).toString(16).padStart(2, '0');
+  return h.length === 32 ? h : null;
+}
+export function hamming(a, b) {
+  let n = 0;
+  for (let i = 0; i < 16; i += 4) { let x = parseInt(a.slice(i, i + 4), 16) ^ parseInt(b.slice(i, i + 4), 16); while (x) { n += x & 1; x >>= 1; } }
+  return n;
+}
+export function ymPrev(ym) { const y = +ym.slice(0, 4), m = +ym.slice(5, 7); return m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'); }
+export function ymOf(nowMs) { return new Date(nowMs + 7 * 3600 * 1000).toISOString().slice(0, 7); }
+// หาคู่ซ้ำของรูปหนึ่งใบ: same = ไฟล์เดียวกัน (md5) · similar = ลายนิ้วมือต่าง ≤ DH_MAX บิต
+// คล้ายกันในงาน/รายการเดียวกัน = ไม่นับ (รูปเริ่ม-จบมักคล้าย) · กรองก่อนนับ WITH_MAX (Codex r1 ข้อ 3)
+export function dupFind(ixs, it) {
+  const out = [];
+  ixs.forEach(function (e) {
+    Object.keys(e).forEach(function (k) {
+      if (k === it.id) return;
+      const v = String(e[k]).split('|');
+      let kind = null;
+      if (it.md5 && v[0] === it.md5) kind = 'same';
+      else if (it.dh && DH_RE.test(v[1] || '') && hamming(it.dh, v[1]) <= DUP.DH_MAX) kind = 'similar';
+      if (!kind) return;
+      if (kind === 'similar' && v[2] === it.tbl && v[3] === it.row) return;
+      out.push({ id: k, kind: kind, tbl: v[2] || null, row: v[3] || null });
+    });
+  });
+  // ไฟล์ซ้ำเป๊ะขึ้นก่อน แล้วค่อยคล้าย (Codex r2) · เก็บไม่เกิน WITH_MAX
+  return out.filter(function (x) { return x.kind === 'same'; }).concat(out.filter(function (x) { return x.kind !== 'same'; })).slice(0, DUP.WITH_MAX);
+}
+const ROW_COL = { jobs: 'rc_jobs', fuel: 'rc_fuel', job_stops: 'rc_job_stops' };
+// หลัง commit: เทียบ + ติดธง + เพิ่มลงดัชนี ในธุรกรรมใหม่ (ชนกัน = withTx5 ลองใหม่เอง) · ล้มทุกแบบ = เงียบ คืน false
+export async function dupAfter(env, items, nowMs) {
+  try {
+    const list = (items || []).filter(function (x) { return x && typeof x.id === 'string' && typeof x.path === 'string' && ROW_COL[x.tbl] && typeof x.row === 'string' && typeof x.field === 'string' && typeof x.photo === 'string'; }).slice(0, DUP.ITEMS_MAX);
+    if (!list.length) return true;
+    const ym = ymOf(nowMs), ixp = 'rc_photo_ix/' + ym, ixq = 'rc_photo_ix/' + ymPrev(ym), at = new Date(nowMs).toISOString();
+    await withTx5(env, async function (tx) {
+      const rows = list.map(function (x) { return ROW_COL[x.tbl] + '/' + x.row; });
+      const d = await tGet(env, tx, [ixp, ixq].concat(list.map(function (x) { return x.path; }), rows));
+      const cur = d[ixp], prev = d[ixq];
+      const e = Object.assign({}, cur && cur.e && typeof cur.e === 'object' ? cur.e : {});
+      const pe = prev && prev.e && typeof prev.e === 'object' ? prev.e : {};
+      const writes = [];
+      let added = 0;
+      list.forEach(function (it, i) {
+        const doc = d[it.path], rw = d[rows[i]];
+        // รูปต้องยังอยู่ในช่องรูปของรายการจริง (ถูกเปลี่ยนรูปออกก่อนถึงคิวนี้ = ข้าม · Codex r2)
+        if (!rw || !Array.isArray(rw[it.field]) || rw[it.field].indexOf(it.photo) < 0) return;
+        // รูปต้องยังผูกอยู่กับรายการเดิม (ระหว่างนี้ถูกเปลี่ยนรูป = ข้าม) · มีอยู่ในดัชนีแล้ว = ทำไปแล้ว (ส่งซ้ำ)
+        if (!doc || doc.status !== 'bound' || doc.tbl !== it.tbl || doc.row_id !== it.row || Object.prototype.hasOwnProperty.call(e, it.id)) return;
+        const md5 = MD5_RE.test(doc.md5 || '') ? doc.md5 : null, dh = DH_RE.test(doc.dh || '') ? doc.dh : null;
+        const found = dupFind([e, pe], { id: it.id, md5: md5, dh: dh, tbl: it.tbl, row: it.row });
+        if (found.length && doc.dup_on === undefined) writes.push(wPatch(it.path, { dup_on: true, dup: { with: found, at: at } }, { updateTime: doc._updateTime }));
+        if (Object.keys(e).length < DUP.IX_MAX) { e[it.id] = [md5 || '', dh || '', it.tbl, it.row].join('|'); added++; }
+      });
+      if (added) writes.push(wSet(ixp, { ym: ym, e: e, n: Object.keys(e).length }, cur ? { updateTime: cur._updateTime } : { mustNotExist: true }));
+      return { writes: writes, result: null };
+    });
+    return true;
+  } catch (e) { return false; }
+}
+
 export const PHOTO_COMMANDS = {};
 // ขอช่องอัปรูป 1 ช่อง (ทุกบทบาท · ช่องอยู่ในโฟลเดอร์ของคนขอเท่านั้น)
 PHOTO_COMMANDS['photo-slot'] = {
-  allow: ['opId', 'ext'],
+  allow: ['opId', 'ext', 'dh'],
   noCfg: true,
   paths: function (b, t) { return ['rc_photo_quota/' + t.emp + '_' + bkk(Date.now()).slice(0, 10)]; },
   run: async function (ctx, b) {
     const a = ctx.actor;
     if (typeof b.ext !== 'string' || !Object.prototype.hasOwnProperty.call(EXT, b.ext)) throw new Reject('field', 'ชนิดรูปต้องเป็น jpg / webp / png');
+    if (b.dh !== undefined && !(typeof b.dh === 'string' && DH_RE.test(b.dh))) throw new Reject('field', 'ลายนิ้วมือรูปไม่ถูกต้อง');
     const day = bkk(ctx.nowMs).slice(0, 10), qp = 'rc_photo_quota/' + a.emp + '_' + day;
     let q = ctx.docs[qp];
     if (!q) { const d = await tGet(ctx.env, ctx.tx, [qp]); q = d[qp]; }   // วันเปลี่ยนระหว่าง paths กับธุรกรรม
@@ -89,7 +166,7 @@ PHOTO_COMMANDS['photo-slot'] = {
     const photo = a.emp + '/' + ym + '/' + file;
     const slot = { emp_id: a.emp, sid: a.sid, path: 'rc/' + photo, photo: photo, content_type: EXT[b.ext], status: 'pending',
       created_at: ctx.now, expires_at: isoAt(ctx.nowMs + SLOT_TTL), expires_ms: ctx.nowMs + SLOT_TTL,
-      tbl: null, row_id: null, field: null, bound_at: null, size: null, deg: 0, replaced_by: null, hidden: false };
+      tbl: null, row_id: null, field: null, bound_at: null, size: null, deg: 0, replaced_by: null, hidden: false, dh: b.dh || null };
     writes.push(wSet('rc_photos/' + id, slot, { mustNotExist: true }));
     writes.push(wSet(qp, { emp_id: a.emp, day: day, n: used + 1, at: ctx.now }, q ? { updateTime: q._updateTime } : { mustNotExist: true }));
     return { writes: writes, result: { photo: photo, upload_path: slot.path, content_type: slot.content_type, expires_at: slot.expires_at } };
@@ -115,6 +192,21 @@ PHOTO_COMMANDS['photo-rot'] = {
     if (s.deg === b.deg && at === null) return { writes: [], result: { deg: b.deg } };   // มี at = บันทึกเวลาเสมอ (กันคำสั่งเก่าที่มาทีหลังทับ แม้องศาเท่าเดิม)
     // แก้เฉพาะช่องหมุน (updateMask) · กันเขียนชนด้วย updateTime ของเอกสารที่อ่าน (ไม่มี = ต้องมีเอกสารอยู่)
     return { writes: [wPatch('rc_photos/' + id, { deg: b.deg, rot_by: a.emp, rot_at: ctx.now, rot_sid: a.sid || null, rot_ms: at }, s._updateTime ? { updateTime: s._updateTime } : { mustExist: true })], result: { deg: b.deg } };
+  }
+};
+
+// เจ้าของ/แอดมินกด "ไม่ซ้ำ ปล่อยผ่าน" → ปิดธง (เก็บว่าใคร/เมื่อไหร่) · ไม่แตะงาน/เงิน
+PHOTO_COMMANDS['photo-dup-ok'] = {
+  allow: ['opId', 'photo'],
+  noCfg: true,
+  paths: function (b) { const m = PHOTO_RE.exec(typeof b.photo === 'string' ? b.photo : ''); if (!m) throw new Reject('field', 'รูปไม่ถูกต้อง'); return ['rc_photos/' + m[3]]; },
+  run: async function (ctx, b) {
+    const a = ctx.actor, id = PHOTO_RE.exec(b.photo)[3];
+    if (!(a.role === 'owner' || a.role === 'admin')) throw new Reject('forbidden', 'เฉพาะเจ้าของ/แอดมิน');
+    const s = ctx.docs['rc_photos/' + id];
+    if (!s || s.photo !== b.photo) throw new Reject('not_found', 'ไม่พบรูปนี้');
+    if (s.dup_on !== true) return { writes: [], result: { ok: true, already: true } };
+    return { writes: [wPatch('rc_photos/' + id, { dup_on: false, dup_ok_by: a.emp, dup_ok_at: ctx.now }, { updateTime: s._updateTime })], result: { ok: true } };
   }
 };
 
@@ -159,7 +251,10 @@ export async function bindPhotos(ctx, owner, list, old, tbl, rowId, field, write
     if (!meta) throw new Reject('state', 'รูปยังอัปไม่เสร็จ ลองใหม่อีกครั้ง');
     if (!(meta.size > 0 && meta.size <= FILE_MAX) || meta.contentType !== s.content_type) throw new Reject('field', 'ไฟล์รูปไม่ถูกต้อง (ขนาด/ชนิด) ขอช่องใหม่แล้วอัปอีกครั้ง');
     if (!magicOk(s.content_type, await storageHead(ctx.env, s.path, meta.generation, meta.size))) throw new Reject('field', 'ไฟล์นี้ไม่ใช่รูปภาพ ขอช่องใหม่แล้วอัปอีกครั้ง');   // ตรวจลายเซ็นเบื้องต้น (ไม่ถอดรหัสภาพเต็ม)
-    writes.push(wSet(paths[i], Object.assign({}, s, { status: 'bound', tbl: tbl, row_id: rowId, field: field, bound_at: ctx.now, size: meta.size, generation: meta.generation }), { updateTime: s._updateTime }));
+    // กันรูปซ้ำ: จดคิวไว้ ตัวกลางทำหลัง commit (dupAfter) — ไม่อ่าน/เขียนดัชนีในธุรกรรมของงาน
+    if (!ctx._dupQ) Object.defineProperty(ctx, '_dupQ', { value: [], enumerable: false });
+    ctx._dupQ.push({ id: ids[i], path: paths[i], tbl: tbl, row: rowId, field: field, photo: add[i] });
+    writes.push(wSet(paths[i], Object.assign({}, s, { status: 'bound', tbl: tbl, row_id: rowId, field: field, bound_at: ctx.now, size: meta.size, generation: meta.generation, md5: meta.md5 }), { updateTime: s._updateTime }));
     n++;
   }
   return n;
