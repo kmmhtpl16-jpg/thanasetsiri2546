@@ -351,6 +351,13 @@ select.month{width:auto; padding:9px 12px; font-size:15px}
 .aif.dup{background:#fde4e1;color:#b3261e;border:1.5px solid #b3261e}
 /* ขอรูปใหม่ (ขั้น 2 · 15 ธ.ค. 69) */
 .aif.req{background:#e3effd;color:#0b4f9c;border:1.5px solid #0b4f9c}
+.aif.ai{background:#fff4d6;color:#7a4b00;border:1.5px solid #c98a00}
+.aif.ai ul{margin:2px 0 0;padding-left:20px;width:100%;font-weight:500}
+.ai-st{font-size:14px;line-height:1.6}.ai-st b{font-weight:800}
+.ai-bar{height:10px;border-radius:6px;background:#eee;overflow:hidden;margin:6px 0}.ai-bar i{display:block;height:100%;background:#2e7d32}
+.ai-bar.hi i{background:#c98a00}.ai-bar.full i{background:#b3261e}
+.ai-ctl{display:flex;flex-direction:column;gap:8px}.ai-ctl select{width:100%}.ai-ctl .ai-btns{display:flex;flex-wrap:wrap;gap:8px}
+.ai-err{background:#fde4e1;color:#b3261e;border-radius:8px;padding:6px 10px;font-weight:600;margin:6px 0}
 .preq-bar{display:flex;align-items:center;gap:12px;width:100%;margin-top:14px;padding:12px 14px;border-radius:14px;border:1.5px solid #b3261e;background:#fde4e1;color:#7a1a14;text-align:left;font:inherit;cursor:pointer}
 .preq-bar .ic{font-size:26px;line-height:1}.preq-bar .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .preq-bar .tx b{color:#b3261e;font-size:17px}.preq-bar .tx span{font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.preq-bar .go{font-size:26px;color:#b3261e}
@@ -1114,6 +1121,17 @@ img.ph-bad{background:var(--surface2); outline:1.5px dashed var(--line)}
         <p class="hint" id="imgStat" style="grid-column:1/-1; margin:0"></p>
       </div>
       <div class="card pad rc-emb" id="cfgMore" style="margin-top:10px"></div>
+      </div></div>
+
+      <div class="scat" id="aiBlock" data-cat="ai" data-ic="🤖" data-t="AI อ่านรูป" style="--cc:#7a4b00">
+      <div class="scat-head"><span class="scat-ic" aria-hidden="true">🤖</span><span>AI อ่านรูป</span><span class="scat-n" id="scatN-ai"></span></div>
+      <div class="scat-body">
+      <div class="card pad stack">
+        <p class="hint" style="margin:0">AI อ่านรูปบิล/ตั๋วชั่ง/ใบเสร็จน้ำมัน/เลขไมล์ที่คนขับส่ง แล้วเทียบกับที่กรอก — ไม่ตรง = ป้าย 🤖 ใต้รูป (เลขบิลซ้ำช่วยเช็กแค่เดือนก่อน–เดือนถัดไป อาจไม่เจอทุกใบ) ·
+          <b>ไม่แก้ตัวเลขเอง ไม่หักเงิน</b> คนเป็นคนตัดสิน · เพดานในแอป 100 บาท/เดือน (คิดจากที่ Google รายงาน) ถึงแล้วหยุดอ่านเอง แอปใช้ได้ปกติ · ตั้งอีเมลเตือนงบใน Google ไว้อีกชั้น</p>
+        <div id="aiStat" class="ai-st">กำลังโหลด…</div>
+        <div id="aiCtl" class="ai-ctl"></div>
+      </div>
       </div></div>
 
       <div class="scat" id="rvBlock" data-cat="rv" data-ic="💰" data-t="เรตค่าเที่ยว" style="--cc:#b4541f">

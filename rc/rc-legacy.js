@@ -44,6 +44,8 @@ function lgListen(onFirst, onFail, serverOnly) {
   col('rc_employees', 'emp', 'พนักงาน'); col('rc_jobs', 'jobs', 'งาน'); col('rc_fuel', 'fuel', 'น้ำมัน'); col('rc_job_stops', 'stops', 'จุดแวะ');
   LG.unsub.push(db.collection('rc_photos').where('req_on', '==', true).onSnapshot(MO, function (s) { if (gen !== LG.gen) return; reqTake(lgDocs(s)); },
     function () { if (gen !== LG.gen) return; reqTake([]); toast('อ่านรายการขอรูปใหม่ไม่ได้ — กล่องรอคนขับส่งจะไม่ขึ้นจนกว่ารีเฟรชหน้า', 6000); }));
+  LG.unsub.push(db.collection('rc_photos').where('ai_on', '==', true).onSnapshot(MO, function (s) { if (gen !== LG.gen) return; aiTake(lgDocs(s)); },
+    function () { if (gen !== LG.gen) return; aiTake([]); toast('อ่านป้าย AI ไม่ได้ — ป้าย 🤖 จะไม่ขึ้นจนกว่ารีเฟรชหน้า', 6000); }));   // 15 ธ.ค. 69 ขั้น 3 AI อ่านรูป
   LG.unsub.push(db.collection('rc_photos').where('dup_on', '==', true).onSnapshot(MO, function (s) { if (gen !== LG.gen) return; dupTake(lgDocs(s)); },
     function () { if (gen !== LG.gen) return; dupTake([]); toast('อ่านคำเตือนรูปซ้ำไม่ได้ — ป้ายรูปซ้ำจะไม่ขึ้นจนกว่ารีเฟรชหน้า', 6000); }));
   LG.unsub.push(db.collection('rc_photos').where('deg', 'in', [90, 180, 270]).onSnapshot(MO, function (s) { if (!take(s)) return; D().rot = lgDocs(s); fire('rot'); },
@@ -2208,7 +2210,7 @@ var SMENU=[
   ["งานประจำ",[["tab:rates","📖","สมุดราคางาน"],["tab:month","📊","สรุปสิ้นเดือน"]]],
   ["คนและรถ",[["empBlock"],["scat-truck"],["devBlock"],["prvBlock"]]],
   ["ราคาและสถานที่",[["scat-base"],["rvBlock"],["scat-place"],["scat-mat"]]],
-  ["ตรวจและระบบ",[["jrBlock"],["trashBlock"],["scat-data+scat-help","🔄","ข้อมูล · คู่มือ"],["frzBlock"]]]
+  ["ตรวจและระบบ",[["jrBlock"],["aiBlock"],["trashBlock"],["scat-data+scat-help","🔄","ข้อมูล · คู่มือ"],["frzBlock"]]]
 ];
 /* ตารางกว้างบนมือถือ (14 ธ.ค. 69): ใส่ชื่อหัวคอลัมน์ลงทุกช่อง (data-l) ให้ CSS โชว์เป็นการ์ด · ช่องแรกเป็นหัวการ์ด */
 function stkLabel(){
@@ -3366,6 +3368,86 @@ function reqPrvBar(){
   b.onclick=function(){ toast("โหมดลองดู — คนขับแตะแล้วจะเข้าหน้าถ่ายรูปใหม่"); };
   h.appendChild(b);
 }
+/* =============== AI อ่านรูป (ขั้น 3 · 15 ธ.ค. 69 · คุณหลิงสั่ง "เริ่มขั้น 3") ===============
+   Worker (ตัวตั้งเวลา) อ่านรูปด้วย Gemini แล้วเทียบกับที่กรอก → ไม่ตรง/เลขบิลซ้ำ = ธง ai_on บน rc_photos
+   หน้านี้แสดงป้ายเหลืองให้เจ้าของ/แอดมิน · ไม่แก้ตัวเลข · "รับทราบ" = คำสั่ง photo-ai-ok */
+var AIS={}, AI_T=null;
+function aiTake(docs){
+  var m={}; (docs||[]).forEach(function(d){ if(d && d.ai_on===true && typeof d.photo==="string" && Array.isArray(d.ai_why) && d.ai_why.length) m[d.photo]=d.ai_why.filter(function(x){ return typeof x==="string"; }).slice(0,6); });
+  if(JSON.stringify(m)===JSON.stringify(AIS)) return;
+  AIS=m; clearTimeout(AI_T);
+  AI_T=setTimeout(function again(){ if(typeof lgBusyUi==="function" && lgBusyUi()){ AI_T=setTimeout(again,1500); return; } try{ render(); }catch(e){} },300);
+}
+function aiBadge(paths, host){
+  if(!isStaff(me)) return;
+  (paths||[]).forEach(function(p){
+    var why=AIS[p]; if(!why || !why.length) return;
+    var box=document.createElement("div"); box.className="aif ai";
+    var t=document.createElement("span");
+    t.innerHTML='🤖 <b>AI อ่านรูปแล้วไม่ตรง</b> <span class="s">ตรวจกับรูปอีกครั้ง (AI อาจอ่านผิดได้)</span>';
+    box.appendChild(t);
+    var ul=document.createElement("ul"); why.forEach(function(w){ var li=document.createElement("li"); li.textContent=w; ul.appendChild(li); }); box.appendChild(ul);
+    var mine=signFill([p])[0];
+    if(mine){ var vb=document.createElement("button"); vb.type="button"; vb.textContent="ดูรูป"; vb.onclick=function(){ zoom([mine],0); }; box.appendChild(vb); }
+    var ok=document.createElement("button"); ok.type="button"; ok.textContent="รับทราบ";
+    ok.onclick=function(){ ok.disabled=true;
+      lgCmd("photo-ai-ok",{photo:p},"รับทราบป้าย AI").then(function(){ delete AIS[p]; box.remove(); toast("รับทราบ ไม่เตือนรูปนี้อีก"); },
+        function(e){ ok.disabled=false; toast("บันทึกไม่ได้: "+((e&&e.message)||"")); }); };
+    box.appendChild(ok);
+    if(!REQS[p] && !DUPS[p]){ var rq=document.createElement("button"); rq.type="button"; rq.textContent="📷 ขอรูปใหม่จากคนขับ"; rq.onclick=function(){ reqAsk(p); }; box.appendChild(rq); }
+    host.appendChild(box);
+  });
+}
+var AI_MODEL_TH={ "gemini-3.5-flash-lite":"Gemini 3.5 Flash-Lite (ตั้งต้น · ราว 0.03 บาท/รูป)", "gemini-3.1-flash-lite":"Gemini 3.1 Flash-Lite (ราว 0.02 บาท/รูป · ปิดตัว พ.ค. 70)", "gemini-2.5-flash-lite":"Gemini 2.5 Flash-Lite (ถูกสุด ราว 0.006 บาท/รูป · บัญชีต้องเคยใช้รุ่น 2.5)" };
+function aiBaht(m){ return "฿"+((Number(m)||0)/1000).toLocaleString("th-TH",{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function aiErrTh(e){
+  if(!e) return "";
+  if(e==="no_key") return "ยังไม่ได้วางรหัส Gemini ในตัวตั้งเวลา (Cloudflare) — AI ยังไม่ทำงาน";
+  if(/^key 40[13]/.test(e)) return "รหัส Gemini ใช้ไม่ได้ (ผิด / หมดอายุ / บัญชีจ่ายเงินมีปัญหา) — AI หยุดอ่าน";
+  if(/^req 404/.test(e)) return "รุ่นนี้เรียกไม่ได้กับบัญชีนี้ — ลองเปลี่ยนรุ่นด้านล่าง";
+  if(/^req /.test(e)) return "Google ไม่รับคำขอ ("+esc(e)+") — แจ้งห้อง Code";
+  if(e==="big_in") return "ค่าอ่านรูปสูงกว่าที่คิดไว้ — ระบบปิด AI ให้เองแล้ว แจ้งห้อง Code ก่อนเปิดใหม่";
+  if(e==="ix_full") return "สมุดเลขบิลเต็ม — เลขใหม่บางใบของเดือนนั้นอาจตรวจซ้ำไม่พบ แจ้งห้อง Code";
+  return "ข้อผิดพลาดล่าสุด: "+esc(e);
+}
+var AI_INFO=null, AI_BUSY=false;
+function aiPaintSettings(){
+  var blk=$("aiBlock"); if(!blk) return;
+  blk.classList.toggle("hidden", !isStaff(me) || !!(PRV&&PRV.on));
+  if(!isStaff(me) || (PRV&&PRV.on)) return;
+  aiPaint();
+  if(AI_BUSY) return; AI_BUSY=true;
+  RC.call("ai-info",{}).then(function(r){ AI_BUSY=false; if(r && r.ok){ AI_INFO=r; aiPaint(); } else { $("aiStat").textContent="อ่านสถานะไม่ได้: "+((r&&r.error)||"ไม่ทราบสาเหตุ"); } },
+    function(){ AI_BUSY=false; $("aiStat").textContent="อ่านสถานะไม่ได้ (เน็ต?)"; });
+}
+function aiPaint(){
+  var st=$("aiStat"), ctl=$("aiCtl"); if(!st || !ctl) return;
+  var r=AI_INFO; if(!r){ return; }
+  var pct=Math.min(100, Math.round(((r.used_mthb||0)+(r.res_mthb||0))*100/(r.cap_mthb||100000)));
+  $("scatN-ai").textContent=r.on?("เปิด · "+aiBaht(r.used_mthb)):"ปิดอยู่";
+  st.innerHTML='สถานะ: <b>'+(r.on?"เปิดอยู่":"ปิดอยู่")+'</b> · รุ่น '+esc(AI_MODEL_TH[r.model]||r.model)+'<br>'+
+    'เดือนนี้ใช้ <b>'+aiBaht(r.used_mthb)+'</b> จากเพดาน '+aiBaht(r.cap_mthb)+((r.res_mthb||0)>0?' (กันไว้ระหว่างอ่านอีก '+aiBaht(r.res_mthb)+')':'')+' · อ่านแล้ว '+(r.n||0)+' รูป'+(r.fail?' · อ่านไม่สำเร็จ '+r.fail+' ครั้ง':'')+
+    '<div class="ai-bar'+(pct>=100?' full':pct>=80?' hi':'')+'"><i style="width:'+pct+'%"></i></div>'+
+    (r.err&&(r.on||r.err==="no_key")&&!r.auto_off?'<div class="ai-err">⚠️ '+aiErrTh(r.err)+'</div>':'')+
+    ((r.used_mthb||0)+(r.res_mthb||0)+300>(r.cap_mthb||100000)?'<div class="ai-err">ถึงเพดานในแอปแล้ว — หยุดอ่านถึงต้นเดือนหน้า</div>':'')+
+    (!r.on?'<p class="hint" style="margin:6px 0 0">⚠️ เพดาน 100 บาทนับในแอปจากที่ Google รายงาน ไม่ใช่ตัวล็อกบิลของ Google — บิลจริงอาจเกิน 100 บาทได้ และบอกยอดสูงสุดล่วงหน้าไม่ได้ ถ้าราคา/การนับของ Google ต่างจากที่แอปคิด · ระบบปิดเองได้เฉพาะค่าผิดปกติที่เห็นจากข้อมูลที่ Google ส่งกลับ · อีเมลเตือนงบของ Google แค่เตือน ไม่ตัด</p>':'')+
+    (r.auto_off?'<div class="ai-err">⛔ '+aiErrTh('big_in')+'</div>':'')+
+    (r.ix_full?'<div class="ai-err">⚠️ '+aiErrTh('ix_full')+' ('+esc([].concat(r.ix_full).join(', '))+')</div>':'');
+  ctl.innerHTML="";
+  if(!isOwner(me)){ ctl.innerHTML='<p class="hint" style="margin:0">เปิด/ปิด AI ได้เฉพาะเจ้าของ</p>'; return; }
+  var sel=document.createElement("select");
+  (r.models||[]).forEach(function(m){ var o=document.createElement("option"); o.value=m; o.textContent=AI_MODEL_TH[m]||m; if(m===r.model) o.selected=true; sel.appendChild(o); });
+  var lb=document.createElement("label"); lb.className="f"; lb.appendChild(document.createTextNode("รุ่นที่ใช้อ่าน")); lb.appendChild(sel);
+  var b=document.createElement("button"); b.type="button"; b.className="btn "+(r.on?"ghost":"primary"); b.textContent=r.on?"ปิด AI อ่านรูป":"เปิด AI อ่านรูป";
+  var go=function(on){ b.disabled=true; sel.disabled=true;
+    lgCmd("ai-set",{on:on, model:sel.value},on?"เปิด AI อ่านรูป":"ปิด AI อ่านรูป").then(function(){ toast(on?"เปิดแล้ว — AI เริ่มอ่านในไม่กี่นาที":"ปิดแล้ว — ไม่เริ่มอ่านรูปใหม่ (รูปที่กำลังอ่านอยู่อาจเสร็จและคิดเงิน)"); AI_INFO=null; aiPaintSettings(); },
+      function(e){ b.disabled=false; sel.disabled=false; toast("บันทึกไม่ได้: "+((e&&e.message)||"")); }); };
+  if(r.on) b.onclick=function(){ go(false); }; else armBtn(b,"ยอมรับ: เสียเงินจริง · บิลอาจเกิน 100 — กดอีกครั้ง",function(){ go(true); });
+  var b2=null;
+  if(r.on){ b2=document.createElement("button"); b2.type="button"; b2.className="btn ghost"; b2.textContent="เปลี่ยนรุ่น"; b2.onclick=function(){ if(sel.value===r.model){ toast("ยังเป็นรุ่นเดิม"); return; } go(true); }; }
+  var w=document.createElement("div"); w.className="ai-btns"; w.appendChild(b); if(b2) w.appendChild(b2);
+  ctl.appendChild(lb); ctl.appendChild(w);
+}
 function dupBadge(paths, host){
   if(!isStaff(me)) return;
   (paths||[]).forEach(function(p){
@@ -3426,7 +3508,7 @@ function jobList(host,list,showEmp){
         (j.status==="active"?'<span class="pill live"><i class="dot"></i> กำลังทำงาน</span>':'') +
       '</div>';
     var isSus=fixBadges(j, body, row, SUS);
-    var dp=j._ps.concat(j._pe); stopsOf(j).forEach(function(t){ dp=dp.concat(t._p||[]); }); dupBadge(dp, body); reqBadge(dp, body);
+    var dp=j._ps.concat(j._pe); stopsOf(j).forEach(function(t){ dp=dp.concat(t._p||[]); }); dupBadge(dp, body); aiBadge(dp, body); reqBadge(dp, body);
     var amt=document.createElement("div");
     if(j.status==="active"){ amt.className="amt"; amt.textContent="—"; }
     else if(!j.priced){ amt.className="amt wait"; amt.textContent="รอเจ้าของใส่ราคา"; }
@@ -6735,6 +6817,7 @@ function renderSettings(){
   $("prvBlock").classList.toggle("hidden", !isOwner(me));
   $("rvBlock").classList.toggle("hidden", !isOwner(me));
   if(isOwner(me)) rvPaintSettings();
+  aiPaintSettings();
   devPaintBlock();
   prvPaintSel();
   paintEmpList();
@@ -7471,7 +7554,7 @@ function fuelList(host,list,showEmp){
       '</div>';
     var amt=document.createElement("div"); amt.className="amt"; amt.textContent=baht(f.amount);
     row.appendChild(body); row.appendChild(amt); host.appendChild(row);
-    dupBadge((f._pr||[]).concat(f._po||[]), body); reqBadge((f._pr||[]).concat(f._po||[]), body);
+    dupBadge((f._pr||[]).concat(f._po||[]), body); aiBadge((f._pr||[]).concat(f._po||[]), body); reqBadge((f._pr||[]).concat(f._po||[]), body);
     /* ปุ่ม แก้รายการ · ลบ · เปลี่ยนรูป อยู่บรรทัดเดียวกันใต้การ์ด (20 ต.ค. 2569 — เจ้าของขอ) */
     var fbar=document.createElement("div"); fbar.className="fbar"; body.appendChild(fbar);
     if(canFixTruck(f)) fbar.appendChild(fixTruckBtn(f, body));
