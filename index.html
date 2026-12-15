@@ -19228,7 +19228,7 @@ html.mb #tp4.own-full #mbOwn{margin-bottom:14px;}
 .frx-tb .frx-df{color:#137a3a;font-weight:700;background:#e8f5ec;border-radius:8px;padding:6px 8px;margin-top:3px}
 .frx-rl input{width:130px;text-align:right;font-size:16px;font-weight:700;padding:6px 8px;border:1px solid #c5cbc6;border-radius:8px;background:#fff;color:#1f2a24}
 .frx-dfx{border:1px solid #bfe0ca;background:#f1f9f3;border-radius:12px;padding:10px 12px;margin:8px 0;color:#1f2a24;font-size:14px}
-.frx-debt{background:#fdf6e8;border:1px solid #edd5a3;border-radius:10px;padding:9px 12px;margin:10px 0;font-size:14px;color:#5b3d07}.frx-debt .frx-rl input{font-size:20px;font-weight:700}
+.frx-debt{background:#fdf6e8;border:1px solid #edd5a3;border-radius:10px;padding:9px 12px;margin:10px 0;font-size:14px;color:#5b3d07}.frx-debt .frx-rl{display:flex;flex-direction:column;align-items:stretch;gap:4px;margin:10px 0}.frx-debt .frx-rl>span{font-weight:600}.frx-debt .frx-rl input{width:100%;max-width:none;box-sizing:border-box;font-size:20px;font-weight:700}.frx-debt .frx-rl input#frx-debt-n{text-align:left;font-size:16px;font-weight:400}
 .frx-dtag{display:inline-block;background:#fdf0d8;color:#7a4b00;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;margin-bottom:4px}.frx-dlk{color:#7a4b00;border:1.5px solid #e0b25a;border-radius:10px;padding:9px;width:100%;margin:8px 0;background:#fff;font-weight:700}
 .frx-dnote{background:#fdf6e8;border-color:#edd5a3;color:#6b4a10}
 .frx-cotag{display:inline-block;background:#e4ecf9;color:#25446f;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700}
@@ -20897,7 +20897,7 @@ function frxDebtBox(c){
   if(!frxDebtOk(c)) return ''; var D=FRX.debt && FRX.debt.id===c.id ? FRX.debt : null, id=frxE(c.id), lk=frxDebtLock(c), dA=frxDebtAmt(c);
   if(D && D.edit) return '<div class="frx-debt"><div class="frx-dtag">💳 หักหนี้ค้างจ่าย</div><div class="frx-tb">'+frxRow2('ยอดที่ต้องจ่าย (หัก ณ ที่จ่ายแล้ว)', frxM(c.net))+'</div>'
     +'<label class="frx-rl"><span>หักหนี้ค้างจ่าย (บาท)</span><input id="frx-debt-v" inputmode="decimal" maxlength="14" placeholder="0.00" value="'+frxE(D.v)+'" oninput="frxDebtIn(this.value)"></label>'
-    +'<label class="frx-rl"><span>รายละเอียด (ไม่บังคับ)</span><input id="frx-debt-n" maxlength="120" placeholder="เช่น VAT 300,000 / novat 200,000" value="'+frxE(D.n||'')+'" oninput="frxDebtNoteIn(this.value)" style="font-size:15px;font-weight:400"></label>'
+    +'<label class="frx-rl"><span>รายละเอียด (ไม่บังคับ)</span><input id="frx-debt-n" maxlength="120" placeholder="เช่น VAT 300,000 / novat 200,000" value="'+frxE(D.n||'')+'" oninput="frxDebtNoteIn(this.value)"></label>'
     +'<div class="frx-btns"><button type="button" class="btn btn-ghost" onclick="frxDebtCancel()">ยกเลิก</button> <button type="button" class="btn btn-green" onclick="frxDebtSet()">ใช้ยอดนี้</button></div></div>';
   if(D && D.amt>0 && !dA) return '<div class="frx-debt"><div class="frx-warn">⚠️ ยอดการ์ดเปลี่ยน — ยอดหักหนี้เดิมใช้ไม่ได้แล้ว</div><button type="button" class="frx-lk" data-id="'+id+'" onclick="frxDebtOpen(this.dataset.id)">💳 ใส่ยอดหักหนี้ใหม่</button></div>';
   if(dA>0){ var rem=frxR2(c.net-dA);
