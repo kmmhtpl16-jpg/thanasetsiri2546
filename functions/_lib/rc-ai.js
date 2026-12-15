@@ -1,0 +1,374 @@
+// rc-ai.js — ขั้น 3 AI อ่านรูป (15 ธ.ค. 69 · คุณหลิงเลือก "ทำทั้ง 2 อย่าง": Gemini แบบเสียเงิน เพดาน 100 บาท/เดือน)
+//
+// ทำงานใน Worker rc-cron เท่านั้น (aiSweep) · รหัส GEMINI_KEY อยู่ใน secret ของ Worker ที่เดียว (ไม่อยู่ในไฟล์/หน้าเว็บ/Pages)
+// คิว: ตอนผูกรูป (bindPhotos) ตัวกลางติด ai_q = true ให้รูป 4 ช่อง (รูปเริ่มงาน · รูปบิลปิดงาน · ใบเสร็จน้ำมัน · เลขไมล์) → Worker อ่านทีละรูป
+// ผล: เก็บบน rc_photos (ai = ค่าที่อ่านได้ · ai_why = ข้อที่ไม่ตรง) · ไม่ตรง/ซ้ำ = ai_on true → ป้ายในหน้าเจ้าของ/แอดมิน
+//      **ไม่แก้ข้อมูลงาน/น้ำมัน/เงินเลย** (ป้ายเตือนอย่างเดียว คนเป็นคนตัดสิน)
+// เงิน: นับจาก token จริงที่ Gemini ตอบกลับ × ราคาต่อรุ่น × อัตราแลกเปลี่ยน (ปัดขึ้น) · ถึงเพดาน = หยุดอ่านถึงต้นเดือนหน้า (แอปใช้ได้ปกติ)
+// ส่งให้ Google: รูป + คำสั่งอ่านทั่วไป เท่านั้น (ไม่ส่งชื่อ/เงินเดือน/ข้อมูลงาน) · แบบเสียเงิน Google ไม่เอาไปฝึก
+import { Reject, tGet, wSet, wPatch, withTx5 } from './rc-store.js';
+import { storageToken } from './tha-auth.js';
+import { plateCore, plateDigits } from './rc-match.js';
+import { scan, cursorRead, cursorSave, progress } from './rc-scan.js';
+
+export const AI_FIELDS = ['photos_start', 'photos_end', 'photos_receipt', 'photos_odo'];
+// ราคาจากหน้า Gemini API pricing (แบบเสียเงิน · ดู 15 ธ.ค. 69) USD ต่อ 1 ล้าน token · output รวม thinking
+export const AI_MODELS = {
+  'gemini-3.5-flash-lite': { inp: 0.30, out: 2.50 },
+  'gemini-3.1-flash-lite': { inp: 0.25, out: 1.50 },
+  'gemini-2.5-flash-lite': { inp: 0.10, out: 0.40 }   // ต้องเคยใช้รุ่น 2.5 มาก่อน (บัญชีใหม่เรียกไม่ได้)
+};
+export const AI = {
+  CAP_MTHB: 100000,        // เพดาน 100 บาท/เดือน (หน่วย 1/1000 บาท) — คุณหลิงเคาะ ห้ามเกิน
+  EST_MTHB: 300,           // ประมาณการต่อรูปก่อนเรียก (เผื่อ ~10 เท่าของจริง) — เหลือไม่พอ = ไม่เรียก
+  THB_PER_USD: 37,         // อัตราเผื่อสูงไว้ (คิดเงินเกินจริงเล็กน้อย ดีกว่าขาด)
+  MODEL: 'gemini-3.5-flash-lite',
+  PAGE: 8, TRIES: 3, BACKOFF: 30 * 60e3, FILE_MAX: 2 * 1024 * 1024, TIMEOUT: 40e3,
+  IX_MAX: 4000, WHY_MAX: 6, CONF_MIN: 60,
+  LOCK_MS: 15 * 60e3,      // ล็อกรูประหว่างอ่าน (รอบซ้อนข้าม) · ค้างเกิน = ถือว่ารอบเดิมตาย อ่านใหม่ได้ (เงินจองเดิมไม่คืน = นับเกินไว้ก่อน)
+  IN_MAX: 8000, QUOTA_MIN: 20
+  // ไม่มีเงินเผื่อ: คำขอที่ค้างตอนขึ้นเดือนใหม่ ถูกยกเงินจองไปนับในเดือนใหม่ (สมุดจอง rl) → เพดาน 100 ครอบทุกคำขอที่ยังไม่จบ
+  // ขอบบนต่อรูป: รูป ≤ ~1,120 token + คำสั่ง/แบบฟอร์ม < 2,000 → เผื่อ IN_MAX 8,000 · ตอบ ≤ maxOutputTokens 600
+  // รุ่นแพงสุดในรายการ 3.5: 8000×0.30 + 600×2.50 = $0.0039 × 37 = 0.144 บาท < EST 0.30 บาท → เงินจองต่อรูปครอบของจริงเสมอ
+};
+const PHOTO_ID_RE = /^\d{13}-(?:[a-z0-9]{6}(?:-swap)?|fixbill)$/;
+const KINDS = ['bill', 'weigh_ticket', 'fuel_receipt', 'odometer', 'other'];
+const ROW_COL = { jobs: 'rc_jobs', fuel: 'rc_fuel' };
+const iso = function (t) { return new Date(t).toISOString(); };
+export function ymBkk(ms) { return new Date(ms + 7 * 3600e3).toISOString().slice(0, 7); }
+function bucket(env) { return env.RC_BUCKET || 'thanasetsiri2546-20cb6.firebasestorage.app'; }
+
+// ---------- คำสั่ง/รูปแบบคำตอบที่ส่งให้ Gemini ----------
+const PROMPT = 'อ่านรูปเอกสารงานขนส่งทราย/หิน ประเทศไทย แล้วตอบเป็น JSON ตาม schema เท่านั้น\n' +
+  'kind: bill = บิลส่งของ/ใบส่งสินค้า · weigh_ticket = ตั๋วชั่ง/ใบชั่งน้ำหนัก · fuel_receipt = ใบเสร็จ/ใบกำกับภาษีน้ำมัน · odometer = หน้าปัดเลขไมล์รถ · other = อย่างอื่น\n' +
+  'bill_no = เลขที่บิล/เลขที่ตั๋วชั่ง (ตัวเลขตามที่พิมพ์) · plate = ทะเบียนรถตามที่เห็น เช่น 70-1234 · date = วันที่ในเอกสาร รูปแบบ YYYY-MM-DD ปี ค.ศ. (ถ้าเป็น พ.ศ. ให้ลบ 543)\n' +
+  'weight_kg = น้ำหนักสุทธิเป็นกิโลกรัม · liters = จำนวนลิตรน้ำมัน · amount = ยอดเงินรวมเป็นบาท · receipt_no = เลขที่ใบเสร็จ/ใบกำกับ · odo_km = เลขไมล์เป็นกิโลเมตร\n' +
+  'ช่องที่ไม่มีในรูปหรืออ่านไม่ชัด = null ห้ามเดา · confidence = ความมั่นใจโดยรวม 0-100';
+const SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    kind: { type: 'STRING', enum: KINDS },
+    bill_no: { type: 'STRING', nullable: true }, plate: { type: 'STRING', nullable: true }, date: { type: 'STRING', nullable: true },
+    weight_kg: { type: 'NUMBER', nullable: true }, liters: { type: 'NUMBER', nullable: true }, amount: { type: 'NUMBER', nullable: true },
+    receipt_no: { type: 'STRING', nullable: true }, odo_km: { type: 'NUMBER', nullable: true }, confidence: { type: 'NUMBER' }
+  },
+  required: ['kind', 'confidence']
+};
+
+// ---------- ตรวจผลจาก AI แบบเข้ม (คำตอบจากภายนอก = ไม่เชื่อ) ----------
+const num = function (v, lo, hi) { return typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null; };
+const txt = function (v, re, n) { if (typeof v !== 'string') return null; const t = v.normalize('NFC').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n); return t && re.test(t) ? t : null; };
+function okDate(s) {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  let y = +s.slice(0, 4); if (y > 2400) y -= 543;   // เผื่อ AI ไม่แปลง พ.ศ.
+  const d = String(y) + s.slice(4), t = Date.parse(d + 'T00:00:00Z');
+  if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== d || y < 2020 || y > 2040) return null;
+  return d;
+}
+export function aiClean(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  const c = num(o.confidence, 0, 100);
+  if (c === null || KINDS.indexOf(o.kind) < 0) return null;
+  const r = {
+    kind: o.kind,
+    bill_no: txt(o.bill_no, /^[0-9A-Za-z][0-9A-Za-z\-\/. ]{0,29}$/, 30),
+    plate: txt(o.plate, /^[0-9ก-ฮะ-๎ \-.]{2,20}$/, 20),
+    date: okDate(o.date),
+    weight_kg: num(o.weight_kg, 0, 200000), liters_c: null, amount_st: null,
+    receipt_no: txt(o.receipt_no, /^[0-9A-Za-z][0-9A-Za-z\-\/. ]{0,29}$/, 30),
+    odo: num(o.odo_km, 0, 9999999), conf: Math.round(c)
+  };
+  if (r.weight_kg !== null) r.weight_kg = Math.round(r.weight_kg);
+  if (r.odo !== null) r.odo = Math.round(r.odo);
+  const l = num(o.liters, 0, 5000); if (l !== null) r.liters_c = Math.round(l * 100);
+  const a = num(o.amount, 0, 1000000); if (a !== null) r.amount_st = Math.round(a * 100);
+  return r;
+}
+const dayGap = function (a, b) { return Math.abs(Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 864e5; };
+const baht = function (st) { return (st / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+const lit = function (c) { return (c / 100).toFixed(2); };
+const thd = function (d) { const p = d.split('-'); return Number(p[2]) + '/' + Number(p[1]) + '/' + String(Number(p[0]) + 543).slice(2); };
+export function billKey(s) { const d = plateDigits(s); return d.length >= 4 ? d.replace(/^0+/, '') : ''; }
+export function rcptKey(s) { const t = String(s || '').toUpperCase().replace(/[^0-9A-Z]/g, ''); return t.length >= 4 && /\d/.test(t) ? t : ''; }
+
+// เทียบค่าที่อ่านได้กับที่กรอกในแถว → ข้อความสั้น ๆ (ไม่มั่นใจ = ไม่ติดป้าย) · ฟังก์ชันล้วน (ทดสอบได้)
+export function aiCompare(tbl, field, ai, row, truckPlate) {
+  const why = [];
+  if (!ai || !row || ai.conf < AI.CONF_MIN) return why;
+  if (tbl === 'fuel' && field === 'photos_receipt') {
+    if (ai.kind !== 'fuel_receipt' && ai.kind !== 'other') why.push('รูปนี้ไม่น่าใช่ใบเสร็จน้ำมัน');
+    if (ai.liters_c !== null && Number.isSafeInteger(row.liters_c) && row.liters_c > 0 && Math.abs(ai.liters_c - row.liters_c) > Math.max(100, row.liters_c * 0.03)) why.push('ลิตรในใบเสร็จ ' + lit(ai.liters_c) + ' ≠ ที่กรอก ' + lit(row.liters_c));
+    if (ai.amount_st !== null && Number.isSafeInteger(row.amount_st) && Math.abs(ai.amount_st - row.amount_st) > 100) why.push('ยอดเงินในใบเสร็จ ' + baht(ai.amount_st) + ' ≠ ที่กรอก ' + baht(row.amount_st));
+    if (ai.date && typeof row.fuel_date === 'string' && dayGap(ai.date, row.fuel_date) > 1) why.push('วันที่ในใบเสร็จ ' + thd(ai.date) + ' ≠ วันที่กรอก ' + thd(row.fuel_date));
+  }
+  else if (tbl === 'fuel' && field === 'photos_odo') {
+    if (ai.odo !== null && Number.isSafeInteger(row.odo) && Math.abs(ai.odo - row.odo) > 5) why.push('เลขไมล์ในรูป ' + ai.odo.toLocaleString('en-US') + ' ≠ ที่กรอก ' + row.odo.toLocaleString('en-US'));
+  }
+  else if (tbl === 'jobs' && (ai.kind === 'bill' || ai.kind === 'weigh_ticket')) {
+    const a = plateCore(ai.plate), b = plateCore(truckPlate);
+    if (a && b && a !== b) why.push('ทะเบียนในบิล ' + a + ' ≠ รถในงาน ' + b);
+    const k1 = billKey(ai.bill_no), k2 = billKey(row.bill_no);
+    if (k1 && k2 && !(k1.endsWith(k2) || k2.endsWith(k1))) why.push('เลขบิลในรูป ' + ai.bill_no + ' ≠ ที่พิมพ์ ' + String(row.bill_no).slice(0, 30));
+    if (ai.date && typeof row.job_date === 'string' && dayGap(ai.date, row.job_date) > 1) why.push('วันที่ในบิล ' + thd(ai.date) + ' ≠ วันที่งาน ' + thd(row.job_date));
+  }
+  return why;
+}
+
+// ---------- เงิน ----------
+export function costMthb(model, u) {
+  if (!u || !(Number(u.promptTokenCount) > 0) || !(Number(u.candidatesTokenCount) >= 0) || u.candidatesTokenCount === undefined) return AI.EST_MTHB;   // บอก token ไม่ครบ = คิดเท่าเงินจอง
+  const p = AI_MODELS[model] || AI_MODELS[AI.MODEL];
+  const i = Math.max(0, Number(u && u.promptTokenCount) || 0), o = Math.max(0, (Number(u && u.candidatesTokenCount) || 0) + (Number(u && u.thoughtsTokenCount) || 0));
+  return Math.ceil((i * p.inp + o * p.out) / 1e6 * AI.THB_PER_USD * 1000);
+}
+// ยอดเดือนนี้ + สมุดเงินจองรายคำขอ rl{tok:{at}} (เวลาจริงตอนเปิดธุรกรรม ไม่ใช่เวลาเริ่มรอบ)
+// - เอกสารเป็นเดือนที่ใหม่กว่า/เท่ากัน = ใช้ของเดิม ห้ามรีเซ็ตทับ (รอบเก่าจบหลังขึ้นเดือนใหม่)
+// - ขึ้นเดือนใหม่ = ยอดเริ่ม 0 แต่ยกสมุดจองทั้งหมดมาด้วย → เดือนใหม่นับรวมคำขอค้างจากเดือนเก่า (ที่หมดอายุแล้วนับเป็น EST)
+// - เงินจองอายุเกิน LOCK_MS = คำขอนั้นตายแน่ (Worker ตามเวลาทำงานได้ ≤ 15 นาที) → ย้ายเป็นยอดใช้จริง EST (นับเกิน ไม่คืน)
+// - ix_full: เดือน (ตามวันที่แถว) ที่ดัชนีเลขซ้ำเต็ม · ยกข้ามเดือนจนห้อง Code ซ่อม
+export function usageNow(u, nowMs) {
+  const ym = ymBkk(nowMs), dead = nowMs - AI.LOCK_MS;
+  let o;
+  if (u && typeof u.ym === 'string' && u.ym >= ym) o = Object.assign({}, u, { rl: Object.assign({}, u.rl || {}) });
+  else {
+    o = { ym: ym, mthb: 0, n: 0, fail: 0, tin: 0, tout: 0, rl: {} };
+    if (u && u.rl) Object.keys(u.rl).forEach(function (k) { o.rl[k] = u.rl[k]; });   // ยกทุกรายการ: ที่ยังสด = จองต่อ · ที่หมดอายุ = นับ EST ในเดือนใหม่ (ข้างล่าง) ไม่ทิ้ง
+  }
+  o.ix_full = u && Array.isArray(u.ix_full) ? u.ix_full.filter(function (x) { return typeof x === 'string' && /^\d{4}-\d{2}$/.test(x); }) : [];   // ค้างทุกเดือนจนห้อง Code ล้าง
+  Object.keys(o.rl).forEach(function (k) { const e = o.rl[k]; if (!e || !Number.isSafeInteger(e.at) || e.at <= dead) { delete o.rl[k]; o.mthb = (o.mthb | 0) + AI.EST_MTHB; } });
+  delete o.res;
+  return o;
+}
+// ยอดที่ห้ามเกินเพดาน = ใช้จริง + เงินจองของคำขอที่ยังไม่จบ
+export function resOf(u) { return Object.keys(u.rl || {}).length * AI.EST_MTHB; }
+export function spentRes(u) { return (u.mthb | 0) + resOf(u); }
+
+// ---------- เรียก Storage / Gemini ----------
+function b64(u8) {
+  if (typeof u8.toBase64 === 'function') return u8.toBase64();
+  let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+async function fileBytes(env, path, generation) {
+  const at = await storageToken(env);
+  let r;
+  try { r = await fetch('https://storage.googleapis.com/storage/v1/b/' + encodeURIComponent(bucket(env)) + '/o/' + encodeURIComponent(path) + '?alt=media&generation=' + encodeURIComponent(generation), { signal: AbortSignal.timeout(20e3), headers: { Authorization: 'Bearer ' + at } }); }
+  catch (e) { throw new CodeErr('storage_net'); }
+  if (r.status === 404) throw new CodeErr('gone');
+  if (r.status !== 200) throw new CodeErr('storage');
+  const n = Number(r.headers.get('Content-Length') || 0); if (n > AI.FILE_MAX) throw new CodeErr('big');
+  let b; try { b = new Uint8Array(await r.arrayBuffer()); } catch (e) { throw new CodeErr('storage_net'); }
+  if (!b.length || b.length > AI.FILE_MAX) throw new CodeErr('size');
+  return b;
+}
+class KeyErr extends Error {}
+class CodeErr extends Error { constructor(code, billed) { super(code); this.code = code; this.billed = !!billed; } }
+const ERR_CODES = ['mime', 'gone', 'big', 'size', 'storage', 'storage_net', 'gemini', 'gemini_net', 'err'];
+function errCode(e) { const c = e && e.code; return ERR_CODES.indexOf(c) >= 0 ? c : 'err'; }
+async function gemini(env, model, mime, data, thinking) {
+  const gc = { temperature: 0, maxOutputTokens: 600, responseMimeType: 'application/json', responseSchema: SCHEMA };
+  if (thinking) gc.thinkingConfig = /^gemini-2\.5/.test(model) ? { thinkingBudget: 0 } : { thinkingLevel: 'minimal' };
+  let r;
+  try {
+    r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+      method: 'POST', signal: AbortSignal.timeout(AI.TIMEOUT),
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mime, data: data } }, { text: PROMPT }] }], generationConfig: gc })
+    });
+  } catch (e) { throw new CodeErr('gemini_net', true); }   // หมดเวลา/เน็ตขาด = Google อาจคิดเงินแล้ว → นับเงินจองเต็ม
+  const j = await r.json().catch(function () { return null; });
+  if (r.status === 401 || r.status === 403) throw new KeyErr('key ' + r.status);
+  if (r.status === 400 && thinking && /think/i.test(JSON.stringify(j && j.error || ''))) return gemini(env, model, mime, data, false);   // รุ่นนี้ไม่รับตั้งค่า thinking = ลองแบบไม่ตั้ง 1 ครั้ง
+  if (r.status === 400 || r.status === 404) throw new KeyErr('req ' + r.status);   // รุ่น/คำขอผิด = หยุดทั้งรอบ ไม่โทษรูป
+  if (r.status !== 200 || !j) throw new CodeErr('gemini', true);   // 429/5xx/ตอบเพี้ยน: ไม่รู้แน่ว่าคิดเงินไหม = นับเงินจองไว้ก่อน
+  const u = j.usageMetadata || {};
+  let out = null;
+  try { const t = j.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join(''); out = aiClean(JSON.parse(t)); } catch (e) { out = null; }
+  return { out: out, usage: u };
+}
+
+// ---------- งานใน Worker ----------
+// อ่านทีละหน้าตาม cursor (rc_photos status bound + ai_q true) · late(dl) = โควตา/เวลาไม่พอ หยุด
+export async function aiSweep(env, nowMs, dl, late) {
+  nowMs = nowMs || Date.now();
+  const st = await withTx5(env, async function (tx) { const d = await tGet(env, tx, ['rc_config/ai', 'rc_config/ai_usage']); return { writes: [], result: d }; });
+  const cfg = st['rc_config/ai'] || {}, model = AI_MODELS[cfg.model] ? cfg.model : AI.MODEL;
+  if (cfg.on !== true) return { off: true };
+  if (!env.GEMINI_KEY) { await note(env, nowMs, 'no_key'); return { off: true, no_key: true }; }
+  if (spentRes(usageNow(st['rc_config/ai_usage'], Date.now())) + AI.EST_MTHB > AI.CAP_MTHB) return { cap: true };
+  const page = await withTx5(env, async function (tx) {
+    const cur = await cursorRead(env, tx, 'ai'), next = {};
+    const L = await scan(env, tx, 'rc_photos', 'bound', AI.PAGE, cur, next, { ai_q: true });
+    return { writes: [], result: { cur: cur, next: next, list: L.map(function (x) { return { id: x._id, k: 'rc_photos.bound', due: !(Number.isSafeInteger(x.ai_next) && x.ai_next > nowMs) }; }) } };
+  });
+  const P = progress(page.cur, page.next, page.list), out = { read: 0, flag: 0, fail: 0, skip: 0 };
+  for (const c of page.list) {
+    if (late(dl)) { out.stopped = out.partial = true; break; }
+    if (!c.due || !PHOTO_ID_RE.test(c.id)) { P.start(c); out.skip++; continue; }
+    const r = await aiOne(env, c.id, model, nowMs);
+    // หยุดก่อนได้อ่าน (คีย์ผิด/เต็มเพดาน/ปิด) = ไม่เลื่อนตำแหน่งผ่านรูปนี้ → รอบหน้าเริ่มที่รูปนี้
+    if (r === 'stop') { out.stopped = true; out.key_err = true; break; }
+    if (r === 'cap') { out.cap = true; break; }
+    if (r === 'off') { out.off = true; break; }
+    P.start(c);
+    if (r === 'flag') { out.read++; out.flag++; } else if (r === 'read') out.read++; else if (r === 'fail') out.fail++; else out.skip++;
+  }
+  await cursorSave(env, 'ai', P.cursor());
+  return out;
+}
+async function note(env, nowMs, code) {
+  try {
+    await withTx5(env, async function (tx) {
+      const p = 'rc_config/ai_usage', u = usageNow((await tGet(env, tx, [p]))[p], Date.now());
+      if (u.err === code && Date.parse(u.err_at || '') > nowMs - 3600e3) return { writes: [], result: null };   // จดชั่วโมงละครั้ง
+      return { writes: [wSet(p, Object.assign({}, u, { err: code, err_at: iso(nowMs) }))], result: null };
+    });
+  } catch (e) {}
+}
+function rndTok() { const a = new Uint8Array(9); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (x) { return x.toString(16).padStart(2, '0'); }).join(''); }
+async function aiOne(env, id, model0, nowMs) {
+  let model = model0;
+  const pp = 'rc_photos/' + id, tok = rndTok();
+  // 1) ธุรกรรมจอง: เช็กเปิดอยู่ + สถานะรูป + ล็อกของรอบอื่น + เพดาน (ใช้จริง + จองค้าง + จองครั้งนี้) → จองเงิน + ล็อกรูป ในครั้งเดียว
+  const pre = await withTx5(env, async function (tx) {
+    const d = await tGet(env, tx, [pp, 'rc_config/ai_usage', 'rc_config/ai']), s = d[pp];
+    if (!d['rc_config/ai'] || d['rc_config/ai'].on !== true) return { writes: [], result: 'off' };
+    if (!s || s.status !== 'bound' || s.ai_q !== true || typeof s.path !== 'string' || !/^\d{1,20}$/.test(String(s.generation || ''))) return { writes: s && s.ai_q === true ? [wPatch(pp, { ai_q: false, ai_err: 'state', ai_lock: null }, { updateTime: s._updateTime })] : [], result: null };
+    const lk = s.ai_lock;
+    if (lk && Number.isSafeInteger(lk.at) && lk.at > Date.now() - AI.LOCK_MS) return { writes: [], result: null };   // รอบอื่นกำลังอ่านรูปนี้
+    const u = usageNow(d['rc_config/ai_usage'], Date.now());
+    if (spentRes(u) + AI.EST_MTHB > AI.CAP_MTHB) return { writes: [], result: 'cap' };
+    return { writes: [
+      wSet('rc_config/ai_usage', (u.rl[tok] = { at: Date.now() }, u)),
+      wPatch(pp, { ai_lock: { tok: tok, at: Date.now(), ym: u.ym } }, { updateTime: s._updateTime })
+    ], result: { path: s.path, gen: String(s.generation), mime: s.content_type, row: s.row_id, field: s.field, tbl: s.tbl, photo: s.photo, ym: u.ym, model: AI_MODELS[d['rc_config/ai'].model] ? d['rc_config/ai'].model : AI.MODEL } };
+  });
+  if (pre === 'cap' || pre === 'off') return pre;
+  if (!pre) return 'skip';
+  model = pre.model;   // รุ่นตามสวิตช์ ณ ตอนจองรูปนี้ (เปลี่ยนรุ่นกลางรอบมีผลทันที)
+  let res = null, err = null, gone = false, billed = false;
+  try {
+    if (['image/jpeg', 'image/webp', 'image/png'].indexOf(pre.mime) < 0) throw new CodeErr('mime');
+    const bytes = await fileBytes(env, pre.path, pre.gen);
+    res = await gemini(env, model, pre.mime, b64(bytes), true);
+  } catch (e) {
+    if (e instanceof KeyErr) {
+      // คีย์/คำขอผิด = ไม่โดนเงิน → คืนเงินจอง + ปลดล็อก แล้วหยุดทั้งรอบ (ไม่โทษรูป)
+      await release(env, pp, tok, pre.ym, nowMs).catch(function () {});
+      await note(env, nowMs, /^key/.test(e.message) ? (e.message.indexOf('401') >= 0 ? 'key 401' : 'key 403') : (e.message.indexOf('404') >= 0 ? 'req 404' : 'req 400'));
+      return 'stop';
+    }
+    err = errCode(e); gone = err === 'gone'; billed = !!(e && e.billed);
+  }
+  // 2) ธุรกรรมบันทึก: คืนเงินจอง + ลงยอดจริง (ไม่มี usage / เน็ตขาดหลังส่ง = คิดเท่าเงินจอง) + ผลรูป + ดัชนีเลขซ้ำ
+  //    รูป/การผูกเปลี่ยนระหว่างอ่าน หรือล็อกไม่ใช่ของเรา = ทิ้งผล (ยอดเงินยังนับ) · ธุรกรรมนี้ล้ม = เงินจองค้าง (นับเกินไว้ก่อน)
+  return withTx5(env, async function (tx) {
+    const d0 = await tGet(env, tx, [pp, 'rc_config/ai_usage', 'rc_config/ai']), s = d0[pp], u = usageNow(d0['rc_config/ai_usage'], Date.now());
+    const w = [], spent = res ? costMthb(model, res.usage) : (billed ? AI.EST_MTHB : 0);
+    if (u.rl[tok]) delete u.rl[tok];   // จบคำขอ = ปิดเงินจอง (ถ้าหายไปแล้ว = เคยถูกนับเป็น EST ตอนเกินอายุ → นับซ้ำ = เกินไว้ก่อน)
+    const u2 = Object.assign({}, u, { mthb: (u.mthb | 0) + spent,
+      n: (u.n | 0) + (res ? 1 : 0), fail: (u.fail | 0) + (res ? 0 : 1), at: iso(nowMs),
+      tin: (u.tin | 0) + (res ? Number(res.usage.promptTokenCount) || 0 : 0), tout: (u.tout | 0) + (res ? (Number(res.usage.candidatesTokenCount) || 0) + (Number(res.usage.thoughtsTokenCount) || 0) : 0) });
+    if (u2.err && res) { delete u2.err; delete u2.err_at; }
+    // ค่าจริงเกินเงินจอง หรือ token เข้าเกินขอบบน = สมมติฐานเพดานผิด → ปิด AI เองทันที (เจ้าของต้องเปิดใหม่) + ฟ้องในหน้าตั้งค่า
+    const over = !!res && (spent > AI.EST_MTHB || Number(res.usage.promptTokenCount) > AI.IN_MAX);
+    if (over) {
+      u2.err = 'big_in'; u2.err_at = iso(nowMs);
+      const c = d0['rc_config/ai'];
+      if (c && (c.on === true || c.auto_off !== 'big_in')) w.push(wSet('rc_config/ai', Object.assign({}, c, { on: false, by: 'auto:big_in', auto_off: 'big_in', at: iso(nowMs) }), { updateTime: c._updateTime }));   // แม้เจ้าของปิดไปก่อนแล้ว ก็จดเหตุไว้
+    }
+    const fin = function (result) { w.unshift(wSet('rc_config/ai_usage', u2)); return { writes: w, result: result }; };   // เขียนยอดหลังสุด (หลังรู้ว่าดัชนีเต็มไหม)
+    const mine = !!(s && s.ai_lock && s.ai_lock.tok === tok);
+    if (!s || !mine || s.status !== 'bound' || s.ai_q !== true || String(s.generation) !== pre.gen || s.path !== pre.path || s.row_id !== pre.row || s.field !== pre.field || s.tbl !== pre.tbl || s.photo !== pre.photo) {
+      if (mine) w.push(wPatch(pp, { ai_lock: null }, { updateTime: s._updateTime }));
+      return fin('skip');
+    }
+    if (!res) {
+      const t = (s.ai_try | 0) + 1, last = gone || t >= AI.TRIES;
+      w.push(wPatch(pp, last ? { ai_q: false, ai_try: t, ai_err: err, ai_lock: null } : { ai_try: t, ai_next: nowMs + AI.BACKOFF * t, ai_err: err, ai_lock: null }, { updateTime: s._updateTime }));
+      return fin('fail');
+    }
+    const ai = res.out;
+    if (!ai) { w.push(wPatch(pp, { ai_q: false, ai: null, ai_why: [], ai_on: false, ai_err: 'unreadable', ai_at: iso(nowMs), ai_model: model, ai_lock: null }, { updateTime: s._updateTime })); return fin('read'); }
+    let why = [];
+    const col = ROW_COL[s.tbl];
+    if (col && typeof s.row_id === 'string') {
+      const rp = col + '/' + s.row_id, need = [rp];
+      if (s.tbl === 'jobs') need.push('rc_config/trucks');
+      const d = await tGet(env, tx, need), row = d[rp];
+      if (row && Array.isArray(row[s.field]) && row[s.field].indexOf(s.photo) >= 0 && !row.void) {
+        const tr = s.tbl === 'jobs' && d['rc_config/trucks'] && Array.isArray(d['rc_config/trucks'].items) ? d['rc_config/trucks'].items.find(function (x) { return x && x.id === row.truck_id; }) : null;
+        why = aiCompare(s.tbl, s.field, ai, row, tr ? tr.plate : null);
+        // เลขบิล/เลขใบเสร็จซ้ำข้ามรายการ (เดือนก่อน + เดือนเดียวกัน + เดือนถัดไป ตามวันที่ของแถว — ไม่ขึ้นกับลำดับที่อ่าน)
+        const key = ai.conf >= AI.CONF_MIN ? (s.tbl === 'jobs' && (ai.kind === 'bill' || ai.kind === 'weigh_ticket') ? 'b' + billKey(ai.bill_no) : (s.tbl === 'fuel' && s.field === 'photos_receipt' ? 'r' + rcptKey(ai.receipt_no) : '')) : '';
+        const date = s.tbl === 'jobs' ? row.job_date : row.fuel_date;
+        if (key.length > 1 && typeof date === 'string' && /^\d{4}-\d{2}/.test(date)) {
+          const ym = date.slice(0, 7), y = +ym.slice(0, 4), m = +ym.slice(5, 7), pym = m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'), nym = m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0');
+          const xp = 'rc_ai_ix/' + ym, pp2 = 'rc_ai_ix/' + pym, np2 = 'rc_ai_ix/' + nym, ix = await tGet(env, tx, [xp, pp2, np2]);
+          const e = Object.assign({}, (ix[xp] && ix[xp].e) || {}), pe = (ix[pp2] && ix[pp2].e) || {}, ne = (ix[np2] && ix[np2].e) || {};
+          const other = [e[key], pe[key], ne[key]].find(function (v) { return typeof v === 'string' && v !== s.row_id; });
+          if (other) why.push((key[0] === 'b' ? 'เลขบิล ' : 'เลขใบเสร็จ ') + (key[0] === 'b' ? ai.bill_no : ai.receipt_no) + ' ซ้ำกับ' + (s.tbl === 'jobs' ? 'งานอื่น' : 'ใบน้ำมันอื่น'));
+          if (!e[key]) {   // ลงเลขในเดือนของแถวนี้เสมอ (แม้พบซ้ำในเดือนข้าง ๆ) → เดือนถัดไปยังเจอเลขนี้ ไม่ขึ้นกับลำดับที่อ่าน
+            if (Object.keys(e).length < AI.IX_MAX) { e[key] = s.row_id; w.push(wSet(xp, { e: e, at: iso(nowMs) })); }
+            else if (u2.ix_full.indexOf(ym) < 0) u2.ix_full = u2.ix_full.concat([ym]);   // ดัชนีเดือนนี้เต็ม = ธงแยกจาก err (ไม่ถูกข้อผิดพลาดอื่นทับ) ค้างทั้งเดือนของยอด
+          }
+        }
+      }
+    }
+    why = why.slice(0, AI.WHY_MAX);
+    const patch = { ai_q: false, ai: ai, ai_why: why, ai_on: why.length > 0, ai_at: iso(nowMs), ai_model: model, ai_err: null, ai_lock: null };
+    w.push(wPatch(pp, patch, { updateTime: s._updateTime }));
+    return fin(why.length ? 'flag' : 'read');
+  });
+}
+// คืนเงินจอง + ปลดล็อก (กรณีไม่ได้เรียก Google จริง เช่น คีย์ผิด)
+async function release(env, pp, tok, ym, nowMs) {
+  return withTx5(env, async function (tx) {
+    const d = await tGet(env, tx, [pp, 'rc_config/ai_usage']), s = d[pp], u = usageNow(d['rc_config/ai_usage'], Date.now()), w = [];
+    if (u.rl[tok]) { delete u.rl[tok]; w.push(wSet('rc_config/ai_usage', u)); }
+    if (s && s.ai_lock && s.ai_lock.tok === tok) w.push(wPatch(pp, { ai_lock: null }, { updateTime: s._updateTime }));
+    return { writes: w, result: null };
+  });
+}
+
+// ---------- คำสั่งหน้าเว็บ (ตัวกลาง Pages) ----------
+const PHOTO_RE = /^([0-9a-f-]{36})\/(\d{4}-\d{2})\/(\d{13}-(?:[a-z0-9]{6}(?:-swap)?|fixbill))\.(jpg|webp|png)$/;
+export const AI_COMMANDS = {};
+// สถานะ AI อ่านรูป (เจ้าของ/แอดมิน): เปิด/ปิด · รุ่น · ยอดเดือนนี้ · ข้อผิดพลาดล่าสุด · เงินเป็นหน่วย 1/1000 บาท จำนวนเต็ม (บันทึกคำสั่งรับทศนิยมไม่ได้)
+AI_COMMANDS['ai-info'] = {
+  allow: ['opId'], noCfg: true,
+  paths: function () { return ['rc_config/ai', 'rc_config/ai_usage']; },
+  run: async function (ctx) {
+    const a = ctx.actor; if (!(a.role === 'owner' || a.role === 'admin')) throw new Reject('forbidden', 'เฉพาะเจ้าของ/แอดมิน');
+    const c = ctx.docs['rc_config/ai'] || {}, u = usageNow(ctx.docs['rc_config/ai_usage'], ctx.nowMs);
+    return { writes: [], result: { on: c.on === true, auto_off: c.on !== true && c.auto_off === 'big_in' ? 'big_in' : null, model: AI_MODELS[c.model] ? c.model : AI.MODEL, models: Object.keys(AI_MODELS), cap_mthb: AI.CAP_MTHB,
+      used_mthb: u.mthb | 0, res_mthb: resOf(u), ix_full: u.ix_full.length ? u.ix_full : null, n: u.n | 0, fail: u.fail | 0, err: u.err || null, err_at: u.err_at || null, last_at: u.at || null } };
+  }
+};
+// เปิด/ปิด + เลือกรุ่น (เจ้าของเท่านั้น · เพดานเงินแก้ไม่ได้)
+AI_COMMANDS['ai-set'] = {
+  allow: ['opId', 'on', 'model'], noCfg: true,
+  paths: function () { return ['rc_config/ai']; },
+  run: async function (ctx, b) {
+    const a = ctx.actor; if (a.role !== 'owner') throw new Reject('forbidden', 'เฉพาะเจ้าของ');
+    if (typeof b.on !== 'boolean') throw new Reject('field', 'ต้องระบุเปิดหรือปิด');
+    if (b.model !== undefined && !(typeof b.model === 'string' && Object.prototype.hasOwnProperty.call(AI_MODELS, b.model))) throw new Reject('field', 'รุ่นไม่ถูกต้อง');
+    const c = ctx.docs['rc_config/ai'] || {};
+    const v = { on: b.on, model: b.model !== undefined ? b.model : (AI_MODELS[c.model] ? c.model : AI.MODEL), by: a.emp, at: ctx.now };
+    if (!b.on && c.auto_off === 'big_in') v.auto_off = 'big_in';   // ธงปิดอัตโนมัติหายเฉพาะเมื่อเจ้าของกดเปิด
+    return { writes: [wSet('rc_config/ai', v, c._updateTime ? { updateTime: c._updateTime } : { mustNotExist: true })], result: { ok: true, on: v.on, model: v.model } };
+  }
+};
+// รับทราบป้าย AI (เจ้าของ/แอดมิน) — ล้างธง ไม่แก้ข้อมูลอื่น
+AI_COMMANDS['photo-ai-ok'] = {
+  allow: ['opId', 'photo'], noCfg: true,
+  paths: function (b) { const m = PHOTO_RE.exec(typeof b.photo === 'string' ? b.photo : ''); if (!m) throw new Reject('field', 'รูปไม่ถูกต้อง'); return ['rc_photos/' + m[3]]; },
+  run: async function (ctx, b) {
+    const a = ctx.actor, id = PHOTO_RE.exec(b.photo)[3];
+    if (!(a.role === 'owner' || a.role === 'admin')) throw new Reject('forbidden', 'เฉพาะเจ้าของ/แอดมิน');
+    const s = ctx.docs['rc_photos/' + id];
+    if (!s || s.photo !== b.photo) throw new Reject('not_found', 'ไม่พบรูปนี้');
+    if (s.ai_on !== true) return { writes: [], result: { ok: true, already: true } };
+    return { writes: [wPatch('rc_photos/' + id, { ai_on: false, ai_ok_by: a.emp, ai_ok_at: ctx.now }, { updateTime: s._updateTime })], result: { ok: true } };
+  }
+};

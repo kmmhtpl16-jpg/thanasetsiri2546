@@ -11,6 +11,7 @@ import { pushEnqDrv, oneLine } from './rc-push.js';
 import { storageToken } from './tha-auth.js';
 
 export const SLOT_TTL = 30 * 60e3;
+const AI_Q_FIELDS = ['photos_start', 'photos_end', 'photos_receipt', 'photos_odo'];   // ขั้น 3 AI อ่านรูป: ผูกแล้วเข้าคิวให้ Worker อ่าน (= AI_FIELDS ใน rc-ai.js)
 export const SLOT_PENDING_MAX = 40;     // ช่องรออัปต่อคนพร้อมกัน (เพดานให้ cancelSlots ของ B2e อ่านครบ)
 export const SLOT_DAY_MAX = 60;         // ช่องต่อคนต่อวัน (แบบข้อ 5)
 export const FILE_MAX = 2 * 1024 * 1024;
@@ -256,7 +257,8 @@ export async function bindPhotos(ctx, owner, list, old, tbl, rowId, field, write
     // กันรูปซ้ำ: จดคิวไว้ ตัวกลางทำหลัง commit (dupAfter) — ไม่อ่าน/เขียนดัชนีในธุรกรรมของงาน
     if (!ctx._dupQ) Object.defineProperty(ctx, '_dupQ', { value: [], enumerable: false });
     ctx._dupQ.push({ id: ids[i], path: paths[i], tbl: tbl, row: rowId, field: field, photo: add[i] });
-    writes.push(wSet(paths[i], Object.assign({}, s, { status: 'bound', tbl: tbl, row_id: rowId, field: field, bound_at: ctx.now, size: meta.size, generation: meta.generation, md5: meta.md5 }), { updateTime: s._updateTime }));
+    const s0 = Object.assign({}, s); Object.keys(s0).forEach(function (k) { if (/^ai(_|$)/.test(k)) delete s0[k]; });   // ผูกใหม่ = ล้างผล AI เก่า (ไม่ให้ป้ายเก่าติดกับการผูกนี้)
+    writes.push(wSet(paths[i], Object.assign(s0, { status: 'bound', tbl: tbl, row_id: rowId, field: field, bound_at: ctx.now, size: meta.size, generation: meta.generation, md5: meta.md5, ai_q: AI_Q_FIELDS.indexOf(field) >= 0 && tbl !== 'job_stops' }), { updateTime: s._updateTime }));
     n++;
   }
   return n;
