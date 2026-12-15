@@ -5,7 +5,9 @@
 // สถานะช่อง: pending (รออัป) · stale (หมดเวลาอัปแล้ว — ไฟล์อาจมีหรือไม่มี B5 ตรวจ) · bound (ผูกกับแถวแล้ว)
 //            · cancelled (ปิดใช้งานคน/ยกเลิกเครื่อง B2e) · orphan / expired (B5 เก็บกวาด)
 // path ในงาน = แบบเดิมของ Supabase "<emp>/<ปปปป-ดด>/<เวลา13หลัก>-<6ตัว>.<นามสกุล>" · path ใน Storage = "rc/" + path ในงาน
-import { Reject, tGet, tQuery, wSet, wPatch, withTx5 } from './rc-store.js';
+import { Reject, tGet, tQuery, wSet, wPatch, withTx5, wLog } from './rc-store.js';
+import { isStaff } from './rc-auth.js';
+import { pushEnqDrv, oneLine } from './rc-push.js';
 import { storageToken } from './tha-auth.js';
 
 export const SLOT_TTL = 30 * 60e3;
@@ -259,3 +261,164 @@ export async function bindPhotos(ctx, owner, list, old, tbl, rowId, field, write
   }
   return n;
 }
+
+// ================= ขั้น 2: ขอรูปใหม่จากคนขับ (15 ธ.ค. 69 · คุณหลิงสั่ง) =================
+// photo-req (เจ้าของ/แอดมิน): รูปที่ "คนขับถ่ายเอง" และยังอยู่ในช่องของงาน/น้ำมัน/จุดแวะ → rc_photo_req/<id> open + ธง req_on บน rc_photos ของรูปนั้น
+//   (คนขับอ่าน rc_photos ของตัวเองได้ตามกฎเดิม → แถบในแอปคนขับไม่ต้องแก้กฎ Firestore) + คิวแจ้งเตือนเด้งถึงเครื่องคนขับคนนั้น (rc_push_dbox)
+//   บนจอล็อก: ช่องรูป + ชื่องาน + วันที่ · ไม่มีเงิน ไม่มีเหตุผลที่พิมพ์ (เหตุผลเห็นในแอปเท่านั้น)
+// photo-req-fill (คนขับเจ้าของคำขอ): เอารูปใหม่ใส่ "ตำแหน่งเดิมในช่องเดิม" — แก้เฉพาะช่องรูปของแถวนั้น ไม่คิดเงินใหม่ ไม่แตะราคา/ระยะ/วัน/สรุปเดือน
+//   ข้ามกติกา "คนขับเปลี่ยนรูปได้แค่วันนี้ / งานยังไม่มีราคา" เฉพาะรูปที่มีคำขอเปิดอยู่ · รูปเดิมไม่ถูกลบ (rc_photos คงอยู่ + replaced_by + ประวัติแก้ไข)
+//   รูปเดิมไม่อยู่ในช่องแล้ว (เจ้าของเปลี่ยนให้แล้ว) / รายการถูกยกเลิก = ปิดคำขอให้เอง (แถบหาย) ไม่ผูกรูปใหม่
+// photo-req-cancel (เจ้าของ/แอดมิน): ยกเลิกคำขอที่ยังเปิดอยู่
+export const PREQ = { OPEN_MAX: 30, REASON_MAX: 200 };
+const ROW_FIELDS = { jobs: ['photos_start', 'photos_end'], fuel: ['photos_receipt', 'photos_odo'], job_stops: ['photos'] };
+const FIELD_TH = { photos_start: 'รูปตอนเริ่มงาน', photos_end: 'รูปบิลตอนปิดงาน', photos_receipt: 'รูปใบเสร็จน้ำมัน', photos_odo: 'รูปเลขไมล์', photos: 'รูปจุดแวะ' };
+const REQ_RE = /^pr_[0-9a-f]{24}$/;
+const PHOTO_ID_RE = /^\d{13}-(?:[a-z0-9]{6}(?:-swap)?|fixbill)$/;   // ชื่อไฟล์รูป (ส่วนท้ายของ PHOTO_RE) — ใช้เป็นชื่อเอกสาร rc_photos ได้ปลอดภัย
+function photoMatch(p) { const m = PHOTO_RE.exec(typeof p === 'string' ? p : ''); if (!m) throw new Reject('field', 'รูปไม่ถูกต้อง'); return m; }
+function reqPath(v) { if (typeof v !== 'string' || !REQ_RE.test(v)) throw new Reject('field', 'ไม่มีคำขอ'); return 'rc_photo_req/' + v; }
+function jobName(j) { return oneLine(j && j.label ? j.label : [j && j.job_type, j && j.material].filter(Boolean).join(' '), 60) || 'งาน'; }
+function ddmm(d) { return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d.slice(8, 10) + '/' + d.slice(5, 7) : ''; }
+// คำขอยังใช้ได้ไหม: 'void' = รายการ/งานแม่ถูกยกเลิก หรือไม่ใช่ของคนขับคนนี้แล้ว · 'gone' = รูปเดิมไม่อยู่ในช่องแล้ว (เจ้าของเปลี่ยน/เอาออก) · null = ยังรอรูป
+async function preqLook(ctx, r) {
+  const pp = 'rc_photos/' + r.photo_id, rp = ROW_COL[r.tbl] + '/' + r.row_id;
+  const g = await tGet(ctx.env, ctx.tx, [pp, rp]), s = g[pp], row = g[rp];
+  let why = null;
+  if (!row || row.void || row.emp_id !== r.emp_id) why = 'void';
+  else if (r.tbl === 'job_stops') { const jp = 'rc_jobs/' + row.job_id, j = typeof row.job_id === 'string' ? (await tGet(ctx.env, ctx.tx, [jp]))[jp] : null; if (!j || j.void) why = 'void'; }
+  if (!why && (!Array.isArray(row[r.field]) || row[r.field].indexOf(r.photo) < 0)) why = 'gone';
+  return { why: why, s: s, row: row, pp: pp, rp: rp };
+}
+function preqCloseW(ctx, rid, r, s, why) {
+  const w = [wPatch(reqPath(rid), { status: why, closed_at: ctx.now }, { updateTime: r._updateTime })];
+  if (s && s.req_on === true && s.req && s.req.id === rid) w.push(wPatch('rc_photos/' + r.photo_id, { req_on: false, req_end: why }, { updateTime: s._updateTime }));
+  return w;
+}
+// Codex r2 ข้อ 2: รูปแบบต้องตรงตามที่ photo-req สร้าง (path รูปถูกรูปแบบ · photo_id = ชื่อไฟล์ของ path · โฟลเดอร์ = คนขับเจ้าของคำขอ · row_id ใช้เป็นชื่อเอกสารได้)
+function preqWellFormed(r) {
+  if (!(r && ROW_COL[r.tbl] && (ROW_FIELDS[r.tbl] || []).includes(r.field) && typeof r.row_id === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(r.row_id))) return false;
+  const m = PHOTO_RE.exec(typeof r.photo === 'string' ? r.photo : '');
+  return !!(m && m[3] === r.photo_id && m[1] === r.emp_id);
+}
+// เก็บตกคำขอที่ค้างของคนขับคนหนึ่ง (สูงสุด n ใบ) → คืน { writes, left: จำนวนที่ยังเปิดจริง }
+async function preqTidy(ctx, emp, n) {
+  const open = await tQuery(ctx.env, ctx.tx, 'rc_photo_req', { emp_id: emp, status: 'open' }, PREQ.OPEN_MAX + 1, { upTo: true });
+  // Codex r2 ข้อ 1: จำกัดจำนวน "ใบที่ปิด" (ไม่ใช่ใบที่ตรวจ) → ตรวจครบทุกใบที่ค้าง · ข้อมูลเสียรูป = ปิดเป็น bad (ไม่กินเพดานถาวร) · รูปเดียวกันเขียนครั้งเดียวต่อคอมมิต
+  const w = [], touched = new Set(); let left = open.length, closed = 0;
+  for (const r of open) {
+    if (closed >= n) break;
+    if (!REQ_RE.test(r._id || '')) continue;
+    let why = null, sd = null;
+    if (!preqWellFormed(r)) why = 'bad';
+    else { const L = await preqLook(ctx, r); why = L.why; sd = L.s; }
+    if (!why) continue;
+    if (why === 'bad') {   // ใบเสียรูป: ปิดใบ + ล้างธงรูปถ้าชื่อรูปปลอดภัยและธงชี้ใบนี้จริง (Codex r3 ข้อ 2)
+      w.push(wPatch(reqPath(r._id), { status: 'bad', closed_at: ctx.now }, { updateTime: r._updateTime }));
+      if (typeof r.photo_id === 'string' && PHOTO_ID_RE.test(r.photo_id)) {
+        const bp = 'rc_photos/' + r.photo_id;
+        if (!touched.has(bp)) { const bs = (await tGet(ctx.env, ctx.tx, [bp]))[bp];
+          if (bs && bs.req_on === true && bs.req && bs.req.id === r._id) { w.push(wPatch(bp, { req_on: false, req_end: 'bad' }, { updateTime: bs._updateTime })); touched.add(bp); } }
+      }
+    } else {
+      const pp = 'rc_photos/' + r.photo_id;
+      if (touched.has(pp)) sd = null;   // อีกใบเขียนรูปนี้ไปแล้วในคอมมิตนี้ (ธงชี้ได้ใบเดียว)
+      const cw = preqCloseW(ctx, r._id, r, sd, why);
+      w.push.apply(w, cw);
+      if (cw.length > 1) touched.add(pp);   // Codex r3 ข้อ 1: นับเฉพาะเมื่อเขียนรูปจริง
+    }
+    left--; closed++;
+  }
+  return { writes: w, left: left, n: open.length };
+}
+PHOTO_COMMANDS['photo-req'] = {
+  allow: ['opId', 'photo', 'reason'], noCfg: true, after: 'push_kick',
+  paths: function (b) { return ['rc_photos/' + photoMatch(b.photo)[3]]; },
+  run: async function (ctx, b) {
+    const a = ctx.actor;
+    if (!isStaff(a)) throw new Reject('forbidden', 'เฉพาะเจ้าของ/แอดมิน');
+    const pid = photoMatch(b.photo)[3], s = ctx.docs['rc_photos/' + pid];
+    const why = typeof b.reason === 'string' ? oneLine(b.reason, PREQ.REASON_MAX + 1) : '';
+    if (!why || why.length > PREQ.REASON_MAX) throw new Reject('field', 'ใส่เหตุผลสั้น ๆ ให้คนขับ (ไม่เกิน ' + PREQ.REASON_MAX + ' ตัวอักษร)');
+    if (!s || s.photo !== b.photo || s.status !== 'bound' || !ROW_COL[s.tbl] || typeof s.row_id !== 'string' || !(ROW_FIELDS[s.tbl] || []).includes(s.field)) throw new Reject('state', 'รูปนี้ไม่ได้อยู่ในรายการใด');
+    if (s.req_on === true) throw new Reject('state', 'ขอรูปนี้ไปแล้ว รอคนขับส่ง');
+    const rp = ROW_COL[s.tbl] + '/' + s.row_id, row = (await tGet(ctx.env, ctx.tx, [rp]))[rp];
+    if (!row || !Array.isArray(row[s.field]) || row[s.field].indexOf(b.photo) < 0) throw new Reject('state', 'รูปนี้ไม่ได้อยู่ในรายการแล้ว (ถูกเปลี่ยน/เอาออก) — โหลดข้อมูลล่าสุด');
+    if (row.void) throw new Reject('state', 'รายการนี้ถูกยกเลิกแล้ว');
+    if (typeof row.emp_id !== 'string' || row.emp_id !== s.emp_id) throw new Reject('state', 'รูปนี้เจ้าของ/แอดมินแนบเอง ไม่ใช่รูปที่คนขับถ่าย — ใช้ปุ่ม เปลี่ยนรูป แทน');
+    let job = null;
+    if (s.tbl === 'job_stops') { const jp = 'rc_jobs/' + row.job_id; job = typeof row.job_id === 'string' ? (await tGet(ctx.env, ctx.tx, [jp]))[jp] : null; if (!job || job.void) throw new Reject('state', 'งานของจุดแวะนี้ถูกยกเลิกแล้ว'); }
+    const ep = 'rc_employees/' + row.emp_id, e = (await tGet(ctx.env, ctx.tx, [ep]))[ep];
+    if (!e || e.status !== 'active') throw new Reject('state', 'คนขับคนนี้ปิดใช้งานแล้ว');
+    let tidyW = [];
+    { const open = await tQuery(ctx.env, ctx.tx, 'rc_photo_req', { emp_id: row.emp_id, status: 'open' }, PREQ.OPEN_MAX + 1, { upTo: true });
+      if (open.length >= PREQ.OPEN_MAX) {   // Codex r1 ข้อ 3: คำขอที่รายการถูกยกเลิก/รูปถูกเปลี่ยนไปแล้วไม่นับ (ปิดให้ในคำสั่งนี้)
+        const t = await preqTidy(ctx, row.emp_id, PREQ.OPEN_MAX + 1);
+        if (t.left >= PREQ.OPEN_MAX) throw new Reject('limit', 'คนขับคนนี้มีคำขอรูปค้างครบ ' + PREQ.OPEN_MAX + ' รายการแล้ว');
+        tidyW = t.writes;
+      } }
+    const rid = 'pr_' + ctx.opHash.slice(0, 24);
+    const date = s.tbl === 'fuel' ? row.fuel_date : (s.tbl === 'jobs' ? row.job_date : job.job_date);
+    const title = s.tbl === 'fuel' ? 'เติมน้ำมัน' : (s.tbl === 'jobs' ? jobName(row) : 'จุดแวะ · ' + jobName(job));
+    const req = { id: rid, reason: why, at: ctx.now, by: a.emp, by_role: a.role, emp_id: row.emp_id, tbl: s.tbl, row_id: s.row_id, field: s.field, what: FIELD_TH[s.field], title: title, date: typeof date === 'string' ? date : null };
+    return { writes: tidyW.concat([
+      wSet('rc_photo_req/' + rid, Object.assign({ status: 'open', photo: b.photo, photo_id: pid }, req), { mustNotExist: true }),
+      wPatch('rc_photos/' + pid, { req_on: true, req: req }, { updateTime: s._updateTime }),
+      pushEnqDrv(rid, { kind: 'photo_req', title: '📷 ขอรูปใหม่', body: FIELD_TH[s.field] + ' · ' + (s.tbl === 'fuel' ? 'เติมน้ำมัน' : (s.tbl === 'jobs' ? 'งาน' : 'จุดแวะ')) + (ddmm(req.date) ? ' วันที่ ' + ddmm(req.date) : '') + ' — แตะเพื่อเปิดแอปแล้วถ่ายใหม่', tag: 'rc-preq', only_emp: row.emp_id }, ctx.now)
+      ]), result: { req_id: rid, push_ids: ['d:' + rid] } };
+  }
+};
+PHOTO_COMMANDS['photo-req-cancel'] = {
+  allow: ['opId', 'req_id'], noCfg: true,
+  paths: function (b) { return [reqPath(b.req_id)]; },
+  run: async function (ctx, b) {
+    if (!isStaff(ctx.actor)) throw new Reject('forbidden', 'เฉพาะเจ้าของ/แอดมิน');
+    const r = ctx.docs[reqPath(b.req_id)];
+    if (!r) throw new Reject('not_found', 'ไม่พบคำขอ');
+    if (r.status !== 'open') throw new Reject('state', r.status === 'done' ? 'คนขับส่งรูปใหม่แล้ว' : 'คำขอนี้ปิดไปแล้ว');
+    const pp = 'rc_photos/' + r.photo_id, s = typeof r.photo_id === 'string' ? (await tGet(ctx.env, ctx.tx, [pp]))[pp] : null;
+    const w = [wPatch(reqPath(b.req_id), { status: 'cancel', cancel_by: ctx.actor.emp, cancel_at: ctx.now }, { updateTime: r._updateTime })];
+    if (s && s.req_on === true && s.req && s.req.id === b.req_id) w.push(wPatch(pp, { req_on: false, req_end: 'cancel' }, { updateTime: s._updateTime }));
+    return { writes: w, result: { cancelled: true } };
+  }
+};
+PHOTO_COMMANDS['photo-req-tidy'] = {
+  allow: ['opId'], noCfg: true,
+  paths: function () { return []; },
+  run: async function (ctx) {
+    if (ctx.actor.role !== 'driver') throw new Reject('forbidden', 'เฉพาะคนขับ');
+    const t = await preqTidy(ctx, ctx.actor.emp, 10);
+    return { writes: t.writes, result: { closed: t.n - t.left } };
+  }
+};
+PHOTO_COMMANDS['photo-req-fill'] = {
+  allow: ['opId', 'req_id', 'photo'], noCfg: true,
+  paths: function (b) { return [reqPath(b.req_id)]; },
+  run: async function (ctx, b) {
+    const a = ctx.actor, rq = reqPath(b.req_id), r = ctx.docs[rq];
+    if (a.role !== 'driver') throw new Reject('forbidden', 'เฉพาะคนขับเจ้าของคำขอ');
+    if (!r) throw new Reject('not_found', 'ไม่พบคำขอ (อาจถูกยกเลิก)');
+    if (r.emp_id !== a.emp) throw new Reject('forbidden', 'คำขอนี้ไม่ใช่ของคุณ');
+    if (r.status !== 'open') throw new Reject('state', r.status === 'done' ? 'ส่งรูปนี้ไปแล้ว' : 'เจ้าของยกเลิกคำขอนี้แล้ว');
+    const nm = photoMatch(b.photo);
+    if (nm[1] !== a.emp) throw new Reject('field', 'รูปต้องอยู่ในโฟลเดอร์ของคุณ');
+    if (b.photo === r.photo) throw new Reject('field', 'ต้องเป็นรูปใหม่');
+    if (!preqWellFormed(r)) throw new Reject('state', 'คำขอนี้ข้อมูลไม่ครบ ติดต่อเจ้าของ');
+    const L = await preqLook(ctx, r), s = L.s, row = L.row, pp = L.pp, rp = L.rp;
+    if (!s || s.photo !== r.photo) throw new Reject('state', 'ไม่พบข้อมูลรูปเดิมของคำขอนี้ ติดต่อเจ้าของ');
+    // ปิดคำขอโดยไม่ผูกรูปใหม่ (แถบหาย) — รายการถูกยกเลิก / รูปเดิมถูกเปลี่ยนไปแล้ว
+    if (L.why) return { writes: preqCloseW(ctx, b.req_id, r, s, L.why), result: { closed: L.why } };
+    const list = row[r.field], i = list.indexOf(r.photo);
+    const next = list.slice(); next[i] = b.photo;
+    const fs = ROW_FIELDS[r.tbl];
+    assertDistinct(fs.map(function (f) { return f === r.field ? next : (row[f] || []); }), fs.map(function (f) { return row[f] || []; }));
+    const writes = [];
+    await bindPhotos(ctx, a.emp, next, list, r.tbl, r.row_id, r.field, writes);   // รูปใหม่: ช่องอัปของคนนี้ · ไฟล์จริงใน Storage · คิวกันรูปซ้ำหลัง commit
+    const patch = {}; patch[r.field] = next;
+    writes.push(wPatch(rp, patch, { updateTime: row._updateTime }));
+    const ch = {}; ch[r.field] = { from: list, to: next };
+    writes.push(wLog(ctx.opHash.slice(0, 24) + '_0', r.tbl, 'edit', r.row_id, a.emp, ch, null, ctx.now));
+    { const op = { req_on: false, req_end: 'done', replaced_by: nm[3], replaced_at: ctx.now }; if (s.dup_on === true) { op.dup_on = false; op.dup_end = 'replaced'; } writes.push(wPatch(pp, op, { updateTime: s._updateTime })); }
+    writes.push(wPatch(rq, { status: 'done', new_photo: b.photo, done_at: ctx.now }, { updateTime: r._updateTime }));
+    return { writes: writes, result: { done: true, tbl: r.tbl, row_id: r.row_id, field: r.field } };
+  }
+};

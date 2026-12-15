@@ -16,7 +16,12 @@ const MIN = 60e3, HOUR = 60 * MIN;
 // BUDGET (Codex PUSH r1 ข้อ 3): หยุดเริ่มเครื่องใหม่เมื่อเกิน 75 วิ (ที่เหลือไว้รอบหน้า) · LEASE 3 นาที (Codex PUSH r4: เผื่อเวลาเข้ารหัส/บันทึก ≈ 90 วิ)
 // การส่ง = "พยายามส่ง อาจซ้ำได้" ภายใต้เพดาน (ลองไม่เกิน 5 ครั้ง · อายุคิว ≤ 2 ชม. · เครื่องที่ผู้ให้บริการปฏิเสธ/เลิกใช้ = ข้าม → สถานะ partial) — ไม่รับประกันว่าถึงทุกเครื่อง
 // ซ้ำได้ในกรณีหายาก (ส่งสำเร็จแต่บันทึกไม่ทัน / lease หมดกลางทาง) · tag เดียวกันทับแจ้งเตือนเดิมบนเครื่อง (บางเครื่องอาจมีเสียงซ้ำ 1 ครั้ง)
-export const PUSH = { LEASE: 3 * MIN, BUDGET: 75e3, TIMEOUT: 10e3, MAX_TRIES: 5, MAX_AGE: 2 * HOUR, PAGE: { pending: 20, failed: 5, sending: 5 }, DEV_MAX: 50, OWN_DEV_MAX: 5, TTL: 3600, HOLD: 10 * MIN, HOLD_MAX: 5 };   // HOLD (Codex PUSH r10–r15): จอง endpoint หลังกดปิด 10 นาที (หน้าเว็บรอผลยกเลิกจริง ปุ่มล็อกจนจบ · ค้างเกินนี้ = ยอมรับความเสี่ยง: แจ้งเตือนหยุด ไม่รั่ว)
+export const PUSH = { LEASE: 3 * MIN, BUDGET: 75e3, TIMEOUT: 10e3, MAX_TRIES: 5, MAX_AGE: 2 * HOUR, PAGE: { pending: 20, failed: 5, sending: 5 }, DEV_MAX: 50, OWN_DEV_MAX: 5, DDEV_MAX: 100, DRV_OWN_MAX: 3, DRV_RETRY_MS: 2500, TTL: 3600, HOLD: 10 * MIN, HOLD_MAX: 5 };   // HOLD (Codex PUSH r10–r15): จอง endpoint หลังกดปิด 10 นาที (หน้าเว็บรอผลยกเลิกจริง ปุ่มล็อกจนจบ · ค้างเกินนี้ = ยอมรับความเสี่ยง: แจ้งเตือนหยุด ไม่รั่ว)
+// ขั้น 2 ขอรูปใหม่ (15 ธ.ค. 69 · คุณหลิงสั่งแจ้งเตือนถึงเครื่องคนขับ): เครื่องคนขับ + คิวของคนขับ "แยก collection"
+//   ตัวตั้งเวลา rc-cron ที่ขึ้นอยู่ (มี rc-push.js รุ่นเดิมในตัว) อ่านเฉพาะ rc_push_outbox / rc_push_devices → ไม่เห็น ไม่ปิด ไม่ส่งของคนขับ (ไม่ต้องอัป Worker)
+//   ของคนขับส่งทันทีหลัง commit จาก Pages เท่านั้น (ล้มชั่วคราว = ลองซ้ำ 1 ครั้ง) · ทางหลักคือแถบในแอปคนขับ (อ่านจาก rc_photos) ไม่พึ่งแจ้งเตือน
+const KS = { box: 'rc_push_outbox', dev: 'rc_push_devices', drv: false };
+const KD = { box: 'rc_push_dbox', dev: 'rc_push_ddev', drv: true };
 const ms = function (v) { const n = Date.parse(v || ''); return Number.isFinite(n) ? n : 0; };
 const iso = function (t) { return new Date(t).toISOString(); };
 const te = new TextEncoder();
@@ -118,23 +123,32 @@ export function pushEnq(id, o, nowIso) {
   return wSet('rc_push_outbox/' + id, { kind: o.kind, title: oneLine(o.title, 60), body: oneLine(o.body, 140), tag: oneLine(o.tag || id, 40), url: '/rc/', aud: o.aud === 'staff' ? 'staff' : 'owner', only_emp: o.only_emp || null, only_dev: o.only_dev || null,
     created_at: nowIso, at: nowIso, status: 'pending', tries: 0, done: [], lease_id: null, lease_until: null }, { mustNotExist: true });
 }
+// คิวแจ้งเตือนถึงคนขับคนเดียว (only_emp บังคับ) · เขียนในธุรกรรมของเหตุการณ์ · id คงที่ต่อเหตุการณ์
+export function pushEnqDrv(id, o, nowIso) {
+  if (!/^[A-Za-z0-9_-]{4,80}$/.test(id)) throw new Error('push id');
+  if (typeof o.only_emp !== 'string' || !/^[A-Za-z0-9_-]{8,80}$/.test(o.only_emp)) throw new Error('push emp');
+  return wSet(KD.box + '/' + id, { kind: o.kind, title: oneLine(o.title, 60), body: oneLine(o.body, 140), tag: oneLine(o.tag || id, 40), url: '/rc/', aud: 'driver', only_emp: o.only_emp, only_dev: o.only_dev || null,
+    created_at: nowIso, at: nowIso, status: 'pending', tries: 0, done: [], lease_id: null, lease_until: null }, { mustNotExist: true });
+}
 // เครื่องยังส่งได้ไหม: session ของเครื่องยังใช้ได้ (ไม่ยกเลิก · อนุมัติแล้ว · ไม่หมดอายุ) + พนักงานเป็นเจ้าของ active
-function devAlive(d, s, e, nowMs) {
-  return !!(d && s && e && s.emp_id === d.emp_id && s.revoked === false && s.pending_approval === false && (s.expires_ms || ms(s.expires_at)) > nowMs && e.status === 'active' && (e.role === 'owner' || e.role === 'admin'));
+function devAlive(d, s, e, nowMs, drv) {
+  return !!(d && s && e && s.emp_id === d.emp_id && s.revoked === false && s.pending_approval === false && (s.expires_ms || ms(s.expires_at)) > nowMs && e.status === 'active' && (e.role === 'owner' || e.role === 'admin' || (drv === true && e.role === 'driver')));
 }
 // เครื่องที่ส่งได้ ณ ตอนนี้ (อ่านในธุรกรรม) · คืน { live: [{ id, endpoint, p256dh, auth, sid }], stale: [เครื่องที่ล็อกอินหมดสิทธิ์แล้ว] }
 // Codex PUSH r1 ข้อ 7: เครื่องที่ session/พนักงานหมดสิทธิ์ → ผู้เรียกปิดทิ้ง (active:false) ไม่ให้กินที่ 50 รายการ
-async function liveDevices(env, tx, nowMs, onlyEmp, onlyDev, aud) {
-  const devs = await tQuery(env, tx, 'rc_push_devices', { active: true }, PUSH.DEV_MAX, { upTo: true });
+async function liveDevices(env, tx, nowMs, onlyEmp, onlyDev, aud, K) {
+  K = K || KS;
+  if (K.drv && !onlyEmp) return { live: [], stale: [] };   // คิวคนขับต้องระบุคน
+  const devs = K.drv ? await tQuery(env, tx, K.dev, { emp_id: onlyEmp, active: true }, PUSH.DRV_OWN_MAX + 5, { upTo: true }) : await tQuery(env, tx, K.dev, { active: true }, PUSH.DEV_MAX, { upTo: true });
   if (!devs.length) return { live: [], stale: [] };
   const paths = [];
   devs.forEach(function (d) { paths.push('rc_sessions/' + d.sid, 'rc_employees/' + d.emp_id); });
   const g = await tGet(env, tx, Array.from(new Set(paths.filter(function (p) { return /^rc_(sessions|employees)\/[A-Za-z0-9_-]{8,80}$/.test(p); }))));
-  const okDev = function (d) { return devAlive(d, g['rc_sessions/' + d.sid], g['rc_employees/' + d.emp_id], nowMs); };
+  const okDev = function (d) { return devAlive(d, g['rc_sessions/' + d.sid], g['rc_employees/' + d.emp_id], nowMs, K.drv); };
   const live = [], stale = [];
   devs.forEach(function (d) {
     if (!okDev(d)) { stale.push(d); return; }
-    if (aud !== 'staff' && g['rc_employees/' + d.emp_id].role !== 'owner') return;   // เรื่องของเจ้าของ: เครื่องแอดมินไม่ได้รับ (บทบาทอ่านสดในธุรกรรมนี้ · ไม่ปิดเครื่อง)
+    if (!K.drv && aud !== 'staff' && g['rc_employees/' + d.emp_id].role !== 'owner') return;   // เรื่องของเจ้าของ: เครื่องแอดมินไม่ได้รับ (บทบาทอ่านสดในธุรกรรมนี้ · ไม่ปิดเครื่อง)
     if (onlyEmp && d.emp_id !== onlyEmp) return;
     if (onlyDev && d._id !== onlyDev) return;
     live.push({ id: d._id, endpoint: d.endpoint, p256dh: d.p256dh, auth: d.auth, sid: d.sid, tok: typeof d.tok === 'string' ? d.tok : '' });
@@ -142,8 +156,9 @@ async function liveDevices(env, tx, nowMs, onlyEmp, onlyDev, aud) {
   return { live: live, stale: stale };
 }
 // ส่ง 1 รายการในคิว (จอง lease ก่อน · บันทึกผลได้เฉพาะ lease ที่ยังตรง) · คืนสถานะ
-export async function pushDeliver(env, keys, id, nowMs0) {
-  const path = 'rc_push_outbox/' + id, lid = randomHex(12);
+export async function pushDeliver(env, keys, id, nowMs0, K) {
+  K = K || KS;
+  const path = K.box + '/' + id, lid = randomHex(12);
   const t0 = Date.now(), clock = function () { return (nowMs0 || Date.now()) + (Date.now() - t0); };
   const claim = await withTx5(env, async function (tx) {
     const d = (await tGet(env, tx, [path]))[path];
@@ -152,8 +167,8 @@ export async function pushDeliver(env, keys, id, nowMs0) {
     if (d.status === 'sending' && ms(d.lease_until) > now) return { writes: [], result: null };
     if (now - ms(d.created_at) > PUSH.MAX_AGE || (d.tries || 0) >= PUSH.MAX_TRIES) return { writes: [wPatch(path, { status: 'dead', dead_at: iso(now), lease_id: null, lease_until: null }, { updateTime: d._updateTime })], result: 'dead' };
     const done = Array.isArray(d.done) ? d.done : [];
-    const L = await liveDevices(env, tx, now, d.only_emp || null, d.only_dev || null, d.aud);
-    const offW = L.stale.map(function (x) { return wPatch('rc_push_devices/' + x._id, { active: false, off_at: iso(now), off_reason: 'session' }, { updateTime: x._updateTime }); });
+    const L = await liveDevices(env, tx, now, d.only_emp || null, d.only_dev || null, d.aud, K);
+    const offW = L.stale.map(function (x) { return wPatch(K.dev + '/' + x._id, { active: false, off_at: iso(now), off_reason: 'session' }, { updateTime: x._updateTime }); });
     const skip = Array.isArray(d.skip) ? d.skip : [];   // Codex PUSH r3: เครื่องที่ผู้ให้บริการปฏิเสธ (403/อื่น ๆ) ไม่ส่งซ้ำในรอบลองใหม่
     const devs = L.live.filter(function (x) { return done.indexOf(x.id) < 0 && skip.indexOf(x.id) < 0; });
     if (!devs.length) return { writes: offW.concat([wPatch(path, { status: skip.length ? 'partial' : 'sent', sent_at: iso(now), n: done.length, lease_id: null, lease_until: null }, { updateTime: d._updateTime })]), result: skip.length ? 'partial' : 'sent' };   // Codex PUSH r5: คืนสถานะที่บันทึกจริง
@@ -175,8 +190,8 @@ export async function pushDeliver(env, keys, id, nowMs0) {
     const w = [];
     // เครื่องที่ผู้ให้บริการบอกว่าเลิกใช้ → ปิดเครื่องนั้น (ไม่ขึ้นกับ lease) · Codex PUSH r1 ข้อ 4: ปิดเฉพาะเมื่อยังเป็นการสมัครชุดเดียวกับที่ส่ง (ปลายทาง+กุญแจ+sid ตรง) — สมัครใหม่ระหว่างส่ง = ไม่ปิด
     if (gone.length) {
-      const gd = await tGet(env, tx, gone.map(function (x) { return 'rc_push_devices/' + x.id; }));
-      gone.forEach(function (x) { const g = gd['rc_push_devices/' + x.id]; if (g && g.active === true && g.endpoint === x.endpoint && g.p256dh === x.p256dh && g.auth === x.auth && g.sid === x.sid) w.push(wPatch('rc_push_devices/' + x.id, { active: false, off_at: iso(clock()), off_reason: 'gone' }, { updateTime: g._updateTime })); });
+      const gd = await tGet(env, tx, gone.map(function (x) { return K.dev + '/' + x.id; }));
+      gone.forEach(function (x) { const g = gd[K.dev + '/' + x.id]; if (g && g.active === true && g.endpoint === x.endpoint && g.p256dh === x.p256dh && g.auth === x.auth && g.sid === x.sid) w.push(wPatch(K.dev + '/' + x.id, { active: false, off_at: iso(clock()), off_reason: 'gone' }, { updateTime: g._updateTime })); });
     }
     if (d && d.status === 'sending' && d.lease_id === lid) {
       const done = (Array.isArray(d.done) ? d.done : []).concat(okIds), skip = (Array.isArray(d.skip) ? d.skip : []).concat(badIds, gone.map(function (x) { return x.id; }));
@@ -197,7 +212,15 @@ export async function pushKick(env, ids) {
   try {
     const keys = await vapidKeys(env); if (!keys) return { disabled: true };
     const out = {};
-    for (const id of (ids || []).slice(0, 5)) { try { out[id] = await pushDeliver(env, keys, id); } catch (e) { out[id] = 'error'; } }
+    for (const raw of (ids || []).slice(0, 5)) {
+      const drv = typeof raw === 'string' && raw.slice(0, 2) === 'd:', id = drv ? raw.slice(2) : raw;
+      let r; try { r = await pushDeliver(env, keys, id, undefined, drv ? KD : KS); } catch (e) { r = 'error'; }
+      if (drv && (r === 'retry' || r === 'error')) {   // คิวคนขับไม่มี cron เก็บตก → รอสั้น ๆ แล้วลองอีกครั้งเดียว
+        await new Promise(function (res) { setTimeout(res, PUSH.DRV_RETRY_MS); });
+        try { r = await pushDeliver(env, keys, id, undefined, KD); } catch (e) { r = 'error'; }
+      }
+      out[raw] = r;
+    }
     return out;
   } catch (e) { return { error: true }; }
 }
@@ -226,14 +249,22 @@ export async function pushSweep(env, nowMs, dl, late) {
 }
 
 // ---------- คำสั่งเจ้าของ (/api/rc/<คำสั่ง>) ----------
-function staffOnly(ctx) { if (!isStaff(ctx.actor)) throw new Reject('forbidden', 'เฉพาะเจ้าของ/แอดมิน'); }
+function pushUser(ctx) { const r = ctx.actor && ctx.actor.role; if (r !== 'owner' && r !== 'admin' && r !== 'driver') throw new Reject('forbidden', 'บทบาทนี้เปิดแจ้งเตือนไม่ได้'); return isStaff(ctx.actor) ? KS : KD; }
 async function devId(endpoint) { return 'pd_' + (await sha256hex('rc_push|' + endpoint)).slice(0, 40); }
 // เครื่องนี้ (เอกสารปัจจุบัน) เปิดอยู่ให้ "ล็อกอินอื่น" ที่ยังมีสิทธิ์ไหม (ใช้ตอนสมัคร + push-info)
-async function heldByOther(ctx, cur) {
+async function heldByOther(ctx, cur, K) {
   if (!(cur && cur.active === true && !(cur.emp_id === ctx.actor.emp && cur.sid === ctx.actor.sid))) return false;
   const sp = 'rc_sessions/' + cur.sid, ep = 'rc_employees/' + cur.emp_id;
   const od = /^rc_sessions\/[A-Za-z0-9_-]{8,80}$/.test(sp) && /^rc_employees\/[A-Za-z0-9_-]{8,80}$/.test(ep) ? await tGet(ctx.env, ctx.tx, [sp, ep]) : {};
-  return devAlive(cur, od[sp], od[ep], Date.now());
+  return devAlive(cur, od[sp], od[ep], Date.now(), K.drv);
+}
+// อีกทะเบียน (เจ้าของ/แอดมิน ↔ คนขับ) ถือ endpoint นี้อยู่ไหม: เปิดให้ล็อกอินอื่นที่ยังใช้ได้ หรืออยู่ในช่วงจองของล็อกอินอื่น (อ่านในธุรกรรม = ชนกันถ้าแก้พร้อมกัน)
+async function otherBusy(ctx, id, K) {
+  const KO = K.drv ? KS : KD, op = KO.dev + '/' + id, od = (await tGet(ctx.env, ctx.tx, [op]))[op];
+  if (!od) return false;
+  if (od.hold_sid && od.hold_sid !== ctx.actor.sid && ms(od.hold_until) > Date.now()) return true;
+  // Codex r2 ข้อ 3: ข้ามทะเบียนไม่ดูบทบาท — ล็อกอินที่เปิดไว้ยังใช้ได้ (แม้บทบาทเปลี่ยนไปแล้ว) = ยังถือมือถือเครื่องนี้อยู่
+  return heldByOther(ctx, od, { drv: true });
 }
 export const PUSH_COMMANDS = Object.create(null);
 // สถานะ: ตั้งกุญแจแล้วไหม + กุญแจสาธารณะ (ให้เบราว์เซอร์สมัคร) + เครื่องนี้ลงทะเบียนอยู่ไหม (ส่ง endpoint ของเครื่องตัวเองมาเทียบ)
@@ -241,15 +272,15 @@ PUSH_COMMANDS['push-info'] = {
   readOnly: true, allow: ['endpoint'], noCfg: true,
   paths: function () { return []; },
   run: async function (ctx, b) {
-    staffOnly(ctx);
+    const K = pushUser(ctx);
     const keys = await vapidKeys(ctx.env);
     let mine = false, busy = false, tok = null;
     if (b.endpoint !== undefined) {
       if (!endpointOk(b.endpoint)) throw new Reject('field', 'ปลายทางแจ้งเตือนไม่ถูกต้อง');
-      const p = 'rc_push_devices/' + await devId(b.endpoint), d = (await tGet(ctx.env, ctx.tx, [p]))[p];
+      const p = K.dev + '/' + await devId(b.endpoint), d = (await tGet(ctx.env, ctx.tx, [p]))[p];
       mine = !!(d && d.active === true && d.emp_id === ctx.actor.emp && d.sid === ctx.actor.sid);
       if (mine && typeof d.tok === 'string') tok = d.tok;
-      busy = !mine && await heldByOther(ctx, d);   // Codex PUSH r5: หน้าเว็บถามก่อนยกเลิกการสมัครเก่า (ยังเป็นของล็อกอินอื่นที่มีสิทธิ์ = ห้ามยกเลิก)
+      busy = !mine && (await heldByOther(ctx, d, K) || await otherBusy(ctx, await devId(b.endpoint), K));   // Codex PUSH r5: หน้าเว็บถามก่อนยกเลิกการสมัครเก่า (ยังเป็นของล็อกอินอื่นที่มีสิทธิ์ = ห้ามยกเลิก)
     }
     return { writes: [], result: { configured: !!keys, key: keys ? keys.pub : null, mine: mine, busy: busy, dev: tok } };
   }
@@ -259,23 +290,23 @@ PUSH_COMMANDS['push-sub'] = {
   allow: ['opId', 'op', 'endpoint', 'p256dh', 'auth', 'hold'], noCfg: true,
   paths: function () { return []; },
   run: async function (ctx, b) {
-    staffOnly(ctx);
+    const K = pushUser(ctx);
     if (b.op !== 'add' && b.op !== 'del' && b.op !== 'hold') throw new Reject('field', 'คำสั่งไม่ถูกต้อง');
     if (b.hold !== undefined && (b.op === 'del' || typeof b.hold !== 'string' || !/^[0-9a-f]{16,64}$/.test(b.hold))) throw new Reject('field', 'รหัสการจองไม่ถูกต้อง');
     if (!endpointOk(b.endpoint)) throw new Reject('field', 'ปลายทางแจ้งเตือนไม่ถูกต้อง (รองรับเฉพาะ Apple / Google / Mozilla / Microsoft)');
-    const id = await devId(b.endpoint), p = 'rc_push_devices/' + id;
+    const id = await devId(b.endpoint), p = K.dev + '/' + id;
     const cur = (await tGet(ctx.env, ctx.tx, [p]))[p];
     // Codex PUSH r16–r17: ก่อนยกเลิกการสมัครเก่าในเบราว์เซอร์ (กุญแจเปลี่ยน / ปิดค้าง) → "จอง" endpoint ให้ล็อกอินนี้ในธุรกรรมเดียวกับการตรวจ
     // ยังเป็นของล็อกอินอื่นที่มีสิทธิ์ / อยู่ในช่วงจองของล็อกอินอื่น = busy (ไม่จอง ไม่ยกเลิก) · จองแล้ว ล็อกอินอื่นสมัครทับไม่ได้จนหมดช่วงจอง (add ข้อ hold_sid ด้านล่าง)
     if (b.op === 'hold') {
       if (b.p256dh !== undefined || b.auth !== undefined) throw new Reject('field', 'ส่งช่องที่ไม่อนุญาต');
-      if (await heldByOther(ctx, cur)) return { writes: [], result: { held: false, busy: true } };
+      if (await heldByOther(ctx, cur, K) || await otherBusy(ctx, id, K)) return { writes: [], result: { held: false, busy: true } };
       if (cur && cur.hold_sid && cur.hold_sid !== ctx.actor.sid && ms(cur.hold_until) > Date.now()) return { writes: [], result: { held: false, busy: true } };
       // Codex PUSH r19: ล็อกอินเดียวกันจองซ้อนระหว่างที่การจองเดิมยังไม่หมดเวลา (อีกแท็บ) = ไม่ออกรหัสใหม่ทับ → แท็บแรกยกเลิกได้โดยไม่มีใครสมัครแทรก
       // ส่งรหัสเดิมมา (แท็บเดิมลองยกเลิกซ้ำ) = ใช้การจองเดิมต่อ (ไม่ต่อเวลา ไม่ออกรหัสใหม่)
       if (cur && cur.hold_sid === ctx.actor.sid && cur.hold_op && ms(cur.hold_until) > Date.now()) return { writes: [], result: b.hold === cur.hold_op ? { held: true, busy: false, op: cur.hold_op } : { held: false, busy: false, pending: true } };
       // Codex PUSH r18–r19: จำกัดการจองต่อเจ้าของ ≤ HOLD_MAX ต่อช่วง HOLD · ตัวนับเก็บในเอกสาร ph_<emp> (อ่าน+เขียนในธุรกรรมเดียว = นับครบทุกครั้ง ไม่พึ่ง query ที่อ่านได้จำกัด)
-      const hq = 'rc_push_devices/ph_' + ctx.actor.emp, hd = (await tGet(ctx.env, ctx.tx, [hq]))[hq];
+      const hq = K.dev + '/ph_' + ctx.actor.emp, hd = (await tGet(ctx.env, ctx.tx, [hq]))[hq];
       const nowH = Date.now(), recent = (hd && Array.isArray(hd.holds) ? hd.holds : []).filter(function (t) { return typeof t === 'string' && ms(t) > nowH; });
       if (recent.length >= PUSH.HOLD_MAX) throw new Reject('limit', 'ขอยกเลิกการสมัครเดิมถี่เกินไป — รอ 10 นาทีแล้วลองใหม่');
       // Codex PUSH r18: รหัสการจองครั้งนี้ (hold_op) — ระหว่างจอง แม้ล็อกอินเดียวกัน (แท็บอื่น/คำขอเก่า) ก็สมัคร endpoint นี้ไม่ได้ ถ้าไม่มีรหัสนี้
@@ -297,19 +328,20 @@ PUSH_COMMANDS['push-sub'] = {
     if (!(await vapidKeys(ctx.env))) throw new Reject('state', 'ระบบยังไม่ได้ตั้งรหัสแจ้งเตือน (RC_VAPID_JWK) — แจ้งห้อง Code');
     const w = [];
     // Codex PUSH r2: มือถือนี้ผูกกับล็อกอินอื่นที่ยังใช้ได้ = ไม่ให้ยึด (ล็อกอินเดิมออก/ถูกยกเลิก/หมดอายุแล้ว = ยึดได้ เช่น ออกแล้วอีกคนเข้าในมือถือเครื่องเดิม)
-    if (await heldByOther(ctx, cur)) throw new Reject('state', 'มือถือนี้เปิดแจ้งเตือนให้ล็อกอินอื่นอยู่ — ให้ล็อกอินนั้นกดปิดก่อน');
+    if (await heldByOther(ctx, cur, K)) throw new Reject('state', 'มือถือนี้เปิดแจ้งเตือนให้ล็อกอินอื่นอยู่ — ให้ล็อกอินนั้นกดปิดก่อน');
+    if (await otherBusy(ctx, id, K)) throw new Reject('state', 'มือถือนี้เปิดแจ้งเตือนให้ล็อกอินอื่นอยู่ — ให้ล็อกอินนั้นกดปิดก่อน');
     if (cur && cur.hold_sid && cur.hold_sid !== ctx.actor.sid && ms(cur.hold_until) > Date.now()) throw new Reject('state', 'มือถือนี้เพิ่งปิดแจ้งเตือน — รอสักครู่แล้วลองใหม่');   // Codex PUSH r10: ช่วงจองหลังกดปิด
     if (cur && cur.hold_sid === ctx.actor.sid && cur.hold_op && ms(cur.hold_until) > Date.now() && b.hold !== cur.hold_op) throw new Reject('state', 'มือถือนี้กำลังยกเลิกการสมัครเดิมอยู่ — รอสักครู่แล้วลองใหม่');   // Codex PUSH r18: จองด้วย op hold = ต้องมีรหัสการจองนั้น
     // ตัวนับต่อเจ้าของ (อ่าน+เขียนในธุรกรรมเดียว) → สมัครพร้อมกัน 2 คำขอ = ชนกัน ลองใหม่ทีละคำขอ (query อย่างเดียวกันเอกสารใหม่แทรกไม่ได้)
-    const qp = 'rc_push_devices/pq_' + ctx.actor.emp, qd = (await tGet(ctx.env, ctx.tx, [qp]))[qp];
+    const qp = K.dev + '/pq_' + ctx.actor.emp, qd = (await tGet(ctx.env, ctx.tx, [qp]))[qp];
     w.push(wSet(qp, { emp_id: ctx.actor.emp, at: ctx.now, kind: 'quota' }, qd ? { updateTime: qd._updateTime } : { mustNotExist: true }));
     // Codex PUSH r3: เพดานรวมทุกคน (ตัวส่งอ่านได้ ≤ DEV_MAX) — เต็ม = ไม่รับเครื่องใหม่ (เครื่องเดิมสมัครซ้ำได้)
     // Codex PUSH r5: เพิ่มเครื่องใหม่ทุกคำขอ (ทุกเจ้าของ) ต้องอ่าน+เขียนตัวล็อกกลาง pq__all ในธุรกรรมเดียว → นับ+เพิ่มทีละคำขอทั้งระบบ
-    if (!(cur && cur.active === true)) { const gp = 'rc_push_devices/pq__all', gq = (await tGet(ctx.env, ctx.tx, [gp]))[gp]; w.push(wSet(gp, { at: ctx.now, kind: 'quota' }, gq ? { updateTime: gq._updateTime } : { mustNotExist: true })); }
-    if (!(cur && cur.active === true)) { const all = await tQuery(ctx.env, ctx.tx, 'rc_push_devices', { active: true }, PUSH.DEV_MAX, { upTo: true }); if (all.length >= PUSH.DEV_MAX - 5) throw new Reject('limit', 'เครื่องรับแจ้งเตือนเต็มแล้ว — ปิดเครื่องที่ไม่ใช้ก่อน'); }
-    const mineAll = (await tQuery(ctx.env, ctx.tx, 'rc_push_devices', { emp_id: ctx.actor.emp, active: true }, 20, { upTo: true })).filter(function (d) { return d._id !== id; })
+    if (!(cur && cur.active === true)) { const gp = K.dev + '/pq__all', gq = (await tGet(ctx.env, ctx.tx, [gp]))[gp]; w.push(wSet(gp, { at: ctx.now, kind: 'quota' }, gq ? { updateTime: gq._updateTime } : { mustNotExist: true })); }
+    if (!(cur && cur.active === true)) { const cap = K.drv ? PUSH.DDEV_MAX : PUSH.DEV_MAX, all = await tQuery(ctx.env, ctx.tx, K.dev, { active: true }, cap, { upTo: true }); if (all.length >= cap - 5) throw new Reject('limit', 'เครื่องรับแจ้งเตือนเต็มแล้ว — ปิดเครื่องที่ไม่ใช้ก่อน'); }
+    const mineAll = (await tQuery(ctx.env, ctx.tx, K.dev, { emp_id: ctx.actor.emp, active: true }, 20, { upTo: true })).filter(function (d) { return d._id !== id; })
       .sort(function (x, y) { return ms(x.created_at) - ms(y.created_at); });
-    while (mineAll.length >= PUSH.OWN_DEV_MAX) { const o = mineAll.shift(); w.push(wPatch('rc_push_devices/' + o._id, { active: false, off_at: ctx.now, off_reason: 'limit' }, { updateTime: o._updateTime })); }
+    while (mineAll.length >= (K.drv ? PUSH.DRV_OWN_MAX : PUSH.OWN_DEV_MAX)) { const o = mineAll.shift(); w.push(wPatch(K.dev + '/' + o._id, { active: false, off_at: ctx.now, off_reason: 'limit' }, { updateTime: o._updateTime })); }
     const tok = randomHex(12);   // Codex PUSH r14: รหัสรอบการเปิด — ใหม่ทุกครั้ง (สมัคร endpoint เดิมซ้ำ/ย้ายล็อกอิน = รหัสใหม่ ข้อความค้างของรอบเก่าไม่ตรง)
     w.push(wSet(p, { tok: tok, emp_id: ctx.actor.emp, sid: ctx.actor.sid, endpoint: b.endpoint, p256dh: b.p256dh, auth: b.auth, active: true, created_at: ctx.now, off_at: null, off_reason: null }, cur ? { updateTime: cur._updateTime } : { mustNotExist: true }));
     return { writes: w, result: { on: true, dev: tok } };
@@ -321,11 +353,13 @@ PUSH_COMMANDS['push-test'] = {
   allow: ['opId', 'endpoint'], noCfg: true, after: 'push_kick',
   paths: function () { return []; },
   run: async function (ctx, b) {
-    staffOnly(ctx);
+    const K = pushUser(ctx);
     if (!endpointOk(b.endpoint)) throw new Reject('field', 'ปลายทางแจ้งเตือนไม่ถูกต้อง');
-    const did = await devId(b.endpoint), p = 'rc_push_devices/' + did, d = (await tGet(ctx.env, ctx.tx, [p]))[p];
+    const did = await devId(b.endpoint), p = K.dev + '/' + did, d = (await tGet(ctx.env, ctx.tx, [p]))[p];
     if (!d || d.active !== true || d.emp_id !== ctx.actor.emp || d.sid !== ctx.actor.sid) throw new Reject('state', 'เครื่องนี้ยังไม่ได้เปิดแจ้งเตือน');
     const id = 'test_' + ctx.opHash.slice(0, 32);
-    return { writes: [pushEnq(id, { kind: 'test', title: '🔔 ทดสอบแจ้งเตือน', body: 'แอปค่าเที่ยวเด้งเตือนเครื่องนี้ได้แล้ว', tag: 'rc-test', aud: 'staff', only_emp: ctx.actor.emp, only_dev: did }, ctx.now)], result: { queued: true, push_ids: [id] } };
+    const t = { kind: 'test', title: '🔔 ทดสอบแจ้งเตือน', body: 'แอปค่าเที่ยวเด้งเตือนเครื่องนี้ได้แล้ว', tag: 'rc-test', aud: 'staff', only_emp: ctx.actor.emp, only_dev: did };
+    if (K.drv) return { writes: [pushEnqDrv(id, t, ctx.now)], result: { queued: true, push_ids: ['d:' + id] } };
+    return { writes: [pushEnq(id, t, ctx.now)], result: { queued: true, push_ids: [id] } };
   }
 };
