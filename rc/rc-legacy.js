@@ -42,6 +42,8 @@ function lgListen(onFirst, onFail, serverOnly) {
     LG.unsub.push(db.collection(name).onSnapshot(MO, function (s) { if (!take(s)) return; D()[k] = lgDocs(s); fire(k); }, err(th)));
   };
   col('rc_employees', 'emp', 'พนักงาน'); col('rc_jobs', 'jobs', 'งาน'); col('rc_fuel', 'fuel', 'น้ำมัน'); col('rc_job_stops', 'stops', 'จุดแวะ');
+  LG.unsub.push(db.collection('rc_photos').where('req_on', '==', true).onSnapshot(MO, function (s) { if (gen !== LG.gen) return; reqTake(lgDocs(s)); },
+    function () { if (gen !== LG.gen) return; reqTake([]); toast('อ่านรายการขอรูปใหม่ไม่ได้ — กล่องรอคนขับส่งจะไม่ขึ้นจนกว่ารีเฟรชหน้า', 6000); }));
   LG.unsub.push(db.collection('rc_photos').where('dup_on', '==', true).onSnapshot(MO, function (s) { if (gen !== LG.gen) return; dupTake(lgDocs(s)); },
     function () { if (gen !== LG.gen) return; dupTake([]); toast('อ่านคำเตือนรูปซ้ำไม่ได้ — ป้ายรูปซ้ำจะไม่ขึ้นจนกว่ารีเฟรชหน้า', 6000); }));
   LG.unsub.push(db.collection('rc_photos').where('deg', 'in', [90, 180, 270]).onSnapshot(MO, function (s) { if (!take(s)) return; D().rot = lgDocs(s); fire('rot'); },
@@ -1598,7 +1600,7 @@ function load(){
 }
 /* ถามข้อความหนึ่งบรรทัด แบบไม่ใช้ window.prompt
    Why: กล่องเด้งของ Safari มีปุ่ม "ระงับกล่องโต้ตอบ" ถ้าเผลอกด ปุ่มเพิ่มจะตายเงียบทั้งแอป */
-function askText(title, hint, cb, pre){
+function askText(title, hint, cb, pre, okLbl){
   var box=$("ask"), inp=$("askInput");
   inp.type="text";   /* แก้วันเริ่มงานสลับเป็น date ไว้ — คืนเป็นข้อความทุกครั้ง */
   $("askTitle").textContent=title;
@@ -1622,7 +1624,7 @@ function askText(title, hint, cb, pre){
     if(e.key==="Escape") close();
     if(e.key==="Enter"){ e.preventDefault(); ok(); }
   }
-  $("askOk").onclick=ok;
+  $("askOk").onclick=ok; $("askOk").textContent=okLbl||"เพิ่ม";
   $("askCancel").onclick=close;
   box.onclick=function(e){ if(e.target===box) close(); };
   document.addEventListener("keydown", onKey);
@@ -3318,6 +3320,52 @@ function dupOther(w){
     return {label:jj?"จุดแวะของงาน "+fmtDate(jj.date)+" "+jobTitle(jj)+" ("+emp(jj.emp).name+")":"จุดแวะที่ลบไปแล้ว", path:t?pick(t._p,w.id):null}; }
   return {label:"รายการอื่น", path:null};
 }
+/* =============== ขอรูปใหม่จากคนขับ (ขั้น 2 · 15 ธ.ค. 69 · คุณหลิงสั่ง) ===============
+   เจ้าของ/แอดมินกด "📷 ขอรูปใหม่จากคนขับ" + ใส่เหตุผล → ตัวกลาง (photo-req) ติดธงที่รูป + เด้งแจ้งเตือนมือถือคนขับ
+   คนขับเห็นแถบแดงบนหน้าหลัก → ถ่ายใหม่ → รูปใหม่แทนที่ตำแหน่งเดิม (ไม่แตะราคา/ยอด) → ธงปิด กล่องฟ้าหายเอง */
+var REQS={}, REQ_T=null;
+function reqTake(docs){
+  var m={}; (docs||[]).forEach(function(d){ if(d && d.req_on===true && typeof d.photo==="string" && d.req && typeof d.req.id==="string") m[d.photo]=d.req; });
+  if(JSON.stringify(m)===JSON.stringify(REQS)) return;
+  REQS=m; clearTimeout(REQ_T);
+  REQ_T=setTimeout(function again(){ if(typeof lgBusyUi==="function" && lgBusyUi()){ REQ_T=setTimeout(again,1500); return; } try{ render(); }catch(e){} },300);
+}
+function reqAsk(p, after){
+  if(PRV&&PRV.on){ toast("โหมดลองดู — ขอรูปไม่ได้"); return; }
+  askText("📷 ขอรูปใหม่จากคนขับ","บอกคนขับว่าต้องถ่ายใหม่เพราะอะไร (คนขับเห็นในแอป · ข้อความแจ้งเตือนบนจอล็อกไม่โชว์เหตุผล)",function(v){
+    if(v.length>200){ toast("เหตุผลยาวเกินไป (ไม่เกิน 200 ตัวอักษร)"); return; }
+    lgCmd("photo-req",{photo:p, reason:v},"ขอรูปใหม่จากคนขับ").then(function(){ toast("ส่งคำขอแล้ว — คนขับเห็นแถบในแอป (อาจมีแจ้งเตือนเด้งถ้าคนขับเปิดไว้)"); if(after) after(); },
+      function(e){ toast("ขอรูปไม่ได้: "+((e&&e.message)||"")); });
+  }, "", "ส่งคำขอ");
+}
+function reqBadge(paths, host){
+  if(!isStaff(me)) return;
+  (paths||[]).forEach(function(p){
+    var q=REQS[p]; if(!q) return;
+    var box=document.createElement("div"); box.className="aif req";
+    var t=document.createElement("span");
+    t.innerHTML='⏳ <b>ขอรูปใหม่แล้ว</b> <span class="s">'+esc(q.what||"รูป")+' · แจ้ง '+esc(emp(q.emp_id).name)+' แล้ว · รอคนขับส่ง · เหตุผล: '+esc(q.reason||"")+'</span>';
+    box.appendChild(t);
+    var cx=document.createElement("button"); cx.type="button"; cx.textContent="ยกเลิกคำขอ";
+    cx.onclick=function(){ cx.disabled=true;
+      lgCmd("photo-req-cancel",{req_id:q.id},"ยกเลิกคำขอรูปใหม่").then(function(){ delete REQS[p]; box.remove(); toast("ยกเลิกคำขอแล้ว — แถบที่แอปคนขับหายเอง"); },
+        function(e){ cx.disabled=false; toast("ยกเลิกไม่ได้: "+((e&&e.message)||"")); }); };
+    box.appendChild(cx);
+    host.appendChild(box);
+  });
+}
+/* โหมดลองดูหน้าคนขับ: แถบแดงแบบเดียวกับแอปคนขับ (ดูอย่างเดียว ส่งรูปไม่ได้) */
+function reqPrvBar(){
+  var h=$("preqBar"); if(!h) return; h.innerHTML="";
+  if(!(PRV&&PRV.on) || !me) return;
+  var L=Object.keys(REQS).map(function(p){ return REQS[p]; }).filter(function(q){ return q.emp_id===me.id; });
+  if(!L.length) return;
+  L.sort(function(a,b){ return String(a.at||"").localeCompare(String(b.at||"")); });
+  var b=document.createElement("button"); b.type="button"; b.className="preq-bar";
+  b.innerHTML='<span class="ic">📷</span><span class="tx"><b>ขอรูปใหม่ '+L.length+' รายการ</b><span>'+esc((L[0].what||"รูป")+" · "+(L[0].title||"")+(L[0].date?" "+fmtDate(L[0].date):""))+' · แตะเพื่อถ่ายใหม่</span></span><span class="go">›</span>';
+  b.onclick=function(){ toast("โหมดลองดู — คนขับแตะแล้วจะเข้าหน้าถ่ายรูปใหม่"); };
+  h.appendChild(b);
+}
 function dupBadge(paths, host){
   if(!isStaff(me)) return;
   (paths||[]).forEach(function(p){
@@ -3334,6 +3382,7 @@ function dupBadge(paths, host){
       lgCmd("photo-dup-ok",{photo:p},"ปล่อยผ่านรูปซ้ำ").then(function(){ delete DUPS[p]; box.remove(); toast("รับทราบ ไม่เตือนรูปนี้อีก"); },
         function(e){ ok.disabled=false; toast("บันทึกไม่ได้: "+((e&&e.message)||"")); }); };
     box.appendChild(ok);
+    if(!REQS[p]){ var rq=document.createElement("button"); rq.type="button"; rq.textContent="📷 ขอรูปใหม่จากคนขับ"; rq.onclick=function(){ reqAsk(p); }; box.appendChild(rq); }
     host.appendChild(box);
   });
 }
@@ -3377,7 +3426,7 @@ function jobList(host,list,showEmp){
         (j.status==="active"?'<span class="pill live"><i class="dot"></i> กำลังทำงาน</span>':'') +
       '</div>';
     var isSus=fixBadges(j, body, row, SUS);
-    var dp=j._ps.concat(j._pe); stopsOf(j).forEach(function(t){ dp=dp.concat(t._p||[]); }); dupBadge(dp, body);
+    var dp=j._ps.concat(j._pe); stopsOf(j).forEach(function(t){ dp=dp.concat(t._p||[]); }); dupBadge(dp, body); reqBadge(dp, body);
     var amt=document.createElement("div");
     if(j.status==="active"){ amt.className="amt"; amt.textContent="—"; }
     else if(!j.priced){ amt.className="amt wait"; amt.textContent="รอเจ้าของใส่ราคา"; }
@@ -4133,6 +4182,9 @@ function buildSwapPhoto(kind, o, pan){
   go.style.marginRight="8px";
   bar.appendChild(go); bar.appendChild(no);
   wrap.appendChild(info); wrap.appendChild(bar);
+  var rqBtn=document.createElement("button"); rqBtn.type="button"; rqBtn.className="btn sm ghost hidden"; rqBtn.textContent="📷 ไม่มีรูปที่ถูก — ขอให้คนขับถ่ายรูปนี้ใหม่";
+  var rqNote=document.createElement("div"); rqNote.className="hint hidden";
+  wrap.appendChild(rqBtn); wrap.appendChild(rqNote);
 
   var hisBtn=document.createElement("button"); hisBtn.type="button"; hisBtn.className="btn sm ghost"; hisBtn.textContent="🕘 ดูรูปเดิมที่เคยถูกเปลี่ยน/ลบ";
   var his=document.createElement("div");
@@ -4165,6 +4217,11 @@ function buildSwapPhoto(kind, o, pan){
       picks.appendChild(add);
     }
     go.textContent = st.old ? "เปลี่ยนรูป" : "เพิ่มรูป";
+    var rq=st.old && isStaff(me) && !(PRV&&PRV.on) ? REQS[st.old] : null;
+    rqBtn.classList.toggle("hidden", !st.old || !isStaff(me) || !!(PRV&&PRV.on) || !!rq);
+    rqNote.classList.toggle("hidden", !rq);
+    rqNote.textContent = rq ? "⏳ ขอรูปนี้จากคนขับไปแล้ว — รอคนขับส่ง (ยกเลิกคำขอได้ที่การ์ดรายการ)" : "";
+    rqBtn.onclick=function(){ var p=st.old; if(p) reqAsk(p, function(){ pan.classList.add("hidden"); pan.innerHTML=""; }); };
     info.textContent = !st.data ? "ยังไม่ได้เลือกรูปใหม่" :
                        (st.old ? "พร้อมเปลี่ยน — รูปเดิมจะเก็บไว้ ไม่ถูกลบ" : "พร้อมเพิ่มรูปในช่องนี้");
   }
@@ -4845,6 +4902,7 @@ function renderLive(){
 }
 function renderHome(){
   $("todayLabel").textContent=fmtDate(today());
+  reqPrvBar();
   renderLive();
   /* ผูกเครื่อง (v40) — คนที่ยังเข้าด้วย LINE แบบเดิม กดผูกจากตรงนี้ได้เลย (ช่วงทดลองโชว์เฉพาะเจ้าของ/แอดมิน) */
   $("devHomeCard").classList.toggle("hidden", !(devCanBindHere() && !(PRV&&PRV.on)));
@@ -7413,7 +7471,7 @@ function fuelList(host,list,showEmp){
       '</div>';
     var amt=document.createElement("div"); amt.className="amt"; amt.textContent=baht(f.amount);
     row.appendChild(body); row.appendChild(amt); host.appendChild(row);
-    dupBadge((f._pr||[]).concat(f._po||[]), body);
+    dupBadge((f._pr||[]).concat(f._po||[]), body); reqBadge((f._pr||[]).concat(f._po||[]), body);
     /* ปุ่ม แก้รายการ · ลบ · เปลี่ยนรูป อยู่บรรทัดเดียวกันใต้การ์ด (20 ต.ค. 2569 — เจ้าของขอ) */
     var fbar=document.createElement("div"); fbar.className="fbar"; body.appendChild(fbar);
     if(canFixTruck(f)) fbar.appendChild(fixTruckBtn(f, body));

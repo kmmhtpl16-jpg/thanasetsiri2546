@@ -105,6 +105,7 @@
         .map(function (p) { return { id: p.id, name: String(p.name || ''), lat: p.lat, lng: p.lng, r: num(p.radius_m) || 1000, open: String(p.open_t || '').slice(0, 5), close: String(p.close_t || '').slice(0, 5) }; });
       repaint();
     }, function () {}));
+    preqWatch(db, me);
     S.unsub.push(db.collection('rc_config').doc('driver_cfg').onSnapshot(function (s) { S.cfg = s.exists ? s.data() : {}; if (S.cfg.image_quality) RC.imgq = S.cfg.image_quality; }, function () {}));
     // น้ำมันของตัวเอง: เดือนนี้ + 40 วัน (เลขไมล์ครั้งก่อน) · rules: คนขับอ่านได้เฉพาะ emp_id ตัวเอง
     var from = shift(today(), -40); if (ym(today()) + '-01' < from) from = ym(today()) + '-01';
@@ -497,6 +498,7 @@
   var fin = null, sDraft = null;
   function renderHome() {
     $('todayLabel').textContent = fmtDate(today());
+    paintPreq();
     var box = $('liveBox');
     if (S.err) {
       box.innerHTML = ''; var p = document.createElement('p'); p.className = 'hint'; p.textContent = S.err; box.appendChild(p);
@@ -1093,6 +1095,118 @@
     toast('บันทึกจุดแวะที่ ' + n + ' แล้ว (ค่าแวะ' + stopRateWord() + ')' + (noGeo ? ' (ไม่มีพิกัด)' : '') + ' — แวะเพิ่มอีกจุด หรือกดจบงานได้เลย');
   }
 
+  /* ---------- ขอรูปใหม่จากเจ้าของ/แอดมิน (ขั้น 2 · 15 ธ.ค. 69 · คุณหลิงสั่ง) ----------
+     แถบแดงบาง ๆ บนหน้าหลัก (อยู่เหนือการ์ดงานที่ทำอยู่ ไม่บัง) → แตะ = หน้าถ่ายรูปใหม่ → ส่งแล้วแถบหายเอง
+     อ่านจาก rc_photos ของตัวเอง (req_on == true · rules เดิม) · ส่งผ่านคิว photo-req-fill (ออฟไลน์ก็เข้าคิวไว้)
+     คำขอที่มีรายการรอส่งในคิวแล้ว = ไม่ขึ้นในแถบ (ส่งล้มจนผู้ใช้ทิ้งรายการ = กลับมาขึ้น) */
+  var PQ = { list: null, sel: null, ph: null, phFor: null, sent: {}, err: '', tidyAt: 0, tidyRun: false, tg: 0 };   // sent = ส่งสำเร็จแล้ว รอข้อมูลจากคลาวด์ตามมา (กันแถบกะพริบกลับ)
+  function preqWatch(db, me) {
+    PQ.list = null;
+    S.unsub.push(db.collection('rc_photos').where('emp_id', '==', me).where('req_on', '==', true).onSnapshot(function (s) {
+      PQ.list = s.docs.map(function (d) { var o = d.data(); o.id = d.id; return o; })
+        .filter(function (o) { return o.req && typeof o.req.id === 'string' && typeof o.photo === 'string'; })
+        .sort(function (a, b) { return String(a.req.at || '').localeCompare(String(b.req.at || '')); });
+      PQ.err = '';
+      // Codex r1 ข้อ 3: คำขอที่เจ้าของเปลี่ยนรูป/ยกเลิกรายการไปเองแล้ว → ให้ตัวกลางปิดให้ (ครั้งเดียวต่อการเข้าแอป · เน็ตไม่มี = ข้าม)
+      if (PQ.list.length && !PQ.tidyRun && Date.now() - PQ.tidyAt > 600000) { PQ.tidyRun = true; PQ.tidyAt = Date.now(); var tg = PQ.tg, tn = 0, done = function (ok) { if (tg !== PQ.tg) return; PQ.tidyRun = false; PQ.tidyAt = ok ? Date.now() : Date.now() - 540000; }, tidy = function () { RC.call('photo-req-tidy', {}).then(function (r) { if (tg !== PQ.tg) return; if (!(r && r.ok)) { done(false); return; } if (r.closed >= 10 && ++tn < 3) tidy(); else done(true); }, function () { done(false); }); }; tidy(); }   // ปิดได้ครั้งละ 10 ใบ → ครบ 10 = เรียกต่อ (≤ 3 รอบ) · Codex r4: ทำซ้ำได้ทุก 10 นาทีเมื่อข้อมูลเปลี่ยน · ล้ม/ไม่มีเน็ต = ลองใหม่ได้หลัง 1 นาที (ไม่ยิงถี่)
+      paintPreq(); if (S.tab === 'preq') renderPreq();
+    }, function (e) { PQ.list = []; PQ.err = 'อ่านรายการขอรูปใหม่ไม่ได้ (' + ((e && e.code) || 'เน็ต') + ') — ปิดแอปแล้วเปิดใหม่'; paintPreq(); }));
+  }
+  function preqQueued() { var m = {}; RC.pending().forEach(function (x) { if (x.cmd === 'photo-req-fill' && x.body && typeof x.body.req_id === 'string') m[x.body.req_id] = x.state === 'fail' ? 'fail' : 'wait'; }); return m; }
+  function preqOpen() { var q = preqQueued(); return (PQ.list || []).filter(function (o) { return !q[o.req.id] && !PQ.sent[o.req.id]; }); }
+  function preqLine(o) { return String(o.req.title || 'รายการ') + (o.req.date ? ' ' + fmtDate(o.req.date) : ''); }
+  function paintPreq() {
+    var h = $('preqBar'); if (!h) return; h.innerHTML = '';
+    if (PQ.err) { var er = document.createElement('div'); er.className = 'preq-bar'; er.style.cursor = 'default'; er.innerHTML = '<span class="ic">⚠️</span><span class="tx"><span style="white-space:normal">' + esc(PQ.err) + '</span></span>'; h.appendChild(er); return; }
+    // Codex r1 ข้อ 5: ส่งแล้วแต่ยังอยู่ในคิว = บอกว่ากำลังส่ง / ส่งไม่ผ่าน (ไม่ซ่อนเงียบ)
+    var q = preqQueued(), qn = { wait: 0, fail: 0 };
+    (PQ.list || []).forEach(function (o) { if (q[o.req.id] && !PQ.sent[o.req.id]) qn[q[o.req.id]]++; });
+    if (qn.fail || qn.wait) {
+      var w = document.createElement('div'); w.className = 'preq-bar' + (qn.fail ? '' : ' wait'); w.style.cursor = 'default';
+      w.innerHTML = qn.fail ? '<span class="ic">⚠️</span><span class="tx"><b>ส่งรูปใหม่ไม่ผ่าน ' + qn.fail + ' รายการ</b><span style="white-space:normal">กดส่งอีกครั้งที่แถบรายการรอส่งด้านบน</span></span>'
+        : '<span class="ic">⏳</span><span class="tx"><b>กำลังส่งรูปใหม่ ' + qn.wait + ' รายการ</b><span style="white-space:normal">ส่งเองเมื่อมีเน็ต — ไม่ต้องทำอะไรเพิ่ม</span></span>';
+      h.appendChild(w);
+    }
+    var L = preqOpen(); if (!L.length) return;
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'preq-bar';
+    b.innerHTML = '<span class="ic">📷</span><span class="tx"><b>ขอรูปใหม่ ' + L.length + ' รายการ</b><span>' + esc(String(L[0].req.what || 'รูป') + ' · ' + preqLine(L[0])) + ' · แตะเพื่อถ่ายใหม่</span></span><span class="go">›</span>';
+    b.onclick = function () { PQ.sel = L.length === 1 ? L[0].req.id : null; nav('preq'); };
+    h.appendChild(b);
+  }
+  function preqDrop() { if (PQ.ph) RC.dropPhoto(PQ.ph.id); PQ.ph = null; PQ.phFor = null; }
+  function preqBtn(txt, cls, fn) { var b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = txt; b.onclick = fn; return b; }
+  function renderPreq() {
+    var v = $('v-preq'); if (!v) return;
+    v.innerHTML = '';
+    var head = document.createElement('div'); head.style.cssText = 'display:flex; gap:12px; align-items:center; margin:14px 0 12px';
+    head.appendChild(preqBtn('‹ กลับ', 'btn sm ghost', function () { preqDrop(); PQ.sel = null; nav('home'); }));
+    var ht = document.createElement('b'); ht.style.fontSize = '20px'; ht.textContent = 'ขอรูปใหม่'; head.appendChild(ht);
+    v.appendChild(head);
+    var hint = function (t) { var p = document.createElement('p'); p.className = 'hint'; p.textContent = t; v.appendChild(p); };
+    if (PQ.list === null) { hint('กำลังโหลด…'); return; }
+    var L = preqOpen();
+    if (!L.length) { preqDrop(); hint('ไม่มีรูปที่ต้องถ่ายใหม่แล้ว ✓'); return; }
+    var cur = L.filter(function (o) { return o.req.id === PQ.sel; })[0];
+    if (!cur) {   // หลายรายการ = ให้เลือกก่อน
+      if (PQ.ph) preqDrop();
+      hint('แตะรายการที่จะถ่ายรูปใหม่');
+      L.forEach(function (o) {
+        var c = document.createElement('button'); c.type = 'button'; c.className = 'card pad preq-card'; c.style.cssText = 'display:block; width:100%; text-align:left; margin-bottom:10px; font:inherit; cursor:pointer';
+        c.innerHTML = '<div class="jt">' + esc(o.req.title || 'รายการ') + '</div><div class="meta"><span>' + esc(o.req.what || 'รูป') + '</span>' + (o.req.date ? '<span>' + esc(fmtDate(o.req.date)) + '</span>' : '') + '</div>' +
+          '<div class="preq-why" style="margin-bottom:0">💬 ' + esc(o.req.reason || '') + '</div>';
+        c.onclick = function () { PQ.sel = o.req.id; renderPreq(); };
+        v.appendChild(c);
+      });
+      return;
+    }
+    if (PQ.ph && PQ.phFor !== cur.req.id) preqDrop();
+    var card = document.createElement('div'); card.className = 'card pad preq-card';
+    card.innerHTML = '<div class="jt" style="font-size:20px">' + esc(cur.req.title || 'รายการ') + '</div><div class="meta"><span>' + esc(cur.req.what || 'รูป') + '</span>' + (cur.req.date ? '<span>' + esc(fmtDate(cur.req.date)) + '</span>' : '') + '</div>' +
+      '<div class="preq-why"><b>💬 เหตุผลจาก' + (cur.req.by_role === 'owner' ? 'เจ้าของ' : 'แอดมิน') + ':</b> ' + esc(cur.req.reason || '') + '</div>';
+    var old = document.createElement('div'); old.className = 'preq-old';
+    var oi = photoImg(cur.photo, '', 'รูปเดิม'); oi.onclick = function () { zoom([cur.photo], 0); }; old.appendChild(oi);
+    var ot = document.createElement('div'); ot.className = 'hint'; ot.textContent = 'รูปเดิม — จะถูกแทนที่ด้วยรูปใหม่ (เจ้าของยังดูรูปเดิมในประวัติได้)'; old.appendChild(ot);
+    card.appendChild(old);
+    var cam = document.createElement('input'); cam.type = 'file'; cam.accept = 'image/*'; cam.setAttribute('capture', 'environment'); cam.className = 'hidden';
+    var gal = document.createElement('input'); gal.type = 'file'; gal.accept = 'image/*'; gal.className = 'hidden';
+    var took = function (inp) {
+      var file = inp.files && inp.files[0]; inp.value = ''; if (!file) return;
+      var id0 = cur.req.id; toast('กำลังย่อรูป…');
+      RC.addPhoto(file).then(function (x) {
+        if (PQ.sel !== id0 || S.tab !== 'preq') { RC.dropPhoto(x.id); return; }   // ออกจากหน้านี้ไปแล้ว
+        if (PQ.ph) RC.dropPhoto(PQ.ph.id);
+        PQ.ph = x; PQ.phFor = id0; PHOTO_URL[x.ref] = x.url; renderPreq();
+      }, function (e) { toast((e && e.message) || 'อ่านรูปไม่ได้ ลองรูปอื่น'); });
+    };
+    cam.onchange = function () { took(cam); }; gal.onchange = function () { took(gal); };
+    card.appendChild(cam); card.appendChild(gal);
+    var bar = document.createElement('div'); bar.className = 'stack'; bar.style.marginTop = '12px';
+    if (PQ.ph) {
+      var nw = document.createElement('div'); nw.className = 'preq-old preq-new';
+      var ni = document.createElement('img'); ni.alt = 'รูปใหม่'; ni.src = PQ.ph.url; ni.onclick = function () { zoom([PQ.ph.url], 0); }; nw.appendChild(ni);
+      var nt = document.createElement('div'); nt.className = 'hint'; nt.textContent = 'รูปใหม่ — ตรวจว่าชัด อ่านตัวเลขได้ แล้วกดส่ง'; nw.appendChild(nt);
+      card.appendChild(nw);
+      bar.appendChild(preqBtn('✓ ส่งรูปนี้', 'btn primary big block', function () { preqSend(cur); }));
+      bar.appendChild(preqBtn('📷 ถ่ายใหม่อีกครั้ง', 'btn ghost block', function () { cam.click(); }));
+    } else {
+      bar.appendChild(preqBtn('📷 ถ่ายรูปใหม่', 'btn primary big block', function () { cam.click(); }));
+      bar.appendChild(preqBtn('🖼️ เลือกจากอัลบั้ม', 'btn big block', function () { gal.click(); }));
+    }
+    card.appendChild(bar);
+    v.appendChild(card);
+  }
+  function preqSend(o) {
+    if (!PQ.ph || PQ.phFor !== o.req.id) return;
+    var x = PQ.ph, h;
+    try { h = RC.send('photo-req-fill', { req_id: o.req.id, photo: x.ref }, 'ส่งรูปใหม่ตามที่ขอ'); } catch (e) { toast(e.message); return; }
+    PQ.ph = null; PQ.phFor = null; PQ.sel = null;   // รูปอยู่ในคิวแล้ว (คิวถือรูปไว้เอง) — ห้ามลบ
+    var rid = o.req.id;
+    h.done.then(function (r) { PQ.sent[rid] = 1; paintPreq(); if (r && r.closed) toast('รายการนี้เจ้าของจัดการแล้ว ไม่ต้องส่งรูป', 5000); }, function () { paintPreq(); });
+    toast('เข้าคิวส่งรูปใหม่แล้ว ขอบคุณครับ 🙏', 3500);
+    if (preqOpen().length) renderPreq(); else nav('home');
+    paintPreq();
+  }
+
   /* ---------- เปลี่ยนรูป (งานของตัวเองวันนี้ที่ยังไม่มีราคา · น้ำมันของวันนี้) ---------- */
   var SWAP = null;   // ร่างรูปใหม่ที่ถือไว้ (กันงานล้างรูปลบ)
   function canSwapPhoto(j) { return !j._pending && !j._closing && j.date === today() && !j.priced && !RC.isRef(j.id); }
@@ -1520,12 +1634,14 @@
     else if (k === 'fuel') renderFuel();
     else if (k === 'mine') { var cur = ym(today()); earnGet(Y.m || cur).then(function () { if (S.tab === 'mine') renderMine(); }); renderMine(); }
     else if (k === 'new') paintBusy();
+    else if (k === 'preq') renderPreq();
     else if (k === 'finish') { if (fin) { paintFinHead(); paintStops(); paintEndGeo(); } }
   }
   function repaint() {
     if (!S.on) return;
     if (S.tab === 'home') renderHome();
     else if (S.tab === 'fuel') renderFuel();
+    else if (S.tab === 'preq') renderPreq();
     else if (S.tab === 'finish' && fin) { refreshFin(); paintStops(); paintEndGeo(); }
     else if (S.tab === 'mine' && Y.jobs) jobList($('myJobs'), sorted(Y.jobs).slice(0, mineLimit));
   }
@@ -1617,26 +1733,28 @@
     add(draft.shots); add(uDraft.shots); add(uDraft.odoShots); if (sDraft) add(sDraft.shots);
     Object.keys(FD).forEach(function (k) { add(FD[k].shotsEnd); if (RC.isRef(k)) rf.push(k); });
     if (SWAP && SWAP.id) ph.push(SWAP.id);
+    if (PQ.ph && PQ.ph.id) ph.push(PQ.ph.id);
     if (fin && RC.isRef(fin.id)) rf.push(fin.id);
     if (sDraft && sDraft.job && RC.isRef(sDraft.job.id)) rf.push(sDraft.job.id);
     return { photos: ph, refs: rf };
   };
-  RC.on('queue', function () { if (!S.on) return; if (S.tab === 'home' || S.tab === 'finish' || (S.tab === 'fuel' && !FUEL_SAVING)) repaint(); });
+  RC.on('queue', function () { if (!S.on) return; if (S.tab === 'preq') { paintPreq(); return; } if (S.tab === 'home' || S.tab === 'finish' || (S.tab === 'fuel' && !FUEL_SAVING)) repaint(); });
   RC.on('sent', function (x) { if (x && x.item && x.item.cmd === 'fuel-add' && x.result && x.result.warn) toast('⚠️ ' + x.result.warn, 6000); });
 
   var wired = false;
   window.RCDriver = {
     // rc-app เรียกตอนคนขับเข้าแอป · go = ฟังก์ชันเปลี่ยนหน้าของ rc-app (แท็บ + ซ่อน/โชว์ section)
-    attach: function (o) { if (!wired) { wire(); wired = true; } S.go = o.go; S.retry = o.retry; S.on = true; start(); },
+    attach: function (o) { if (!wired) { wire(); wired = true; } S.go = o.go; S.retry = o.retry; S.on = true; start(); if (window.RCOwner && window.RCOwner.pushMount) window.RCOwner.pushMount($('drvPush'), toast); },
     detach: function () {
       S.on = false; stopAll(); clearInterval(WAIT_TICK);
+      preqDrop(); PQ.list = null; PQ.sel = null; PQ.sent = {}; PQ.err = ''; PQ.tidyAt = 0; PQ.tidyRun = false; PQ.tg++; if ($('preqBar')) $('preqBar').innerHTML = ''; if (window.RCOwner && window.RCOwner.pushUnmount) window.RCOwner.pushUnmount();
       dropShots(draft.shots); draft.shots = []; dropShots(uDraft.shots); dropShots(uDraft.odoShots); uDraft = { shots: [], odoShots: [] };
       if (sDraft) dropShots(sDraft.shots); sDraft = null; Object.keys(FD).forEach(function (k) { dropShots(FD[k].shotsEnd); }); FD = {}; fin = null;
       S.jobs = S.open = null; S.fuels = null; Y.gen++; Y.earn = {}; Y.at = {}; Y.mon = {}; Y.m = null; Y.jobs = null;
     },
     data: function (jobs, open, err) { S.jobs = jobs; S.open = open; S.err = err || null; },
     show: show,
-    tabs: ['home', 'fuel', 'mine', 'new', 'finish', 'stop'],
+    tabs: ['home', 'fuel', 'mine', 'new', 'finish', 'stop', 'preq'],
     wipe: function () { Y.gen++; Y.earn = {}; Y.at = {}; SLIP_IMG = {}; try { $('myWd').innerHTML = ''; $('myTiles').innerHTML = ''; $('yearTable').innerHTML = ''; $('yearTiles').innerHTML = ''; $('foldYearSub').textContent = ''; $('foldJobsSub').textContent = ''; } catch (x) {} lbArr = []; lbSt = [];   /* Codex r3 ข้อ 1: ล้างยอดเบิก/ยอดเงินบนหน้าจอด้วย */ try { if ($('lb').classList.contains('on')) { $('lb').classList.remove('on'); document.body.style.overflow = ''; } $('lbBox').innerHTML = ''; } catch (x) {}   /* Codex r5 ข้อ 1: ลบรูปในกล่องเสมอ แม้ปิดกล่องไปแล้ว */   /* ออกจากระบบ = ล้างรูปสลิปที่จำไว้ + ปิดกล่องดูรูป (Codex r2 ข้อ 6) */ try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('rc_earn_') === 0) localStorage.removeItem(k); }); } catch (x) {}   /* ออกจากระบบ = ล้างยอดเงินที่จำไว้ (Codex r1) */ ['liveBox', 'homeTiles', 'homeJobs', 'fuelTiles', 'fuelList', 'myTiles', 'myJobs', 'yearTiles', 'yearTable', 'finHead', 'stopHead', 'stopList'].forEach(function (id) { if ($(id)) $(id).innerHTML = ''; }); }
   };
 })();

@@ -91,3 +91,17 @@ details.fold[open] > summary{padding:13px 3px}
 .wdcard .wd-f{padding:10px 15px; font-size:13px; color:var(--ink2); background:var(--surface2)}
 .tile.wdleft .v{color:#2e7d32}
 @media (max-width:480px){#yearTable{font-size:12px; letter-spacing:-.02em} #yearTable th,#yearTable td{padding:8px 4px} details.fold[open]{padding:0 4px 10px} details.fold[open] > summary{padding:13px 8px}}
+/* ขอรูปใหม่ (ขั้น 2 · 15 ธ.ค. 69): แถบแดงบางบนหน้าหลักคนขับ — ไม่บังงานที่กำลังทำ */
+.preq-bar { display:flex; align-items:center; gap:12px; width:100%; margin-top:14px; padding:12px 14px; border-radius:14px; border:1.5px solid #b3261e; background:#fde4e1; color:#7a1a14; text-align:left; font:inherit; cursor:pointer; }
+.preq-bar .ic { font-size:26px; line-height:1; }
+.preq-bar .tx { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.preq-bar .tx b { color:#b3261e; font-size:17px; }
+.preq-bar .tx span { font-size:14.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preq-bar .go { font-size:26px; color:#b3261e; }
+.preq-bar.wait { border-color:#0b4f9c; background:#e3effd; color:#0b4f9c; }
+.preq-bar.wait .tx b { color:#0b4f9c; }
+.preq-card { border:2px solid #b3261e; }
+.preq-why { background:#fde4e1; color:#7a1a14; border-radius:12px; padding:10px 12px; margin:10px 0; font-size:15px; line-height:1.5; }
+.preq-old { display:flex; gap:12px; align-items:center; margin:10px 0; }
+.preq-old img, .preq-new img { width:96px; height:96px; object-fit:cover; border-radius:10px; border:1px solid var(--line); cursor:zoom-in; }
+.preq-new img { width:140px; height:140px; border:2px solid var(--ok, #2a7); }

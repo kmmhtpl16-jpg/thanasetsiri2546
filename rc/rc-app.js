@@ -275,8 +275,8 @@
     window.RCDriver.data(JOBS, OPEN, readErr);
     window.RCDriver.show(tab);
   }
-  var DRIVER_TABS = ['home', 'fuel', 'mine', 'new', 'finish', 'stop'];
-  var VIEWS = ['home', 'fuel', 'mine', 'new', 'finish', 'stop', 'wait', 'today', 'jobs', 'ofuel', 'rates', 'month', 'jr', 'set'], OWNER_TABS = ['wait', 'today', 'jobs', 'ofuel', 'rates', 'month', 'jr', 'set'];
+  var DRIVER_TABS = ['home', 'fuel', 'mine', 'new', 'finish', 'stop', 'preq'];
+  var VIEWS = ['home', 'fuel', 'mine', 'new', 'finish', 'stop', 'preq', 'wait', 'today', 'jobs', 'ofuel', 'rates', 'month', 'jr', 'set'], OWNER_TABS = ['wait', 'today', 'jobs', 'ofuel', 'rates', 'month', 'jr', 'set'];
   var driverOn = false, ownerOn = false;
   function detachTabs() {
     if (driverOn) { window.RCDriver.detach(); driverOn = false; }

@@ -280,15 +280,15 @@
   // fail (ไม่บังคับ · Codex PUSH r12): เรียกทุกครั้งที่ไม่ได้เรียก after (ตอบผิด / เน็ตล่ม / เปลี่ยนหน้าไปแล้ว) → ผู้เรียกปลดล็อกของตัวเองตรงจังหวะ ไม่ต้องใช้ตัวจับเวลา · คืน false = ไม่ได้เริ่ม
   function act(cmd, body, okMsg, after, fail) {
     if (O.busy) return false;
-    var g = SET.gen, tok = {}; O.busy = tok; RENDER.set();
+    var g = SET.gen, tok = {}; O.busy = tok; puRender();
     var free = function () { if (O.busy === tok) O.busy = false; };   // ปลดเฉพาะ busy ของคำสั่งนี้
     var nope = function (r) { if (fail) { try { fail(r); } catch (e) {} } };
     RC.call(cmd, body).then(function (r) {
       free(); if (g !== SET.gen) { nope(r); return; }
       // okMsg = null → ให้ after เลือกข้อความเองหลังดูผล (Codex PUSH r6)
       if (r.ok) { if (okMsg) O.toast(okMsg); if (after) after(r); } else { O.toast(r.error || 'ทำไม่สำเร็จ'); nope(r); }
-      RENDER.set();
-    }, function () { free(); nope(null); if (g === SET.gen) { O.toast('ไม่แน่ใจว่าสำเร็จไหม (การเชื่อมต่อขัดข้อง) ตรวจรายการแล้วค่อยลองใหม่'); RENDER.set(); } });
+      puRender();
+    }, function () { free(); nope(null); if (g === SET.gen) { O.toast('ไม่แน่ใจว่าสำเร็จไหม (การเชื่อมต่อขัดข้อง) ตรวจรายการแล้วค่อยลองใหม่'); puRender(); } });
     return true;
   }
   function devRow(d, isPend) {
@@ -316,7 +316,9 @@
   // เจ้าของ: ลงงานใหม่ · มีคนขอเข้าแอป · งานรอใส่ราคา · แอดมิน: ลงงานใหม่อย่างเดียว (10 ธ.ค. 69) · เครื่องผูกกับการล็อกอินนี้ (ออก/ถูกยกเลิกเครื่อง = หยุดเด้งเอง)
   // Codex PUSH r11: lock = กำลังปิด/เปิดอยู่ (ล็อกปุ่มทั้งการ์ดจนจบทุกขั้น ไม่ใช่แค่ช่วงเรียก API)
   // left = endpoint ที่ปิดที่ระบบแล้วแต่ยกเลิกในเบราว์เซอร์ไม่สำเร็จ (จำไว้ในเครื่อง) → ก่อนเปิดใหม่ต้องยกเลิกให้ได้ก่อน ไม่เอากลับมาใช้
-  var PU = { info: null, sub: null, reg: null, err: '', gen: 0, lock: false };
+  var PU = { info: null, sub: null, reg: null, err: '', gen: 0, lock: false, host: null };
+  // ขั้น 2 ขอรูปใหม่ (15 ธ.ค. 69): หน้าหลักคนขับฝังการ์ดนี้ (PU.host) — ใช้โค้ดเปิด/ปิด/ทดสอบชุดเดียวกับเจ้าของ · ตัวกลางเก็บเครื่องคนขับแยก (rc_push_ddev)
+  function puRender() { if (PU.host) { PU.host.textContent = ''; PU.host.appendChild(pushCard()); return; } RENDER.set(); }
   var LEFT_KEY = 'rc_push_left';
   function leftGet() { try { return localStorage.getItem(LEFT_KEY) || ''; } catch (e) { return ''; } }
   function leftSet(v) { try { if (v) localStorage.setItem(LEFT_KEY, v); else localStorage.removeItem(LEFT_KEY); } catch (e) {} }
@@ -337,17 +339,17 @@
   // คืน 'same' | 'diff' | 'unknown' (เบราว์เซอร์ไม่บอกกุญแจ) · Codex PUSH r3: ไม่เดาว่าตรง
   function keyState(sub, key) { try { var k = sub && sub.options && sub.options.applicationServerKey; if (!k) return 'unknown'; return b64(k) === key ? 'same' : 'diff'; } catch (e) { return 'unknown'; } }
   function loadPush() {
-    if (!isStaff() || !pushSupported() || iosNeedsHome()) { RENDER.set(); return; }
+    if (!(isStaff() || PU.host) || !pushSupported() || iosNeedsHome()) { puRender(); return; }
     var g = ++PU.gen;
     navigator.serviceWorker.register('rc-sw.js', { scope: './' }).then(function (reg) { PU.reg = reg; return reg.pushManager.getSubscription(); }).then(function (sub) {
       if (g !== PU.gen) return; PU.sub = sub;
-      return RC.read('push-info', sub ? { endpoint: sub.endpoint } : {}).then(function (r) { if (g !== PU.gen) return; PU.info = r.ok ? r : null; if (r.ok && r.mine && typeof r.dev === 'string' && !PU.lock) devSet(r.dev); else if (r.ok && !r.mine) devClear(); PU.err = r.ok ? '' : (r.error || 'อ่านสถานะแจ้งเตือนไม่ได้'); RENDER.set(); });
-    }).catch(function () { if (g === PU.gen) { PU.err = 'เปิดตัวรับแจ้งเตือนในเครื่องนี้ไม่ได้'; RENDER.set(); } });
+      return RC.read('push-info', sub ? { endpoint: sub.endpoint } : {}).then(function (r) { if (g !== PU.gen) return; PU.info = r.ok ? r : null; if (r.ok && r.mine && typeof r.dev === 'string' && !PU.lock) devSet(r.dev); else if (r.ok && !r.mine) devClear(); PU.err = r.ok ? '' : (r.error || 'อ่านสถานะแจ้งเตือนไม่ได้'); puRender(); });
+    }).catch(function () { if (g === PU.gen) { PU.err = 'เปิดตัวรับแจ้งเตือนในเครื่องนี้ไม่ได้'; puRender(); } });
   }
   function pushOn() {
     if (!PU.reg || !PU.info || !PU.info.key || PU.lock || O.busy) return;
-    PU.lock = true; RENDER.set();
-    var unlock = function () { PU.lock = false; RENDER.set(); };
+    PU.lock = true; puRender();
+    var unlock = function () { PU.lock = false; puRender(); };
     var hop = '';   // Codex PUSH r18: รหัสการจองจาก op hold (ส่งคู่กับ add ถ้าสมัครได้ endpoint เดิม)
     // ต้องขออนุญาตในจังหวะที่กดปุ่ม (iPhone บังคับ)
     Notification.requestPermission().then(function (perm) {
@@ -386,7 +388,7 @@
   function pushOff() {
     var sub = PU.sub; if (!sub || PU.lock || O.busy) return;
     PU.lock = true;   // Codex PUSH r11: ล็อกปุ่มเปิด/ทดสอบ/ปิด จนยกเลิกในเบราว์เซอร์เสร็จ (เปิดกลับแทรกกลางทางไม่ได้)
-    var unlock = function () { PU.lock = false; RENDER.set(); };
+    var unlock = function () { PU.lock = false; puRender(); };
     // Codex PUSH r7–r11: (1) เซิร์ฟเวอร์ปิดทะเบียน + จอง endpoint นี้ให้ล็อกอินนี้ 10 นาที (ล็อกอินอื่นสมัครทับไม่ได้ · off:true = ยังเป็นของล็อกอินนี้)
     // (2) ยกเลิก subscription ในเบราว์เซอร์ภายในช่วงจอง → ข้อความที่ค้างที่ผู้ให้บริการถูกทิ้ง ไม่เด้งหลังปิด · off:false = ไม่ใช่ของล็อกอินนี้ ไม่ยกเลิกอะไร
     // Codex PUSH r12: จำ endpoint เป็น "ค้าง" ก่อนเรียก del เลย (คำตอบ del หาย/เน็ตล่ม = ยังจำไว้ → กดเปิดครั้งหน้าจะยกเลิกของเดิมก่อน ไม่เอากลับมาใช้)
@@ -407,7 +409,7 @@
   }
   function pushCard() {
     var c = el('div', { cls: 'card pad', style: 'margin-bottom:12px' }, [el('h3', { text: '🔔 แจ้งเตือนเด้งเครื่องนี้' }),
-      el('p', { cls: 'hint', text: (isOwner() ? 'เด้งเมื่อคนขับลงงานใหม่ · มีคนขอเข้าแอป · มีงานรอใส่ราคา' : 'เด้งเมื่อคนขับลงงานใหม่') + ' · บนจอล็อกขึ้นชื่อคนขับ ไม่มียอดเงิน' })]);
+      el('p', { cls: 'hint', text: PU.host ? 'เด้งเตือนเมื่อเจ้าของ/แอดมินขอรูปใหม่ — รู้ทันทีโดยไม่ต้องเปิดแอปเช็ก (กดเปิดครั้งเดียวต่อเครื่อง)' : (isOwner() ? 'เด้งเมื่อคนขับลงงานใหม่ · มีคนขอเข้าแอป · มีงานรอใส่ราคา' : 'เด้งเมื่อคนขับลงงานใหม่') + ' · บนจอล็อกขึ้นชื่อคนขับ ไม่มียอดเงิน' })]);
     if (!pushSupported()) { c.appendChild(el('p', { cls: 'rc-muted', text: 'เบราว์เซอร์นี้รับแจ้งเตือนไม่ได้ (iPhone ต้อง iOS 16.4 ขึ้นไป)' })); return c; }
     if (iosNeedsHome()) { c.appendChild(el('p', { cls: 'rc-muted', text: 'iPhone: กดปุ่มแชร์ ⬆️ → "เพิ่มไปยังหน้าจอโฮม" แล้วเปิดแอปจากไอคอนค่าเที่ยว (ต้องล็อกอินในไอคอนนั้นอีกครั้ง) จึงจะเปิดแจ้งเตือนได้' })); return c; }
     if (PU.err) { c.appendChild(el('p', { cls: 'rc-muted', text: PU.err })); }
@@ -556,6 +558,9 @@
     // ออกจากแท็บตั้งค่า = ลบ PIN ที่แสดงอยู่ทันที + คำตอบที่ค้างของหน้าตั้งค่าเดิมถูกทิ้ง
     show: function (k) { if (k === 'month' && window.RCOwnerMonth) window.RCOwnerMonth.refresh(); if (k === 'set') { loadPending(); loadPush(); if (SET.empOpen) loadJoin(); } else { SET.pin = null; SET.focus = null; SET.gen++; SET.joinGen++; SET.join = null; if (O.hosts.set) O.hosts.set.textContent = ''; } if (RENDER[k]) RENDER[k](); },
     focusReq: focusReq,
+    // หน้าหลักคนขับ (ขั้น 2): ฝังการ์ดแจ้งเตือนเครื่องนี้ · ออกจากระบบ = ถอด
+    pushMount: function (host, toast) { if (!host) return; PU.host = host; if (toast) O.toast = toast; PU.gen++; puRender(); loadPush(); },
+    pushUnmount: function () { if (PU.host) PU.host.textContent = ''; PU.host = null; PU.gen++; PU.info = null; PU.sub = null; PU.err = ''; },
     busy: function () { return !!(O.formOpen || O.busy || SET.pin || SET.add || SET.editing || PU.lock); },   // มีงานค้างบนจอ = ไม่กระโดดหนี
     detach: function () { stop(); SET.focus = null; SET.joinGen++; SET.join = null; SET.empOpen = false; SET.restOpen = false; if (window.RCOwnerJobs) window.RCOwnerJobs.reset(); if (window.RCOwnerFuel) window.RCOwnerFuel.reset(); if (window.RCOwnerConfig) window.RCOwnerConfig.reset(); if (window.RCOwnerMonth) window.RCOwnerMonth.reset(); if (window.RCOwnerMatch) window.RCOwnerMatch.reset(); SET.gen++; PU.gen++; PU.info = null; PU.sub = null; PU.err = ''; if (O.hosts.set) O.hosts.set.textContent = ''; O.hosts = {}; SET.pin = null; O.drafts = {}; SET.pending = null; SET.devs = {}; O.open = null; O.busy = false; O.formOpen = false; }
   };

@@ -87,6 +87,7 @@
   <div class="wrap">
     <!-- หน้าคนขับ: หน้าตาเดียวกับแอปเดิม (คุณหลิงเคาะ 9 ธ.ค. 69 "ทำหน้าตาเหมือนเดิมทุกหน้า") · สคริปต์ใน rc-driver.js · ไม่มีปุ่มผูกเครื่อง LINE แล้ว -->
     <section id="v-home" class="view">
+      <div id="preqBar"></div>
       <div id="liveBox" style="margin-top:18px"></div>
       <button class="btn primary big block hidden" id="btnNew" style="margin-top:14px">＋ เริ่มงานใหม่</button>
       <!-- 4 ปุ่มเริ่มงาน (2 พ.ย. 2569 — เจ้าของสั่ง แทนปุ่มเริ่มงานใหม่ปุ่มเดียว) · รับสินค้าที่โรงโม่ = ถามเรื่องรอคิว -->
@@ -94,6 +95,7 @@
       <div class="sec-title">งานวันนี้ · <span id="todayLabel" class="num"></span></div>
       <div class="tiles" id="homeTiles"></div>
       <div class="card" id="homeJobs" style="margin-top:12px"></div>
+      <div id="drvPush" style="margin-top:16px"></div>
       <div class="card pad" style="margin-top:16px; text-align:center">
         <a class="btn block" href="help-driver.html" target="_blank" rel="noopener"
            style="display:block; text-decoration:none; font-size:18px">📖 คู่มือใช้งาน (ตัวหนังสือใหญ่ อ่านง่าย)</a>
@@ -420,6 +422,7 @@
       <div class="tiles" id="fuelTiles"></div>
       <div class="card" id="fuelList" style="margin-top:12px"></div>
     </section>
+    <section id="v-preq" class="view hidden"></section>
     <section id="v-wait" class="view hidden"></section>
     <section id="v-today" class="view hidden"></section>
     <section id="v-jobs" class="view hidden"></section>
