@@ -509,6 +509,27 @@
       return pPut(rec).catch(function () {}).then(function () { return new Blob([buf], { type: rec.type || 'image/jpeg' }); });
     }, function () { throw bad(); });
   }
+  // ลายนิ้วมือรูป dHash 64 บิต (15 ธ.ค. 69 กันรูปซ้ำ): ย่อเหลือ 9×8 ขาวดำ เทียบช่องติดกัน → 16 ตัวอักษร hex
+  // ตัวช่วยเท่านั้น (ตัวกลางเทียบ md5 ของไฟล์เองอีกชั้น) · คิดไม่ได้ = ไม่ส่ง (อัปรูปได้ตามปกติ)
+  function dhash(src) {
+    try {
+      // ย่อเป็น 90×80 ก่อน แล้วเฉลี่ยช่องละ 10×10 → 9×8 (ย่อทีเดียวถึง 9×8 แต่ละเบราว์เซอร์สุ่มจุดต่างกัน ลายนิ้วมือจะไม่นิ่ง)
+      var c = document.createElement('canvas'); c.width = 90; c.height = 80;
+      var g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, 90, 80);
+      var d = g.getImageData(0, 0, 90, 80).data, L = [], h = '', nib = 0, n = 0;
+      for (var by = 0; by < 8; by++) for (var bx = 0; bx < 9; bx++) {
+        var t = 0;
+        for (var yy = 0; yy < 10; yy++) for (var xx = 0; xx < 10; xx++) { var k = ((by * 10 + yy) * 90 + bx * 10 + xx) * 4; t += d[k] * 299 + d[k + 1] * 587 + d[k + 2] * 114; }
+        L.push(t);
+      }
+      for (var y = 0; y < 8; y++) for (var x = 0; x < 8; x++) {
+        var a = L[y * 9 + x], b = L[y * 9 + x + 1];
+        nib = (nib << 1) | (a > b ? 1 : 0); n++;
+        if (n === 4) { h += nib.toString(16); nib = 0; n = 0; }
+      }
+      return /^[0-9a-f]{16}$/.test(h) ? h : null;
+    } catch (e) { return null; }
+  }
   function shrink(file) {
     var pf = IMGQ[RC.imgq] || IMGQ['ประหยัด'];
     return new Promise(function (res, rej) {
@@ -517,7 +538,8 @@
         var s = Math.min(1, pf.max / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
         c.width = Math.max(1, Math.round(im.naturalWidth * s)); c.height = Math.max(1, Math.round(im.naturalHeight * s));
         c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
-        c.toBlob(function (b) { if (b && b.size > 0 && b.size <= 2 * 1024 * 1024) res(b); else rej(new Error('ย่อรูปไม่ได้ หรือรูปใหญ่เกิน 2 MB')); }, 'image/jpeg', pf.q);
+        var dh = dhash(c);
+        c.toBlob(function (b) { if (b && b.size > 0 && b.size <= 2 * 1024 * 1024) { if (dh) b.__dh = dh; res(b); } else rej(new Error('ย่อรูปไม่ได้ หรือรูปใหญ่เกิน 2 MB')); }, 'image/jpeg', pf.q);
       };
       im.onerror = function () { URL.revokeObjectURL(url); rej(new Error('ไฟล์นี้ไม่ใช่รูป')); };
       im.src = url;
@@ -528,6 +550,7 @@
     if (!RC.me) return Promise.reject(new Error('ยังไม่ได้เข้าสู่ระบบ'));
     return shrink(file).then(function (blob) { return toBuf(blob).then(function (buf) { if (!(buf instanceof ArrayBuffer) || !buf.byteLength) throw new Error('เก็บรูปในเครื่องไม่ได้ ลองถ่ายใหม่'); return { blob: blob, buf: buf }; }); }).then(function (x) {
       var blob = x.blob, rec = { id: 'p' + Date.now().toString(36) + randHex(6), emp: RC.me.emp, buf: x.buf, type: 'image/jpeg', at: Date.now(), slotOp: newOpId(), slot: null, path: null, uploaded: false };
+      if (blob && typeof blob.__dh === 'string') rec.dh = blob.__dh;
       return pPut(rec).then(function () { return { id: rec.id, ref: '@photo:' + rec.id, url: URL.createObjectURL(blob) }; });
     });
   };
@@ -545,7 +568,7 @@
       if (rec.uploaded && rec.path) return rec.path;
       return recData(rec).then(function (data) {
       var slotP = rec.slot && Date.parse(rec.slot.expires_at) > Date.now() + 60000 ? Promise.resolve(rec.slot)
-        : post('/api/rc/photo-slot', { opId: rec.slotOp, ext: 'jpg' }, token).then(function (r) {
+        : post('/api/rc/photo-slot', rec.dh ? { opId: rec.slotOp, ext: 'jpg', dh: rec.dh } : { opId: rec.slotOp, ext: 'jpg' }, token).then(function (r) {
           if (!r.ok) {
             if (r.code === 'limit' || r.code === 'field' || r.code === 'forbidden') throw photoErr(r.code, 'ขอช่องอัปรูปไม่ได้: ' + (r.error || ''));
             throw photoErr(r.code === 'offline' ? 'offline' : 'retry', r.error || 'ขอช่องอัปรูปไม่ได้');

@@ -42,6 +42,8 @@ function lgListen(onFirst, onFail, serverOnly) {
     LG.unsub.push(db.collection(name).onSnapshot(MO, function (s) { if (!take(s)) return; D()[k] = lgDocs(s); fire(k); }, err(th)));
   };
   col('rc_employees', 'emp', 'พนักงาน'); col('rc_jobs', 'jobs', 'งาน'); col('rc_fuel', 'fuel', 'น้ำมัน'); col('rc_job_stops', 'stops', 'จุดแวะ');
+  LG.unsub.push(db.collection('rc_photos').where('dup_on', '==', true).onSnapshot(MO, function (s) { if (gen !== LG.gen) return; dupTake(lgDocs(s)); },
+    function () { if (gen !== LG.gen) return; dupTake([]); toast('อ่านคำเตือนรูปซ้ำไม่ได้ — ป้ายรูปซ้ำจะไม่ขึ้นจนกว่ารีเฟรชหน้า', 6000); }));
   LG.unsub.push(db.collection('rc_photos').where('deg', 'in', [90, 180, 270]).onSnapshot(MO, function (s) { if (!take(s)) return; D().rot = lgDocs(s); fire('rot'); },
     function (e) { if (gen !== LG.gen) return; if (serverOnly && !done) return err('มุมหมุนรูป')(e);   // โหมดรอเซิร์ฟเวอร์: ต้องได้ครบ ไม่งั้นล้ม
       if (!seen.rot) { D().rot = (LG.d.rot || []).slice(); fire('rot'); } toast('อ่านมุมหมุนรูปไม่ได้ — รูปอาจแสดงไม่หมุน (รีเฟรชหน้าเพื่อลองใหม่)', 6000); }));
@@ -3296,6 +3298,45 @@ function fixBadges(j, host, card, S){
   }
   return !!msg;
 }
+/* =============== กันรูปซ้ำ (15 ธ.ค. 69 · คุณหลิงเลือก "ทำทั้ง 2 อย่าง") ===============
+   ตัวกลางเทียบตอนผูกรูป (md5 ของไฟล์ = ซ้ำเป๊ะ · ลายนิ้วมือ dHash = รูปเดิมที่ถูกย่อ/บีบอัดใหม่) แล้วติดธง dup_on บน rc_photos
+   หน้านี้แค่แสดงป้ายแดงให้เจ้าของ/แอดมิน · ไม่บล็อก ไม่หักเงิน · "ไม่ซ้ำ ปล่อยผ่าน" = คำสั่ง photo-dup-ok */
+var DUPS={}, DUP_T=null;
+function dupTake(docs){
+  var m={}; (docs||[]).forEach(function(d){ if(d && d.dup_on===true && typeof d.photo==="string" && d.dup && Array.isArray(d.dup["with"])) m[d.photo]=d.dup["with"]; });
+  if(JSON.stringify(m)===JSON.stringify(DUPS)) return;
+  DUPS=m; clearTimeout(DUP_T);
+  DUP_T=setTimeout(function again(){ if(typeof lgBusyUi==="function" && lgBusyUi()){ DUP_T=setTimeout(again,1500); return; } try{ render(); }catch(e){} },300);
+}
+function dupOther(w){
+  var pick=function(arr,id){ return (arr||[]).filter(function(p){ return p.indexOf("/"+id+".")>0; })[0]||null; };
+  if(w.tbl==="jobs"){ var j=find(DB.job,w.row); if(!j) return {label:"งานที่ลบไปแล้ว", path:null};
+    return {label:"งาน "+fmtDate(j.date)+" "+jobTitle(j)+" ("+emp(j.emp).name+")", path:pick(j._ps.concat(j._pe),w.id)}; }
+  if(w.tbl==="fuel"){ var f=find(DB.fuel,w.row); if(!f) return {label:"รายการน้ำมันที่ลบไปแล้ว", path:null};
+    return {label:"น้ำมัน "+fmtDate(f.date)+" ("+emp(f.emp).name+")", path:pick(f._pr.concat(f._po),w.id)}; }
+  if(w.tbl==="job_stops"){ var t=find(DB.stop||[],w.row), jj=t?find(DB.job,t.job):null;
+    return {label:jj?"จุดแวะของงาน "+fmtDate(jj.date)+" "+jobTitle(jj)+" ("+emp(jj.emp).name+")":"จุดแวะที่ลบไปแล้ว", path:t?pick(t._p,w.id):null}; }
+  return {label:"รายการอื่น", path:null};
+}
+function dupBadge(paths, host){
+  if(!isStaff(me)) return;
+  (paths||[]).forEach(function(p){
+    var ws=DUPS[p]; if(!ws || !ws.length) return;
+    var w=ws[0], o=dupOther(w);
+    var box=document.createElement("div"); box.className="aif dup";
+    var t=document.createElement("span");
+    t.innerHTML='🚫 <b>'+(w.kind==="same"?"รูปซ้ำ!":"รูปคล้ายกันมาก")+'</b> <span class="s">'+(w.kind==="same"?"รูปเดียวกับ ":"คล้ายรูปของ ")+esc(o.label)+(ws.length>1?" และอีก "+(ws.length-1)+" รายการ":"")+'</span>';
+    box.appendChild(t);
+    var mine=signFill([p])[0], his=o.path?signFill([o.path])[0]:null;
+    if(mine && his){ var cb=document.createElement("button"); cb.type="button"; cb.textContent="ดูเทียบ 2 รูป"; cb.onclick=function(){ zoom([mine,his],0); }; box.appendChild(cb); }
+    var ok=document.createElement("button"); ok.type="button"; ok.textContent="ไม่ซ้ำ ปล่อยผ่าน";
+    ok.onclick=function(){ ok.disabled=true;
+      lgCmd("photo-dup-ok",{photo:p},"ปล่อยผ่านรูปซ้ำ").then(function(){ delete DUPS[p]; box.remove(); toast("รับทราบ ไม่เตือนรูปนี้อีก"); },
+        function(e){ ok.disabled=false; toast("บันทึกไม่ได้: "+((e&&e.message)||"")); }); };
+    box.appendChild(ok);
+    host.appendChild(box);
+  });
+}
 var SUSP_ONLY=false;
 function jobList(host,list,showEmp){
   host.innerHTML="";
@@ -3336,6 +3377,7 @@ function jobList(host,list,showEmp){
         (j.status==="active"?'<span class="pill live"><i class="dot"></i> กำลังทำงาน</span>':'') +
       '</div>';
     var isSus=fixBadges(j, body, row, SUS);
+    var dp=j._ps.concat(j._pe); stopsOf(j).forEach(function(t){ dp=dp.concat(t._p||[]); }); dupBadge(dp, body);
     var amt=document.createElement("div");
     if(j.status==="active"){ amt.className="amt"; amt.textContent="—"; }
     else if(!j.priced){ amt.className="amt wait"; amt.textContent="รอเจ้าของใส่ราคา"; }
@@ -7371,6 +7413,7 @@ function fuelList(host,list,showEmp){
       '</div>';
     var amt=document.createElement("div"); amt.className="amt"; amt.textContent=baht(f.amount);
     row.appendChild(body); row.appendChild(amt); host.appendChild(row);
+    dupBadge((f._pr||[]).concat(f._po||[]), body);
     /* ปุ่ม แก้รายการ · ลบ · เปลี่ยนรูป อยู่บรรทัดเดียวกันใต้การ์ด (20 ต.ค. 2569 — เจ้าของขอ) */
     var fbar=document.createElement("div"); fbar.className="fbar"; body.appendChild(fbar);
     if(canFixTruck(f)) fbar.appendChild(fixTruckBtn(f, body));
