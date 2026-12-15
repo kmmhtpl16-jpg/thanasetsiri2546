@@ -7,7 +7,7 @@ import { COMMANDS as JOB_COMMANDS } from '../../_lib/rc-jobs.js';
 import { FUEL_COMMANDS } from '../../_lib/rc-fuel.js';
 import { ADMIN_COMMANDS } from '../../_lib/rc-admin.js';
 import { USER_COMMANDS, rcUserExists, rcRevoke } from '../../_lib/rc-login.js';
-import { PHOTO_COMMANDS } from '../../_lib/rc-photos.js';
+import { PHOTO_COMMANDS, dupAfter } from '../../_lib/rc-photos.js';
 import { CONFIG_COMMANDS } from '../../_lib/rc-config.js';
 import { MATCH_COMMANDS } from '../../_lib/rc-match.js';
 import { PUSH_COMMANDS, pushKick } from '../../_lib/rc-push.js';
@@ -29,7 +29,9 @@ export async function onRequestPost(context) {
     const op = cmd.readOnly ? null : await opPath(t.uid, cmdName, body.opId);
     const payload = Object.assign({}, body); delete payload.opId;
     const ph = cmd.readOnly ? null : await payloadHash(payload);
+    let dupQ = null, dupAt = 0;   // กันรูปซ้ำ: คิวรูปที่ผูกในคำสั่งนี้ (รอบธุรกรรมสุดท้ายเท่านั้น) → ทำหลัง commit
     const result = await withTx5(env, async function (tx) {
+      dupQ = null; dupAt = 0;   // ทุกรอบเริ่มใหม่ (รอบที่จบด้วย replay = ไม่มีคิว · Codex r2)
       const nowMs = Date.now(), now = new Date(nowMs).toISOString();
       const paths = Array.from(new Set(actorPaths(t).concat(op ? [op] : [], cmd.readOnly ? [] : ['rc_config/freeze'], cmd.paths(payload, t))));   // ตัดซ้ำ (เช่น เจ้าของยกเลิกเครื่องตัวเอง)
       const docs = await tGet(env, tx, paths);
@@ -40,6 +42,7 @@ export async function onRequestPost(context) {
       const ctx = { env: env, tx: tx, actor: actor, now: now, nowMs: nowMs, docs: docs, opHash: op ? op.split('/')[1] : 'readonly' };
       ctx.cfg = cmd.noCfg ? null : cfgFrom(docs);
       const r = await cmd.run(ctx, payload);
+      dupQ = ctx._dupQ && ctx._dupQ.length ? ctx._dupQ : null; dupAt = nowMs;
       if (cmd.readOnly) { if (r.writes.length) throw new Error('readOnly command wrote'); return { writes: [], result: r.result }; }
       // ผลที่เก็บไว้ตอบส่งซ้ำ: คำสั่งที่คืนค่าลับ (เช่น PIN ใหม่) เก็บเฉพาะฉบับตัดค่าลับ
       const extra = [];
@@ -92,6 +95,8 @@ export async function onRequestPost(context) {
       const ids = result.push_ids; delete result.push_ids;
       if (!result.replay) { const pk = pushKick(env, ids).catch(function () {}); if (typeof context.waitUntil === 'function') context.waitUntil(pk); else await pk; }
     }
+    // หลัง commit: เช็กรูปซ้ำ (ล้ม = ไม่มีป้าย ไม่กระทบผลคำสั่ง) · ทำซ้ำได้ (รูปที่อยู่ในดัชนีแล้ว = ข้าม) · คำสั่งส่งซ้ำจากเครื่อง = ไม่มีคิว
+    if (dupQ) { try { const dp = dupAfter(env, dupQ, dupAt); if (typeof context.waitUntil === 'function') context.waitUntil(dp); else await dp; } catch (e) {} }
     return json(Object.assign({ ok: true }, result), 200);
   } catch (e) {
     if (e instanceof Reject) return json({ ok: false, code: e.code, error: e.message, extra: e.extra || undefined }, STATUS[e.code] || 400);
