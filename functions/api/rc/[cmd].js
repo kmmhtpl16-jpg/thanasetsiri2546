@@ -11,7 +11,8 @@ import { PHOTO_COMMANDS, dupAfter } from '../../_lib/rc-photos.js';
 import { CONFIG_COMMANDS } from '../../_lib/rc-config.js';
 import { MATCH_COMMANDS } from '../../_lib/rc-match.js';
 import { PUSH_COMMANDS, pushKick } from '../../_lib/rc-push.js';
-const COMMANDS = Object.assign(Object.create(null), JOB_COMMANDS, FUEL_COMMANDS, ADMIN_COMMANDS, USER_COMMANDS, PHOTO_COMMANDS, CONFIG_COMMANDS, MATCH_COMMANDS, PUSH_COMMANDS);
+import { AI_COMMANDS } from '../../_lib/rc-ai.js';   // 15 ธ.ค. 69 ขั้น 3 AI อ่านรูป: ai-info / ai-set / photo-ai-ok
+const COMMANDS = Object.assign(Object.create(null), JOB_COMMANDS, FUEL_COMMANDS, ADMIN_COMMANDS, USER_COMMANDS, PHOTO_COMMANDS, CONFIG_COMMANDS, MATCH_COMMANDS, PUSH_COMMANDS, AI_COMMANDS);
 
 const STATUS = { frozen: 423, odo: 409, auth: 401, session: 401, inactive: 403, forbidden: 403, origin: 403, method: 405, not_found: 404, conflict: 409, op_conflict: 409, dup_active: 409, state: 409, limit: 409, retry: 503 };
 
