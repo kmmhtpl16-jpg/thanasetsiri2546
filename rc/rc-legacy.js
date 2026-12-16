@@ -58,7 +58,8 @@ function lgBusyUi() {
   var a = document.activeElement;
   if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return true;
   var v = document.querySelector('.view:not(.hidden)');
-  return !!(v && v.querySelector('.jobedit:not(.hidden)')) || !!document.querySelector('#lbBox:not(.hidden)') || LG_SYNCING || LG_CMDN > 0;
+  return !!(v && v.querySelector('.jobedit:not(.hidden)')) || !!document.querySelector('#lb.on, #ask.on') ||   /* กล่องดูรูป/กล่องถามเปิดอยู่ (เดิม #lbBox:not(.hidden) = จริงตลอด → ข้อมูลใหม่ไม่วาดจนกด F5 · แก้ 16 ธ.ค. 69) */
+    LG_SYNCING || LG_CMDN > 0;
 }
 function lgChanged() {
   if (LG_T) clearTimeout(LG_T);
