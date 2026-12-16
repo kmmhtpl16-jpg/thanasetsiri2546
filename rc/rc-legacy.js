@@ -363,6 +363,79 @@ function lgQueueGuard(boot) {
   if (LG_QW && !q.wait) { LG_QW = false; lgRevert(lgBatchMsg()); return; }
   if (boot && lgBatchGet()) lgRevert(lgBatchMsg());   // ชุดค้างจากครั้งก่อน (คิวว่างแล้ว) = บังคับรับทราบ
 }
+/* ===== 16 ธ.ค. 69 คุณหลิง: "เปิดหน้าแอปมา วันนี้มีวิ่งงาน แต่ขึ้น 0 ต้องกด F5" =====
+   ต้นเหตุ: เปิดแอปใหม่ = โชว์ข้อมูลที่จำในเครื่อง (cache) ก่อน · ถ้าตัวรับข้อมูลสดไม่ได้ของใหม่มา หน้าจอค้างของเก่า
+   แก้: เปิดแอป / กลับมาหลังพัก ≥5 นาที = ถามงานเมื่อวาน–วันนี้จากเซิร์ฟเวอร์ตรง ๆ เทียบกับในเครื่อง
+        ไม่ตรง = ดึงใหม่ทั้งชุด (lgRefetch ตัวเดียวกับหลังบันทึก) · เช็กไม่ได้ = ป้ายเตือน + ปุ่มโหลดใหม่
+   ไม่เขียนข้อมูลใด ๆ · ระหว่างบันทึก/กำลังกรอก = รอจนว่าง */
+var LG_FR = { on: false, busy: false, hidAt: 0, tries: 0, seq: 0 };
+function lgStable(v) {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (Array.isArray(v)) return '[' + v.map(lgStable).join(',') + ']';
+  return '{' + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ':' + lgStable(v[k]); }).join(',') + '}';
+}
+function lgFreshPill(state) {
+  var d = document.getElementById('lgFresh');
+  if (!state) { if (d) d.style.display = 'none'; return; }
+  if (!d) {
+    d = document.createElement('div'); d.id = 'lgFresh'; d.setAttribute('role', 'status');
+    d.style.cssText = 'position:fixed;left:0;right:0;margin:0 auto;width:max-content;bottom:calc(14px + env(safe-area-inset-bottom));z-index:9998;max-width:92vw;background:#fff;border:1px solid #d9cfbf;border-radius:999px;padding:7px 14px;font-size:14px;line-height:1.4;box-shadow:0 4px 16px rgba(0,0,0,.12);display:flex;align-items:center;gap:10px';
+    document.body.appendChild(d);
+  }
+  d.style.display = 'flex'; d.innerHTML = '';
+  var t = document.createElement('span');
+  t.textContent = state === 'busy' ? '⏳ กำลังเช็กข้อมูลล่าสุด…' : '⚠️ เช็กข้อมูลล่าสุดไม่ได้ (เน็ต?) — ตัวเลขอาจยังไม่ใช่ล่าสุด';
+  d.appendChild(t);
+  if (state === 'fail') {
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm'; b.textContent = 'โหลดใหม่';
+    b.onclick = function () { location.reload(); }; d.appendChild(b);
+  }
+}
+function lgFreshCheck() {
+  if (!LG_FR.on || LG_FR.busy) return;
+  if (LG_SYNCING || LG_CMDN > 0 || LG_LOCKED || lgBusyUi()) {   // กำลังบันทึก/กรอก = รอ (สูงสุด ~1 นาที)
+    if (++LG_FR.tries <= 30) setTimeout(lgFreshCheck, 2000); else { LG_FR.tries = 0; lgFreshPill('fail'); }
+    return;
+  }
+  LG_FR.tries = 0; LG_FR.busy = true; var my = ++LG_FR.seq; lgFreshPill('busy');
+  var to = today(), from = shift(to, -1), gen = LG.gen, q;
+  try { q = RC.db().collection('rc_jobs').where('job_date', '>=', from).where('job_date', '<=', to).get({ source: 'server' }); }
+  catch (e) { q = Promise.reject(e); }   // เริ่มถามไม่ได้ = ป้ายเตือน (ไม่ค้าง busy)
+  var tmo = new Promise(function (res, rej) { setTimeout(function () { rej(new Error('หมดเวลา')); }, 12000); });
+  var end = function (pill) { if (my !== LG_FR.seq) return; LG_FR.busy = false; lgFreshPill(pill); };
+  var later = function () { end(''); setTimeout(lgFreshCheck, 2000); };   // ระหว่างถาม เริ่มกรอก/บันทึก = ถามใหม่ตอนว่าง (ไม่ถือว่าตัวบันทึกดึงให้แล้ว)
+  Promise.race([q, tmo]).then(function (s) {
+    if (my !== LG_FR.seq) return;
+    if (gen !== LG.gen) return end('');   // ระหว่างถาม มีการดึงใหม่ทั้งชุดไปแล้ว (เช่น หลังบันทึก) = ใช้ของนั้น
+    var srv = {}, loc = {}, same;
+    try {
+    s.docs.forEach(function (d) { var o = {}, x = d.data(); Object.keys(x).forEach(function (k) { if (k !== 'id') o[k] = x[k]; }); srv[d.id] = lgStable(o); });
+    (LG.d.jobs || []).forEach(function (j) { var jd = String(j.job_date || ''); if (jd >= from && jd <= to) { var o = {}; Object.keys(j).forEach(function (k) { if (k !== 'id') o[k] = j[k]; }); loc[j.id] = lgStable(o); } });
+    var ks = Object.keys(srv);
+    same = ks.length === Object.keys(loc).length && ks.every(function (k) { return loc[k] === srv[k]; });
+    } catch (e) { return end('fail'); }
+    if (same) return end('');
+    if (LG_SYNCING || LG_CMDN > 0 || LG_LOCKED || lgBusyUi()) return later();
+    LG_SYNCING = true; syncBadge('busy'); lgLock('มีข้อมูลใหม่ในระบบ — กำลังดึงข้อมูลล่าสุด…');
+    return lgRefetch().then(function () { return bootstrap(); }).then(function () {
+      var drew = false;
+      try { buildTabs(); render(); syncBadge('ok'); drew = true; } catch (e) {}
+      LG_SYNCING = false; lgUnlock(); end(drew ? '' : 'fail');   // วาดพัง = ปลดล็อก + ป้ายเตือนปุ่มโหลดใหม่
+      if (LG.dirty) setTimeout(lgChanged, 0);
+    }, function () {   // ตัวรับข้อมูลถูกปิดไปแล้ว = ต้องรีเฟรช (แบบเดียวกับหลังบันทึก)
+      end(''); syncBadge('bad'); lgLock('ดึงข้อมูลล่าสุดจากระบบไม่ได้ (เน็ต?) — กดรีเฟรชหน้า', [lgReloadBtn()]);
+    });
+  }, function () { end('fail'); });
+}
+function lgFreshOn() {
+  if (LG_FR.on) return; LG_FR.on = true;
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { LG_FR.hidAt = Date.now(); return; }
+    if (LG_FR.hidAt && Date.now() - LG_FR.hidAt >= 5 * 60 * 1000) { LG_FR.hidAt = 0; lgFreshCheck(); }
+  });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) lgFreshCheck(); });   // กลับจากหน้าอื่นด้วยปุ่มย้อน (หน้าที่เก็บไว้)
+  setTimeout(lgFreshCheck, 800);   // เปิดแอป: ให้คิวค้าง (lgQueueGuard) เริ่มก่อน
+}
 /* รูปที่เพิ่งถ่าย (data:) → ช่องรูปของระบบใหม่ (คิวอัปเอง) → ใช้ "@photo:id" ในคำสั่ง */
 /* ลิงก์รูป: รูปที่เพิ่งถ่ายในเครื่อง (@photo:…) ใช้รูปในเครื่อง · รูปบนคลาวด์ขอผ่าน rc-core */
 function lgSignOne(path) { if (!path) return Promise.resolve(null); if (LG.refUrl[path]) return Promise.resolve(LG.refUrl[path]); return RC.photoUrl(path).then(function (u) { return u || null; }, function () { return null; }); }
@@ -639,7 +712,7 @@ function lgBoot() {
       $('logoutBtn').onclick = function () { var b = $('logoutBtn'); if (!b.dataset.arm) { b.dataset.arm = '1'; setTimeout(function () { delete b.dataset.arm; }, 5000); toast('กดอีกครั้งเพื่อออก'); return; } RC.logout().then(function (x) { if (x && x.ok === false) toast(x.error, 7000); }); };
       try { localStorage.setItem("rc.staff", e.emp); } catch (x) {} waitDone(); enterApp(); setBusy(true);
       LG.ready = new Promise(function (res, rej) { lgListen(res, rej); });
-      return LG.ready.then(bootstrap).then(function () { setBusy(false); enterApp(); if (/[?&]tab=set(?:&|$)/.test(location.search)) go('set'); lgQueueGuard(true); RC.nav.watch(lgNavCheck); lgNavCheck(); RC.on('queue', function () { setTimeout(lgQueueGuard, 600); }); RC.on('failed', function () { setTimeout(lgQueueGuard, 600); }); RC.on('sent', function () { setTimeout(lgQueueGuard, 600); }); });   // เปิดหน้าแรกตามข้อมูลจริง (มีงานรอราคา = หน้ารอใส่ราคา) แบบแอปเดิม
+      return LG.ready.then(bootstrap).then(function () { setBusy(false); enterApp(); if (/[?&]tab=set(?:&|$)/.test(location.search)) go('set'); lgQueueGuard(true); lgFreshOn(); RC.nav.watch(lgNavCheck); lgNavCheck(); RC.on('queue', function () { setTimeout(lgQueueGuard, 600); }); RC.on('failed', function () { setTimeout(lgQueueGuard, 600); }); RC.on('sent', function () { setTimeout(lgQueueGuard, 600); }); });   // เปิดหน้าแรกตามข้อมูลจริง (มีงานรอราคา = หน้ารอใส่ราคา) แบบแอปเดิม
     });
   }).catch(function () { back(''); });   // เข้าไม่ได้ทุกกรณี (รวม RC.enter ล้ม) = กลับหน้าใหม่
 }
