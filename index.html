@@ -5441,7 +5441,7 @@ function parseAndSave(rows, fname) {
           _noTruckType>0?'warn':'ok');
         if(typeof vrImportNote==='function'){ var _m0=document.getElementById('s1'); var _t0=_m0?_m0.textContent:'', _c0=_m0?_m0.className:'';
           vrImportNote(_impPl,function(note,sim){ if(note&&_m0&&_m0.textContent===_t0){ _m0.textContent=_t0+note; if(sim) _m0.className='smsg warn'; } }); }
-        vMode='latest'; updVBtn(); pushDailySummary(impDates);
+        vMode='latest'; window.MB_DAY=''; updVBtn(); pushDailySummary(impDates);
       })
       .catch(function(e){ setMsg('s1','❌ Firestore: '+e.message,'err'); });
   } else {
@@ -5482,13 +5482,14 @@ function draw1() {
 
   var rows=[].concat(wData);
   if(vMode==='latest' && !fp && !fc && !fa && !fb && !window.MB_Q1){
-    var ld=rows[0]?rows[0].date:'';
+    var ld=window.MB_DAY||(rows[0]?rows[0].date:'');   /* มือถือ: วันที่เลือกบนการ์ดเขียว (16 ธ.ค. 69) · จอคอมไม่มีค่านี้ */
     rows=rows.filter(function(r){return r.date===ld;});
   }
   if(fp) rows=rows.filter(function(r){return r.plate.toLowerCase().includes(fp);});
   if(fc) rows=rows.filter(function(r){return (r.customer||'').toLowerCase().includes(fc);});
   if(fa) rows=rows.filter(function(r){return r.date>=fa;});
   if(fb) rows=rows.filter(function(r){return r.date<=fb;});
+  if(window.MB_DAY){ var _md=window.MB_DAY; rows=rows.filter(function(r){return r.date===_md;}); }   /* มือถือเลือกวันไว้: ค้นหา/กรองเฉพาะในวันนั้น (Codex r2) */
   if(window.MB_Q1){ var _mq=String(window.MB_Q1).toLowerCase(); rows=rows.filter(function(r){return (r.plate||'').toLowerCase().includes(_mq)||(r.customer||'').toLowerCase().includes(_mq);}); } // มือถือ: ช่องค้นหาเดียว (ทะเบียน หรือ ลูกค้า) — จอคอมไม่มีค่านี้
 
   var tot=rows.length;
@@ -11687,6 +11688,11 @@ html.mb .mb-hseg button.on{background:rgba(255,255,255,.22);color:#fff;}
 html.mb .mb-hbody{background:linear-gradient(135deg,var(--m-green) 0%,var(--m-green-l) 100%);padding:18px 20px 18px;color:#fff;}
 html.mb .mb-hdate{position:relative;display:inline-flex;align-items:center;gap:6px;font-size:13px;opacity:.9;margin-bottom:6px;cursor:pointer;}
 html.mb .mb-hdate input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer;}
+html.mb .mb-hbody{position:relative;}
+html.mb .mb-hstep{position:absolute;top:12px;right:12px;display:flex;gap:6px;}
+html.mb .mb-hstep button{width:36px;height:36px;border:none;border-radius:50%;background:rgba(255,255,255,.2);color:#fff;font-size:15px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;}
+html.mb .mb-hstep button:disabled{opacity:.3;cursor:default;}
+html.mb .mb-lday{border:1px solid var(--m-line);background:#fff;border-radius:14px;padding:3px 10px;font-family:var(--font);font-size:12px;font-weight:600;color:var(--m-green);margin-left:8px;cursor:pointer;vertical-align:middle;}
 html.mb .mb-hnum{font-size:40px;font-weight:800;letter-spacing:-1.4px;font-variant-numeric:tabular-nums;line-height:1.1;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 html.mb .mb-hunit{font-size:15px;font-weight:600;opacity:.85;margin-left:5px;letter-spacing:0;}
@@ -11916,7 +11922,8 @@ html.mb #editCustModal .modal-actions .btn-gold{background:var(--m-green);color:
     var home=el('div','mbx'); home.id='mbHome';
     home.innerHTML='<div class="mb-hero">'
       +'<div class="mb-hseg" id="mbHSeg"><button class="on" onclick="mbSeg(0)">น้ำหนักรับเข้า</button><button onclick="mbSeg(1)">ยอดขาย</button><button onclick="mbSeg(2)">สรุปภาพรวม</button></div>'
-      +'<div class="mb-hbody"><label class="mb-hdate">'+S(I.chev,14)+'<span id="mbHDate">–</span><input type="date" id="mbHDateIn" onchange="mbHeroDate(this.value)"></label>'
+      +'<div class="mb-hbody"><label class="mb-hdate">'+S(I.chev,14)+'<span id="mbHDate">–</span><input type="date" id="mbHDateIn" aria-label="เลือกวันที่" onchange="mbHeroDate(this.value)"></label>'
+      +'<div class="mb-hstep"><button type="button" id="mbHPrev" onclick="mbHeroStep(-1)" aria-label="วันก่อนหน้า">◀</button><button type="button" id="mbHNext" onclick="mbHeroStep(1)" aria-label="วันถัดไป">▶</button></div>'
       +'<div class="mb-hnum" id="mbHNum">–</div></div>'
       +'<div class="mb-hfoot"><div class="mb-hf"><div class="mb-hfl" id="mbHF1l"></div><div class="mb-hfv" id="mbHF1v">–</div></div>'
       +'<div class="mb-hf"><div class="mb-hfl" id="mbHF2l"></div><div class="mb-hfv" id="mbHF2v">–</div></div></div></div>'
@@ -12073,16 +12080,22 @@ html.mb #editCustModal .modal-actions .btn-gold{background:var(--m-green);color:
   /* ── hero ── */
   function dayRows(d){ return (typeof wData!=='undefined'?wData:[]).filter(function(r){ return r.date===d; }); }
   window.mbSeg=function(i){ heroSeg=i; [].forEach.call($('mbHSeg').children, function(b,k){ b.classList.toggle('on',k===i); }); hero(); };
-  window.mbHeroDate=function(v){ if(v){ heroDate=v; hero(); } };
+  /* เลือกวัน (16 ธ.ค. 69): เดิมวันที่ไม่มีใบชั่งเด้งกลับวันล่าสุด + รายการข้างล่างไม่เปลี่ยน → เก็บวันใน MB_DAY แล้ววาดทั้งการ์ดและรายการ */
+  function mbSetDay(v){ var W=(typeof wData!=='undefined'?wData:[]); var lt=W.length?W[0].date:''; window.MB_DAY=v||''; heroDate=v||lt; if(typeof page1!=='undefined') page1=1; if(typeof draw1==='function') draw1(); else hero(); }
+  window.mbHeroDate=function(v){ if(v && /^\d{4}-\d{2}-\d{2}$/.test(v)) mbSetDay(v); };
+  function stepDay(dir){ var W=(typeof wData!=='undefined'?wData:[]), best=''; W.forEach(function(r){ var d=r.date||''; if(dir<0 ? (d<heroDate && d>best) : (d>heroDate && (!best||d<best))) best=d; }); return best; }
+  window.mbHeroStep=function(dir){ var d=stepDay(dir); if(d) mbSetDay(d); };
+  window.mbLatestDay=function(){ mbSetDay(''); };
   function hero(){
     if(!built||!$('mbHNum')) return;
     var W=(typeof wData!=='undefined'?wData:[]);
-    if(!heroDate || !W.some(function(r){return r.date===heroDate;})){ heroDate = W.length ? W[0].date : todayYmd(); }
+    heroDate = window.MB_DAY || (W.length ? W[0].date : todayYmd());   /* ไม่ได้เลือกวัน = วันล่าสุดเสมอ ให้ตรงกับรายการข้างล่าง (Codex r1) */
     var rows=dayRows(heroDate);
     var kg=0,qn=0,money=0,priced=0;
     rows.forEach(function(r){ kg+=r.kg||0; var a=amt(r); money+=a; if(a>0) priced++; });
     var dl = heroDate===todayYmd() ? 'วันนี้ ('+thDate(heroDate)+')' : thDate(heroDate);
     $('mbHDateIn').value=heroDate;
+    if($('mbHPrev')){ $('mbHPrev').disabled=!stepDay(-1); $('mbHNext').disabled=!stepDay(1); }
     var H,U,f1l,f1v,f2l,f2v;
     if(heroSeg===0){ H=fmt(kg); U='กก.'; f1l='<span class="mb-pill"></span>คิดเป็นคิว'; f1v=fmt(kg/KPC,2); f2l='<span class="mb-pill g"></span>จำนวนเที่ยว'; f2v=fmt(rows.length); }
     else if(heroSeg===1){ H=fmt(money); U='บาท'; f1l='<span class="mb-pill"></span>ใส่ราคาแล้ว'; f1v=fmt(priced)+' ใบ'; f2l='<span class="mb-pill o"></span>ยังไม่ใส่ราคา'; f2v=fmt(rows.length-priced)+' ใบ'; }
@@ -12175,8 +12188,9 @@ html.mb #editCustModal .modal-actions .btn-gold{background:var(--m-green);color:
     });
     var n=((($('t1cnt')||{}).textContent||'').match(/\d[\d,]*/)||['0'])[0];
     var latest = (typeof vMode!=='undefined' && vMode==='latest') && !window.MB_Q1 && !['f1p','f1c','f1a','f1b'].some(function(id){ return ($(id)||{}).value; });
-    var ld=(typeof wData!=='undefined'&&wData[0])?wData[0].date:'';
-    $('mbListT').innerHTML=(latest ? (ld===todayYmd()?'รายการวันนี้':'รายการล่าสุด '+thDate(ld,true)) : 'รายการที่ค้นเจอ')+' <small>· '+n+' ใบ</small>';
+    var ld0=(typeof wData!=='undefined'&&wData[0])?wData[0].date:'', ld=window.MB_DAY||ld0;
+    $('mbListT').innerHTML=(latest ? (ld===todayYmd()?'รายการวันนี้':(window.MB_DAY?'รายการ ':'รายการล่าสุด ')+thDate(ld,true)) : (window.MB_DAY?'ค้นเจอใน '+thDate(window.MB_DAY,true):'รายการที่ค้นเจอ'))+' <small>· '+n+' ใบ</small>'
+      +(window.MB_DAY?'<button type="button" class="mb-lday" onclick="mbLatestDay()">กลับวันล่าสุด</button>':'');
     fitCols();
   }
   function desktopTable(){
@@ -12239,7 +12253,7 @@ html.mb #editCustModal .modal-actions .btn-gold{background:var(--m-green);color:
     } else {
       mbClose(); filterBack(); swapText(false);
       document.documentElement.classList.remove('mb');
-      window.MB_Q1=''; if($('mbQ1')) $('mbQ1').value='';
+      window.MB_Q1=''; window.MB_DAY=''; if($('mbQ1')) $('mbQ1').value='';
       desktopTable();
       if(typeof draw1==='function') draw1();   // วาดตารางกลับเป็นแบบจอคอม
     }
