@@ -12716,6 +12716,15 @@ tr.xs-tot td{background:rgba(21,128,61,.08);font-weight:800}
 @media(min-width:1024px){.xs-subtab{font-size:16px;padding:10px 20px}}
 </style>
 <script id="xs-js">
+/* JSON เรียงคีย์ — ใช้เทียบข้อมูลที่อ่านจาก Firestore ต่างทางกัน (listener / get / tx.get ให้ลำดับคีย์ไม่ตรงกันได้
+   ค่าเหมือนกันแต่ string ไม่เท่า → เตือน "เพิ่งเปลี่ยน" ทั้งที่ไม่ได้เปลี่ยน · บั๊ก 81-7220 ปิดยอด K&N 17 ธ.ค. 69)
+   อาร์เรย์คงลำดับเดิม · undefined/ฟังก์ชันในอ็อบเจกต์ = ข้าม · ในอาร์เรย์ = null · มี toJSON (Timestamp/Date) = ใช้ค่านั้น (เหมือน JSON.stringify) */
+function stableJson(x){
+  if(x && typeof x==='object' && typeof x.toJSON==='function') x=x.toJSON();
+  if(Array.isArray(x)){ var a=[]; for(var i=0;i<x.length;i++){ var s=stableJson(x[i]); a.push(s===undefined?'null':s); } return '['+a.join(',')+']'; }   /* วนทุกช่อง (ช่องว่าง = null เหมือน JSON.stringify) */
+  if(x && typeof x==='object') return '{'+Object.keys(x).sort().map(function(k){ var s=stableJson(x[k]); return s===undefined?null:JSON.stringify(k)+':'+s; }).filter(function(s){ return s!==null; }).join(',')+'}';
+  return JSON.stringify(x);
+}
 /* ══════════════════════════════════════════════════════════════════
    ทรายแหล่งอื่น + โครงการ + สมุดรายชื่อลูกค้า  (25 ก.ย. 2569)
    - โครงการ = ชื่อในช่องลูกค้าของไฟล์ตาชั่ง (weighings.customer) — ไม่แก้ของเดิม
@@ -14607,8 +14616,8 @@ function xsPtLoadFresh(proj, bg){
      ทรายสองครั้งไม่ตรง = มีการออก/แก้ระหว่างอ่าน → อ่านใหม่ทั้งชุด สูงสุด 3 รอบ (Codex PTREP r5–r6)
      ผลที่กลับมาช้ากว่ารอบโหลดใหม่ หรือมีการบันทึกหุ้นส่วนเกิดขึ้นระหว่างโหลด = ทิ้ง ไม่เขียนทับ */
   var seq=XS.ptLoadSeq=(XS.ptLoadSeq||0)+1, gen0=XS.ptGen||0, tries=0;
-  function rowsOf(d){ return JSON.stringify(d.exists?d.data().rows:null); }
-  function invsOf(q){ var a=[]; q.forEach(function(d){ a.push([d.id, JSON.stringify(d.data())]); }); a.sort(function(x,y){ return x[0]<y[0]?-1:x[0]>y[0]?1:0; }); return JSON.stringify(a); }
+  function rowsOf(d){ return stableJson(d.exists?d.data().rows:null); }
+  function invsOf(q){ var a=[]; q.forEach(function(d){ a.push([d.id, stableJson(d.data())]); }); a.sort(function(x,y){ return x[0]<y[0]?-1:x[0]>y[0]?1:0; }); return JSON.stringify(a); }
   function once(){ tries++; var s1;
     return xsRef('ext_sand').get().then(function(d){ s1=d; return db.collection('invoices').where('customer','==',proj).get(); })
       .then(function(iv){ return xsRef('ext_partner').get().then(function(pt){ return xsRef('ext_sand').get().then(function(s2){ return db.collection('invoices').where('customer','==',proj).get().then(function(iv2){
@@ -19675,13 +19684,13 @@ async function frxTpMigrate(){
     var rows=[], bad=0;
     for(var j=0;j<src.length;j++){
       var s2=await db.collection('fr_ptrips').doc(src[j].id).get(); var A=sum(src[j].v), B=s2.exists?sum(s2.data()):null;
-      var same=!!B && JSON.stringify(s2.data())===JSON.stringify(src[j].v);
+      var same=!!B && stableJson(s2.data())===stableJson(src[j].v);
       if(!same) bad++; rows.push({p:src[j].v.project, per:src[j].v.per, A:A, B:B, ok:same});
     }
     var S2=await readSrc(), rev1=await db.collection('os_config').doc(TP_REV).get(), dstAll=await db.collection('fr_ptrips').where('kind','==','xs_trips').get(), dstIds=[];
     dstAll.forEach(function(d){ dstIds.push(d.id); }); dstIds.sort();
     var srcIds=src.map(function(x){ return x.id; });
-    var drift=JSON.stringify(S2.a)!==JSON.stringify(src) || JSON.stringify((rev1.exists?rev1.data():{}).rev)!==JSON.stringify(revV.rev) || JSON.stringify(dstIds)!==JSON.stringify(srcIds);
+    var drift=stableJson(S2.a)!==stableJson(src) || stableJson((rev1.exists?rev1.data():{}).rev)!==stableJson(revV.rev) || JSON.stringify(dstIds)!==JSON.stringify(srcIds);
     var tbl='<div class="table-wrap"><table><thead><tr><th>โครงการ</th><th>งวด</th><th class="r">เที่ยว ก่อน/หลัง</th><th class="r">คิวจ่าย ก่อน/หลัง</th><th class="r">คิวค่าบรรทุก ก่อน/หลัง</th><th>ผล</th></tr></thead><tbody>'
       +rows.map(function(r){ return '<tr><td>'+frxE(r.p)+'</td><td>'+frxE(r.per)+'</td><td class="r">'+r.A.n+' / '+(r.B?r.B.n:'-')+'</td><td class="r">'+xsN(r.A.k)+' / '+(r.B?xsN(r.B.k):'-')+'</td><td class="r">'+xsN(r.A.fk)+' / '+(r.B?xsN(r.B.fk):'-')+'</td><td>'+(r.ok?'✅ ตรง':'❌ ไม่ตรง')+'</td></tr>'; }).join('')+'</tbody></table></div>';
     if(bad || drift) throw Object.assign(new Error(bad?('ยอดไม่ตรง '+bad+' งวด'):'ข้อมูลที่เดิมเปลี่ยนระหว่างย้าย หรือชุดเอกสารไม่ตรง'), {tbl:tbl});
@@ -19856,7 +19865,7 @@ async function frxReqDecide(id, ok){
     if(!ok){ tx.update(rref, {status:'no', decidedBy:frxWho(), decidedAt:now}); return; }
     var bad=frxReqOk(want); if(bad) throw new Error(bad);
     if(typeof q.owner!=='string' || q.payeeId!==frxPayeeId(q.owner)) throw new Error('ชื่อเจ้าของในคำขอไม่ตรงรหัส');
-    if(JSON.stringify(want)!==JSON.stringify(r.want) || q.owner!==r.owner || q.payeeId!==r.payeeId) throw new Error('คำขอถูกแก้หลังเปิดหน้า — โหลดใหม่');
+    if(stableJson(want)!==stableJson(r.want) || q.owner!==r.owner || q.payeeId!==r.payeeId) throw new Error('คำขอถูกแก้หลังเปิดหน้า — โหลดใหม่');
     var R=frxPayeeRefs(q.owner);
     return Promise.all([tx.get(R.pub), tx.get(R.priv)]).then(function(s){
       var pc=s[0].exists?s[0].data():{}, qc=q.cur||{};
@@ -19931,7 +19940,7 @@ function frxVehKey(plate){ if(!plate) return ''; if(vehData[plate]) return plate
 /* ป้ายตรงตัว + แบบ normalize + ทุกเอกสารที่ normalize ตรง (lookupVeh เลือกจากชุดนี้) */
 function frxVehKeysOf(plates, VD){ var vk={}, add=function(k){ if(k && k.indexOf('/')<0) vk[k]=1; }, ks=Object.keys(VD||{});
   plates.forEach(function(pl){ var np=normPlate(pl); add(pl); add(np); ks.forEach(function(k){ if(normPlate(k)===np) add(k); }); }); return Object.keys(vk).sort(); }
-function frxVehSig(v){ return v ? JSON.stringify([v.canonical||'', v.ownerName||'', v.ownerFrom||'', v.ownerHist||[], v.active!==false]) : 'none'; }
+function frxVehSig(v){ return v ? stableJson([v.canonical||'', v.ownerName||'', v.ownerFrom||'', v.ownerHist||[], v.active!==false]) : 'none'; }   /* เรียงคีย์ใน ownerHist ก่อนเทียบ (17 ธ.ค. 69) */
 function frxAcctMiss(p){ return (!p || !p.acctNo || !p.bank || !p.acctName) ? 'ยังไม่มีข้อมูลบัญชีครบ (ธนาคาร/เลขบัญชี/ชื่อบัญชี) — กดปุ่มใส่ข้อมูลบนการ์ดนี้ (หรือเมนู จัดการทะเบียนรถ › ข้อมูลผู้รับเงิน)' : ''; }
 function frxRowKey(r){ return String(r.bill||('n'+r.n))+'|'+normPlate(r.plate||'')+'|'+String(r.rd||''); }
 /* ── r31 (คุณหลิง 8 ธ.ค. 69): นับจ่าย/เพดานเบิก = ต้นทาง+หน้างานครบจากไฟล์ · ช่องติ๊กบิลรถเดิม (frxTickSet/xstick_) ไม่ใช้แล้ว ไม่มีปุ่ม ── */
@@ -21494,7 +21503,7 @@ function frxPtSwitch(p, src, want, t, pick){
       var d=r[0], map=(d.exists && d.data().map && typeof d.data().map==='object') ? d.data().map : {};
       var cur=Object.prototype.hasOwnProperty.call(map,p) ? JSON.parse(JSON.stringify(map[p])) : null;
       if(!cur) throw new Error('ไม่พบข้อมูลหุ้นส่วน'); if(cur.costsMoved) throw new Error('ย้ายไปแล้ว');
-      if(JSON.stringify(cur.costs||[])!==JSON.stringify(src)) throw new Error('ค่าใช้จ่ายเดิมเปลี่ยนระหว่างย้าย — กดย้ายใหม่');
+      if(stableJson(cur.costs||[])!==stableJson(src)) throw new Error('ค่าใช้จ่ายเดิมเปลี่ยนระหว่างย้าย — กดย้ายใหม่');
       ids.forEach(function(did,i){ var g=r[1+i]; if(!g.exists || !frxPexpSame(g.data(), want[did], t, p, pick)) throw new Error('สำเนา '+did+' ไม่ตรง/หาย — ยังไม่สลับ'); });
       cur.costsMoved=true; cur.costsMovedAt=frxNow(); cur.costsMovedIds=ids.slice().sort();
       var nm={}; Object.keys(map).forEach(function(k){ if(!xsPtBadName(k)) Object.defineProperty(nm,k,{value:map[k],enumerable:true,writable:true,configurable:true}); });
@@ -21523,7 +21532,7 @@ async function frxPexpMigrate(){
         return db.runTransaction(function(tx){ return Promise.all([tx.get(ref), tx.get(xsRef('ext_partner'))]).then(function(rr){ var s=rr[0];
           var mp=(rr[1].exists && rr[1].data().map)||{}, pc=Object.prototype.hasOwnProperty.call(mp,p)?mp[p]:null;   /* อีกเครื่องสลับไปแล้ว / ของเดิมเปลี่ยน = ห้ามเขียนสำเนาทับ */
           if(!pc || pc.costsMoved) throw new Error('โครงการนี้ย้ายไปแล้ว (อีกเครื่อง) — ไม่เขียนทับ');
-          if(JSON.stringify(pc.costs||[])!==JSON.stringify(src)) throw new Error('ค่าใช้จ่ายเดิมเปลี่ยนระหว่างย้าย — กดย้ายใหม่');
+          if(stableJson(pc.costs||[])!==stableJson(src)) throw new Error('ค่าใช้จ่ายเดิมเปลี่ยนระหว่างย้าย — กดย้ายใหม่');
           var o={tag:t.id, project:p, date:x.date||'', label:x.label||'', amount:+x.amount||0, note:x.note||'', by:x.by||'', at:x.at||'', from:'ext_partner', srcId:x.id}; if(x.void){ o.void=true; o.voidWhy=x.voidWhy||''; }
           if(s.exists){ var e0=s.data(); if(e0.from!=='ext_partner' || e0.srcId!==x.id) throw new Error('รหัส '+did+' ชนกับรายการอื่น — ยังไม่ย้าย'); if(pick(e0)===pick(o)) return; }
           tx.set(ref, o); }); }); })(ids[j], want[ids[j]]);
