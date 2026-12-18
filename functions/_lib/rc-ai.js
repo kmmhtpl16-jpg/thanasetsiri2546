@@ -45,7 +45,7 @@ const PROMPT = 'อ่านรูปเอกสารงานขนส่ง�
   'date_raw = วันที่ตามที่พิมพ์ในเอกสารทุกตัวอักษร ไม่แปลงปี เช่น 18/12/2026 หรือ 18/12/69\n' +
   'weight_kg = น้ำหนักสุทธิเป็นกิโลกรัม · liters = จำนวนลิตรน้ำมัน · amount = ยอดเงินรวมเป็นบาท · receipt_no = เลขที่ใบเสร็จ/ใบกำกับ · odo_km = เลขไมล์เป็นกิโลเมตร\n' +
   'tickets = ถ้ารูปมีใบชั่ง/บิลหลายใบ (เช่น รถพ่วง ใบหัว + ใบหาง) ใส่ทุกใบ ใบละ { bill_no, plate, weight_kg } เรียงตามในรูป · มีใบเดียว = ใส่ใบเดียว\n' +
-  'ช่องที่ไม่มีในรูปหรืออ่านไม่ชัด = null ห้ามเดา · confidence = ความมั่นใจโดยรวม 0-100';
+  'ช่องที่ไม่มีในรูปหรืออ่านไม่ชัด = null ห้ามเดา · confidence = ความมั่นใจโดยรวม เป็นจำนวนเต็ม 0-100 (เช่น 95 · ไม่ใช่ 0.95)';
 const SCHEMA = {
   type: 'OBJECT',
   properties: {
@@ -75,8 +75,10 @@ function okDate(s) {
 }
 export function aiClean(o) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
-  const c = num(o.confidence, 0, 100);
+  let c = num(o.confidence, 0, 100);
   if (c === null || KINDS.indexOf(o.kind) < 0) return null;
+  // 18 ธ.ค. 69: Gemini บางรูปตอบสเกล 0-1 (1 = มั่นใจเต็ม) → ต่ำกว่า CONF_MIN เลยข้ามการเทียบเงียบ ๆ · มากกว่า 0 ถึง 1 = คูณ 100
+  if (c > 0 && c <= 1) c = c * 100;
   const r = {
     kind: o.kind,
     bill_no: txt(o.bill_no, /^[0-9A-Za-z][0-9A-Za-z\-\/. ]{0,29}$/, 30),
@@ -167,7 +169,7 @@ export function plateCheck(ai, truck) {
   const others = uniq(oRaw.map(pcore)).filter(function (x) { return own.indexOf(x) < 0; });
   const othD = uniq(oRaw.map(function (p) { return pcore(p) ? '' : pdig(p); })).filter(function (d) { return ownD.indexOf(d) < 0; });
   const seen = [], odd = [];   // odd = ทะเบียนในรูปที่อ่านแกนไม่ได้แม้ตัดส่วนท้าย แต่มีเลข ≥ 5 หลัก → เทียบด้วยเลขล้วน
-  [ai.plate].concat((ai.tickets || []).map(function (x) { return x && x.plate; })).forEach(function (p) {
+  [ai.plate].concat((Array.isArray(ai.tickets) ? ai.tickets : []).map(function (x) { return x && x.plate; })).forEach(function (p) {   // tickets ผิดชนิด = ไม่ล้ม (Codex sib-r2 ข้อ 3)
     const c = pcore(p);
     if (c) { if (seen.indexOf(c) < 0) seen.push(c); return; }
     const d = pdig(p); if (d && odd.indexOf(d) < 0) odd.push(d);
@@ -189,7 +191,53 @@ export function plateCheck(ai, truck) {
 }
 
 // เทียบค่าที่อ่านได้กับที่กรอกในแถว → ข้อความสั้น ๆ (ไม่มั่นใจ = ไม่ติดป้าย) · ฟังก์ชันล้วน (ทดสอบได้)
-export function aiCompare(tbl, field, ai, row, truck) {
+// ใบชั่งชุดเดิม (18 ธ.ค. 69 บ่าย · คุณหลิงเลือก "แก้"): รูปปลายงานเป็นใบชุดเดียวกับรูปต้นงาน แต่ AI อ่านทะเบียนเพี้ยน (83-4355 แทน 83-4888)
+//   sib = ผลอ่านรูปอื่นของงานเดียวกัน · ไม่เตือนทะเบียนเฉพาะเมื่อมีรูปพี่น้องที่ "เป็นเอกสารชุดเดียวกันจริง":
+//   ทุกใบมีเลขบิล + น้ำหนัก · จำนวนใบเท่ากัน · เลขบิล↔น้ำหนักตรงกันรายใบ · ไม่มีใบเกิน/ใบเสีย (Codex sib-r1 ข้อ 1/2)
+//   + พี่น้องมั่นใจพอ + เห็นทะเบียนที่อ่านแกน/เลขได้จริงและผ่านกับรถคันนี้ (ข้อ 3) + รูปนี้ไม่มีทะเบียนรถคันอื่นในระบบ (ข้อ 4)
+const plates = function (a) { return [a.plate].concat(Array.isArray(a.tickets) ? a.tickets.map(function (x) { return x && typeof x === 'object' ? x.plate : null; }) : []).filter(function (p) { return typeof p === 'string' && p; }); };
+const pkey = function (p) { const c = pcore(p); return c ? plateDigits(c) : pdig(p); };   // เลขของทะเบียน (แกน → เลข · ไม่ได้ → เลขล้วน ≥ 5 หลัก)
+// ลายนิ้วมือเอกสาร: ['เลขบิล:น้ำหนัก', ...] เรียงแล้ว · ข้อมูลไม่ครบ/ผิดรูป = null (ใช้ยืนยันไม่ได้)
+function sheetSig(a) {
+  if (!a || typeof a !== 'object') return null;
+  if (a.tickets !== undefined && !Array.isArray(a.tickets)) return null;   // ผลเก่า/เสีย: tickets ผิดชนิด (Codex sib-r1 ข้อ 5)
+  const many = Array.isArray(a.tickets) && a.tickets.length > 0;
+  const T = many ? a.tickets : [{ bill_no: a.bill_no, weight_kg: a.weight_kg }];
+  if (T.length > AI.TICKETS_MAX) return null;
+  // AI บอกจำนวนใบไว้ไม่เท่าที่เก็บได้ (ใบเกิน 4 / ใบเสียถูกทิ้ง) = ข้อมูลไม่ครบ ใช้ยืนยันไม่ได้
+  if (a.tickets_n !== undefined && !(Number.isSafeInteger(a.tickets_n) && (many ? a.tickets_n === T.length : a.tickets_n <= 1))) return null;
+  const out = [];
+  for (let i = 0; i < T.length; i++) {
+    const t = T[i]; if (!t || typeof t !== 'object') return null;
+    // เลขบิลเต็ม (คงตัวอักษร A-1234 ≠ B-1234 · Codex sib-r2 ข้อ 1) · ตัดแค่ช่องว่าง/ขีด/จุด และศูนย์นำหน้า
+    const k = typeof t.bill_no === 'string' && billKey(t.bill_no) ? t.bill_no.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/^0+(?=.)/, '') : '';
+    if (!k || !Number.isSafeInteger(t.weight_kg) || t.weight_kg <= 0) return null;
+    const s = k + ':' + t.weight_kg; if (out.some(function (o) { return o.split(':')[0] === k; })) return null;
+    out.push(s);
+  }
+  return out.sort().join(',');
+}
+export function sameTickets(ai, sib, truck) {
+  if (!Array.isArray(sib) || !truck || typeof truck !== 'object') return false;
+  const sig = sheetSig(ai);
+  if (!sig) return false;
+  const mine = [truck.plate, truck.trailer].filter(function (x) { return typeof x === 'string' && x; }).map(pkey).filter(Boolean);
+  if (!mine.length) return false;   // รถในงานไม่มีทะเบียนที่ใช้เทียบได้ = ไม่ยกเว้น
+  // รูปนี้มีทะเบียนของรถคันอื่นในระบบ (เทียบทั้งแกนและเลข) = เตือนเสมอ (กติกาเดิม Codex r1)
+  const oRaw = (Array.isArray(truck.others) ? truck.others : []).filter(function (x) { return typeof x === 'string' && x; });
+  const oc = oRaw.map(pcore).filter(Boolean), od = oRaw.map(pkey).filter(function (d) { return d && mine.indexOf(d) < 0; });
+  if (plates(ai).some(function (p) { const c = pcore(p); return (c && oc.indexOf(c) >= 0) || od.indexOf(pkey(p)) >= 0; })) return false;
+  return sib.some(function (b) {
+    if (!b || typeof b !== 'object' || Array.isArray(b) || !(b.conf >= AI.CONF_MIN) || (b.kind !== 'bill' && b.kind !== 'weigh_ticket')) return false;
+    if (b.tickets !== undefined && !Array.isArray(b.tickets)) return false;   // ผลเสีย: plateCheck ใช้ .map ไม่ได้ (Codex sib-r1 ข้อ 5)
+    // ทะเบียนพี่น้องต้องอ่านแกน/เลขได้ "ทุกใบ" (ใบไหนไม่มีทะเบียน/ข้อความมั่ว = ไม่นับ · Codex sib-r2 ข้อ 2)
+    const P = Array.isArray(b.tickets) && b.tickets.length ? b.tickets.map(function (x) { return x && typeof x === 'object' ? x.plate : null; }) : [b.plate];
+    if (!P.every(function (p) { return typeof p === 'string' && !!pkey(p); })) return false;
+    if (plateCheck(b, truck) !== null) return false;
+    return sheetSig(b) === sig;
+  });
+}
+export function aiCompare(tbl, field, ai, row, truck, sib) {
   const why = [];
   if (!ai || !row || ai.conf < AI.CONF_MIN) return why;
   if (tbl === 'fuel' && field === 'photos_receipt') {
@@ -204,10 +252,10 @@ export function aiCompare(tbl, field, ai, row, truck) {
   }
   else if (tbl === 'jobs' && (ai.kind === 'bill' || ai.kind === 'weigh_ticket')) {
     const pm = plateCheck(ai, truck);
-    if (pm) why.push(pm);
+    if (pm && !sameTickets(ai, sib, truck)) why.push(pm);
     if (ai.tickets_n > AI.TICKETS_MAX) why.push('รูปมีใบชั่ง/บิล ' + ai.tickets_n + ' ใบ (ตรวจได้ ' + AI.TICKETS_MAX + ' ใบแรก) ดูรูปเอง');   // เกิน = ตรวจไม่ครบ (Codex r2)
     // เลขบิล: ใบใดใบหนึ่งในรูปตรงกับที่คนขับพิมพ์ = ตรง (รถพ่วงมีใบหัว + ใบหาง)
-    const k2 = billKey(row.bill_no), bills = [ai.bill_no].concat((ai.tickets || []).map(function (x) { return x && x.bill_no; })).filter(function (b) { return billKey(b); });
+    const k2 = billKey(row.bill_no), bills = [ai.bill_no].concat((Array.isArray(ai.tickets) ? ai.tickets : []).map(function (x) { return x && x.bill_no; })).filter(function (b) { return billKey(b); });
     if (k2 && bills.length && !bills.some(function (b) { const k1 = billKey(b); return k1.endsWith(k2) || k2.endsWith(k1); })) why.push('เลขบิลในรูป ' + bills[0] + ' ≠ ที่พิมพ์ ' + String(row.bill_no).slice(0, 30));
     const dm = dateMatch(ai, row.job_date);
     if (!dm.ok) why.push('วันที่ในบิล ' + thd(dm.show) + ' ≠ วันที่งาน ' + thd(row.job_date));
@@ -402,7 +450,30 @@ async function aiOne(env, id, model0, nowMs) {
         const tr = TL.find(function (x) { return x && x.id === row.truck_id; });
         // หัว + หาง (รถพ่วง) ของคันนี้ · ทะเบียนหัว/หางของคันอื่น = ไว้กันการมองว่า "อ่านเพี้ยน" ทั้งที่เป็นรถอีกคันจริง
         const others = []; TL.forEach(function (x) { if (x && x !== tr) { if (typeof x.plate === 'string') others.push(x.plate); if (typeof x.trailer === 'string' && x.trailer) others.push(x.trailer); } });
-        why = aiCompare(s.tbl, s.field, ai, row, tr ? { plate: tr.plate, trailer: typeof tr.trailer === 'string' ? tr.trailer : '', others: others } : null);
+        // ผลอ่านรูปอื่นของงานเดียวกัน (รูปต้นงาน/ปลายงาน · ไม่เกิน 4 รูป) ไว้เช็ก "ใบชั่งชุดเดิม" · ต้องผูกกับแถวนี้จริง
+        const sib = [], sibDocs = [];
+        if (s.tbl === 'jobs') {
+          const sp = [], spPath = [];
+          ['photos_start', 'photos_end'].forEach(function (f) { (Array.isArray(row[f]) ? row[f] : []).forEach(function (p) { const m = typeof p === 'string' && p !== s.photo ? PHOTO_RE.exec(p) : null; if (m && m[3] !== id && sp.length < 4 && sp.indexOf('rc_photos/' + m[3]) < 0) { sp.push('rc_photos/' + m[3]); spPath.push(p); } }); });
+          if (sp.length) {
+            const sd = await tGet(env, tx, sp);
+            // เอกสารต้องเป็นรูปเดียวกับ path ที่หยิบจากแถว (Codex sib-r1 ข้อ 6) · เปลี่ยนรูป = id ใหม่ ตัวเก่าไม่ bound
+            sp.forEach(function (k, i) { const x = sd[k]; if (x && x.status === 'bound' && x.tbl === 'jobs' && x.row_id === s.row_id && x.photo === spPath[i] && (x.field === 'photos_start' || x.field === 'photos_end') && x.ai && typeof x.ai === 'object' && !Array.isArray(x.ai) && Array.isArray(row[x.field]) && row[x.field].indexOf(x.photo) >= 0) { sib.push(x.ai); sibDocs.push({ k: k, x: x }); } });
+          }
+        }
+        const truckObj = tr ? { plate: tr.plate, trailer: typeof tr.trailer === 'string' ? tr.trailer : '', others: others } : null;
+        why = aiCompare(s.tbl, s.field, ai, row, truckObj, sib);
+        // กลับกัน (Codex sib-r3): รูปพี่น้องที่อ่านไปก่อนแล้วติดป้าย "ทะเบียนในบิล … ≠ …" และรูปนี้ยืนยันได้ว่าเป็นเอกสารชุดเดียวกัน
+        //   = ลบเฉพาะบรรทัดทะเบียนของรูปนั้น (ข้อเตือนอื่นคงไว้) · ใช้กติกาเดียวกับ sameTickets (รูปนี้เป็นพี่น้องที่ผ่าน)
+        //   รูปนั้นถูกแก้ระหว่างนี้ = ธุรกรรมชนแล้วลองใหม่ (เงื่อนไข updateTime)
+        if (truckObj && ai.conf >= AI.CONF_MIN) sibDocs.forEach(function (o) {
+          const x = o.x, plateLine = function (l) { return typeof l === 'string' && l.indexOf('ทะเบียนในบิล ') === 0; };
+          if (x.ai_on !== true || !Array.isArray(x.ai_why) || !x.ai_why.some(plateLine)) return;
+          if (x.ai_q === true || (x.ai_lock && Number.isSafeInteger(x.ai_lock.at) && x.ai_lock.at > Date.now() - AI.LOCK_MS)) return;   // รูปนั้นรออ่าน/กำลังอ่านใหม่ = ปล่อยให้รอบนั้นคิดเอง (Codex sib-r4)
+          if (!sameTickets(x.ai, [ai], truckObj)) return;
+          const rest = x.ai_why.filter(function (l) { return !plateLine(l); });
+          w.push(wPatch(o.k, { ai_why: rest, ai_on: rest.length > 0, ai_sib_ok: id, ai_sib_at: iso(nowMs) }, { updateTime: x._updateTime }));
+        });
         // เลขบิล/เลขใบเสร็จซ้ำข้ามรายการ (เดือนก่อน + เดือนเดียวกัน + เดือนถัดไป ตามวันที่ของแถว — ไม่ขึ้นกับลำดับที่อ่าน)
         //   รูปหลายใบ (รถพ่วง ใบหัว + ใบหาง · 18 ธ.ค. 69) = ตรวจและลงดัชนีเลขทุกใบ (Codex r8) · keys = [[key, เลขที่แสดง]]
         const keys = [];
