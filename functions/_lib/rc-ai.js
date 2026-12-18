@@ -9,6 +9,7 @@
 import { Reject, tGet, wSet, wPatch, withTx5 } from './rc-store.js';
 import { storageToken } from './tha-auth.js';
 import { plateCore, plateDigits } from './rc-match.js';
+import { haversine } from './rc-geo.js';
 import { scan, cursorRead, cursorSave, progress } from './rc-scan.js';
 
 export const AI_FIELDS = ['photos_start', 'photos_end', 'photos_receipt', 'photos_odo'];
@@ -24,7 +25,9 @@ export const AI = {
   THB_PER_USD: 37,         // อัตราเผื่อสูงไว้ (คิดเงินเกินจริงเล็กน้อย ดีกว่าขาด)
   MODEL: 'gemini-3.5-flash-lite',
   PAGE: 8, TRIES: 3, BACKOFF: 30 * 60e3, FILE_MAX: 2 * 1024 * 1024, TIMEOUT: 40e3,
-  IX_MAX: 4000, WHY_MAX: 6, CONF_MIN: 60,
+  IX_MAX: 5000, WHY_MAX: 6, CONF_MIN: 60,   // 18 ธ.ค. 69: 4000 → 5000 (ใบชั่งละ 2 ช่อง: เลข b · รายการใบ v ≤ 8 × ~45 ไบต์)
+  IX_BYTES: 900000,        // ขนาดดัชนีเดือน (JSON) สูงสุดที่ยอมเขียน (Firestore จำกัด 1 MiB ต่อเอกสาร)
+  SRC_ROWS_MAX: 40,       // งานที่ใช้เลขเดียวกันที่โหลดมาเทียบท่าได้ต่อรูป · เกิน = ไม่เทียบ เตือนแบบเดิม
   LOCK_MS: 15 * 60e3,      // ล็อกรูประหว่างอ่าน (รอบซ้อนข้าม) · ค้างเกิน = ถือว่ารอบเดิมตาย อ่านใหม่ได้ (เงินจองเดิมไม่คืน = นับเกินไว้ก่อน)
   IN_MAX: 8000, QUOTA_MIN: 20, TICKETS_MAX: 4
   // ไม่มีเงินเผื่อ: คำขอที่ค้างตอนขึ้นเดือนใหม่ ถูกยกเงินจองไปนับในเดือนใหม่ (สมุดจอง rl) → เพดาน 100 ครอบทุกคำขอที่ยังไม่จบ
@@ -113,6 +116,121 @@ const baht = function (st) { return (st / 100).toLocaleString('en-US', { minimum
 const lit = function (c) { return (c / 100).toFixed(2); };
 const thd = function (d) { const p = d.split('-'); return Number(p[2]) + '/' + Number(p[1]) + '/' + String(Number(p[0]) + 543).slice(2); };
 export function billKey(s) { const d = plateDigits(s); return d.length >= 4 ? d.replace(/^0+/, '') : ''; }
+// ท่าต้นทางของงาน (18 ธ.ค. 69) = id สถานที่ที่ใกล้จุดเริ่มงานที่สุดและอยู่ในรัศมีของสถานที่นั้น · ไม่มีพิกัด/ไม่อยู่ในรัศมีไหน = null
+//   ท่าที่อยู่ติดกัน (จิราวัฒน์–จักรกฤษณ์ ห่าง ~130 ม.) จุดเริ่มอยู่กลาง ๆ = ไม่ชี้ขาด (ที่ใกล้สุดต้องใกล้กว่าที่ถัดไปอย่างน้อย SRC_GAP_M) → null
+const okLL = function (lat, lng) { return typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0); };
+export const SRC_GAP_M = 100;
+export function srcPlace(job, places) {
+  if (!job || !okLL(job.start_lat, job.start_lng) || !Array.isArray(places)) return null;
+  let best = null, bd = Infinity, d2 = Infinity;
+  places.forEach(function (p) {
+    if (!p || typeof p.id !== 'string' || !p.id || !okLL(p.lat, p.lng)) return;
+    const r = Number.isFinite(p.radius_m) && p.radius_m > 0 ? p.radius_m : 1000, d = haversine({ lat: job.start_lat, lng: job.start_lng }, p) * 1000;
+    // ที่ถัดไป = ทุกสถานที่ (ไม่ดูรัศมี · Codex srcdup r1 ข้อ 4) · ที่ใกล้สุดต้องอยู่ในรัศมีของตัวเอง
+    if (d < bd) { d2 = bd; bd = d; best = d <= r ? p.id : null; } else if (d < d2) d2 = d;
+  });
+  return best && d2 - bd >= SRC_GAP_M ? best : null;
+}
+// สองงานมาจากคนละท่าแน่ ๆ ไหม: รู้ท่าทั้งคู่ + คนละที่ + จุดเริ่มห่างกันเกิน 100 ม. (ไม่แน่ใจ = ถือว่าท่าเดียว เตือนไว้ก่อน)
+export function srcDiff(a, b, places) {
+  if (!a || !b || b.void) return false;
+  const pa = srcPlace(a, places), pb = srcPlace(b, places);
+  if (!pa || !pb || pa === pb) return false;
+  return haversine({ lat: a.start_lat, lng: a.start_lng }, { lat: b.start_lat, lng: b.start_lng }) * 1000 > SRC_GAP_M;
+}
+// ดัชนีเลขซ้ำ (เดือนนี้ e · เดือนก่อน pe · เดือนถัดไป ne): b<เลข> → row_id ของงานแรกที่ลง · v<เลข> → รายการใบทุกงาน (ข้างล่าง)
+// คู่ [billKey, เลขที่แสดง, น้ำหนัก กก.|null] ของทุกใบในรูป (ไม่ซ้ำเลข) · รูปหลายใบ = น้ำหนักรายใบ (น้ำหนักรวมของรูปไม่ใช้)
+export function billPairs(ai) {
+  const out = [], T = Array.isArray(ai && ai.tickets) ? ai.tickets : [];
+  const wOk = function (w) { return Number.isSafeInteger(w) && w > 0 ? w : null; };
+  const add = function (b, w) {
+    const k = billKey(b); if (!k) return;
+    const o = out.find(function (x) { return x[0] === k; });
+    // เลขเดียวกันหลายใบในรูป: น้ำหนักตรงกัน/อีกใบไม่มี = ใช้ได้ · ขัดกัน = ไม่รู้ (null → เตือนไว้ก่อน · Codex srcdup r5 ข้อ 3)
+    //   'x' ส่งต่อไปเก็บในรายการใบ ค้างตลอด (Codex srcdup r8 ข้อ 1)
+    if (o) { const x = wOk(w); if (o[2] === 'x' || (x && o[2] && x !== o[2])) o[2] = 'x'; else if (!o[2]) o[2] = x; return; }
+    out.push([k, b, wOk(w)]);
+  };
+  T.forEach(function (t) { if (t && typeof t === 'object') add(t.bill_no, t.weight_kg); });
+  add(ai && ai.bill_no, T.length ? null : ai && ai.weight_kg);
+  return out;
+}
+// รายการใบชั่งทุกใบที่ใช้เลขนี้ในเดือนนั้น · ดัชนี v<เลข> = "row/รูป|กก.;row/รูป|กก.;…" (ทีละรูป · Codex srcdup r4 ข้อ 2)
+//   กก. ว่าง = อ่านน้ำหนักไม่ได้ · "*" = รายการเต็ม/มีค่าเสีย เก็บไม่ครบ (งานถัดไปเตือนไว้ก่อน)
+//   row = uuid · รูป = id รูป (ตัวเลข-อักษร) → ไม่มี ";" "|" "/" ปน (ID_OK)
+export const V_MAX = 8;
+const ID_OK = /^[0-9A-Za-z_-]{1,64}$/;
+export function vParse(s) {
+  const out = { list: [], full: false };
+  if (typeof s !== 'string' || !s) return out;
+  s.split(';').forEach(function (p) {
+    if (p === '*') { out.full = true; return; }
+    const i = p.lastIndexOf('|'), id = i > 0 ? p.slice(0, i) : '', j = id.indexOf('/');
+    const r = j > 0 ? id.slice(0, j) : '', ph = j > 0 ? id.slice(j + 1) : '';
+    if (!ID_OK.test(r) || !ID_OK.test(ph)) { out.full = true; return; }   // ค่าเสีย = ถือว่าไม่ครบ (เตือนไว้ก่อน)
+    const t = p.slice(i + 1), n = Number(t);
+    out.list.push([r, ph, t === 'x' ? 'x' : t !== '' && Number.isSafeInteger(n) && n > 0 ? n : null]);   // 'x' = เคยอ่านได้น้ำหนักขัดกัน (ค้างตลอด)
+  });
+  return out;
+}
+export function vFormat(v) { return v.list.map(function (x) { return x[0] + '/' + x[1] + '|' + (x[2] || ''); }).concat(v.full ? ['*'] : []).join(';'); }
+// งานอื่นทั้งหมดที่ใช้เลขนี้ (ช่องเลขเดิม + รายการ v ของ 3 เดือน) → { rows: [{ row, ws: [กก.|null …] }], full }
+//   เก็บน้ำหนักทุกค่าของงานนั้น (หลายรูป/หลายเดือน · Codex srcdup r4 ข้อ 3) · เจ้าของช่องเลขที่ไม่มีในรายการ = น้ำหนักไม่รู้ (null)
+//   ช่องเลขมีอยู่แต่ไม่มีรายการใบในเดือนนั้น = ข้อมูลก่อนมีรายการ (อาจมีงานเก่าที่ไม่ได้ลง) หรือลงไม่ครบ → ไม่ครบ (Codex srcdup r5 ข้อ 1)
+//   รายการใบมีเฉพาะเลขบิลงาน (b) · ใบน้ำมัน (r) ไม่อ่าน v (กันชนกับเลขบิลเลขเดียวกัน · r5 ข้อ 4)
+export function ixOthers(e, pe, ne, key, rowId) {
+  const isB = key[0] === 'b', vk = 'v' + key.slice(1), m = Object.create(null); let full = false;
+  if (isB) [e, pe, ne].forEach(function (x) {
+    if (typeof x[key] === 'string' && typeof x[vk] !== 'string') full = true;
+    const v = vParse(x[vk]); if (v.full) full = true;
+    v.list.forEach(function (it) { if (it[0] !== rowId) (m[it[0]] = m[it[0]] || []).push(it[2] === 'x' ? null : it[2]); });
+  });
+  [e, pe, ne].forEach(function (x) { const o = x[key]; if (typeof o === 'string' && o !== rowId && !m[o]) m[o] = [null]; });
+  return { rows: Object.keys(m).map(function (r) { return { row: r, ws: m[r] }; }), full: full };
+}
+// น้ำหนักต่างกันชัดว่าเป็นคนละใบ (กัน AI อ่านน้ำหนักใบเดิมคลาดเล็กน้อย): ต่างเกิน 200 กก. และเกิน 2%
+export function wApart(a, b) { return Math.abs(a - b) > Math.max(200, 0.02 * Math.max(a, b)); }
+// ตัดสินเลขซ้ำ (pure · ทดสอบได้) · keys = [[key, เลขที่แสดง, น้ำหนัก|null]]
+//   → { dup: keys ที่ต้องเตือน, put: [[key, ค่า, ทับได้]] ที่ต้องลงดัชนีเดือนนี้ }
+//   18 ธ.ค. 69 (คุณหลิง): เลขบิลซ้ำแต่ "คนละท่า" = ไม่เตือน · แต่ละท่าออกเลขใบชั่งของตัวเอง (000124 ทั้งจักรกฤษณ์และทองไพบูลย์)
+//   ไม่เตือนเฉพาะเมื่อเทียบกับ **ทุกงานที่เคยใช้เลขนี้** (±1 เดือน) แล้วทุกงาน: รู้น้ำหนัก + ต่างกันชัด (wApart) + คนละท่าแน่ (srcDiff)
+//   ขาดข้อไหน (อ่านน้ำหนักไม่ได้ · งานที่ลงไว้ก่อนมีน้ำหนักในดัชนี · รายการเต็ม · พิกัดไม่ชัด · โหลดแถวไม่ได้) = เตือนแบบเดิม (Codex srcdup r1–r3)
+//   od = { 'rc_jobs/<id>': แถวงาน } · P = รายการสถานที่ · photoId = id รูปที่กำลังอ่าน · ใบน้ำมัน = แบบเดิม
+//   blocked = เดือนใดใน 3 เดือนเคยเขียนดัชนีไม่ได้ (ธง ix_full ในเอกสารยอด · อ่านในธุรกรรมเดียวกัน) → ไม่ยกเว้น (Codex srcdup r6 ข้อ 1)
+export function ixBytes(x) { return new TextEncoder().encode(JSON.stringify(x)).length; }
+export function ixPlan(tbl, keys, e, pe, ne, rowId, row, od, P, photoId, blocked) {
+  const dup = [], put = [], jobs = tbl === 'jobs';
+  // ดัชนีใกล้เต็ม (จำนวนช่อง/ขนาด) หรือเคยเต็ม = อาจลงไม่ครบ → ไม่ยกเว้น
+  const near = !!blocked || [e, pe, ne].some(function (x) { return Object.keys(x).length >= AI.IX_MAX - 64 || ixBytes(x) >= AI.IX_BYTES - 50000; });
+  const idOk = ID_OK.test(String(rowId)) && ID_OK.test(String(photoId));
+  keys.forEach(function (q) {
+    const key = q[0], w = jobs && Number.isSafeInteger(q[2]) && q[2] > 0 ? q[2] : null, sw = jobs && q[2] === 'x' ? 'x' : w;   // sw = ค่าที่เก็บ ('x' = ขัดกันในรูป)
+    const O = ixOthers(e, pe, ne, key, rowId);
+    // รายการไม่ครบ / เดือนที่เคยเขียนดัชนีไม่ได้ = อาจมีงานอื่นที่ไม่ได้ลง → เตือนไว้ก่อน (Codex srcdup r4 ข้อ 4 · r7 ข้อ 2)
+    let warn = O.rows.length > 0 || (jobs && (O.full || !!blocked));
+    // อ่านรูปเดิมซ้ำ: ค่าที่เคยเก็บของรูปนี้เป็น x หรือไม่ตรงกับค่าใหม่ = น้ำหนักไม่แน่นอน → ไม่ยกเว้น (Codex srcdup r9 ข้อ 1)
+    //   ดูทั้ง 3 เดือน (วันที่งานถูกแก้ข้ามเดือน · r10)
+    const prevBad = jobs && [e, pe, ne].some(function (m) { return vParse(m['v' + key.slice(1)]).list.some(function (x) { return x[0] === rowId && x[1] === photoId && x[2] !== null && x[2] !== w; }); });
+    const wc = prevBad ? null : w, sx = prevBad ? 'x' : sw;   // ขัดกับค่าเดิมเดือนไหนก็ตาม = เก็บ x ในเดือนนี้ด้วย (r11)
+    if (warn && jobs && wc && !O.full && !near) warn = !O.rows.every(function (o) {
+      return o.ws.every(function (x) { return x && wApart(wc, x); }) && srcDiff(row, od && od['rc_jobs/' + o.row], P);
+    });
+    if (warn) dup.push(q);
+    // ลงเลขในเดือนของแถวนี้เสมอ (แม้พบซ้ำในเดือนข้าง ๆ) → เดือนถัดไปยังเจอเลขนี้ ไม่ขึ้นกับลำดับที่อ่าน (ช่องมีเจ้าของแล้ว = ข้าม)
+    put.push([key, rowId, false]);
+    if (jobs) {   // รายการใบของเลขนี้: รูปใหม่ = ต่อท้าย · อ่านรูปเดิมซ้ำ = แทนน้ำหนักของรูปนั้น · เต็ม/รหัสแปลก = ติด "*"
+      const vk = 'v' + key.slice(1), v = vParse(e[vk]), mine = v.list.find(function (x) { return x[0] === rowId && x[1] === photoId; });
+      if (typeof e[key] === 'string' && typeof e[vk] !== 'string') v.full = true;   // ช่องเลขเก่าที่ไม่มีรายการ = รายการเริ่มแบบ "ไม่ครบ" ตลอดไป
+      if (!idOk) { if (!v.full) { v.full = true; put.push([vk, vFormat(v), true]); } }
+      // อ่านรูปเดิมซ้ำ: เดิมไม่รู้ → ใช้ค่าใหม่ · ค่าขัดกับเดิม = ไม่รู้ (null · ไม่ทับหลักฐานเดิมด้วยค่าที่อาจอ่านผิด · Codex srcdup r6 ข้อ 2)
+      //   ได้ค่าขัดกับเดิม = 'x' ค้างตลอด (r7 ข้อ 1: กันอ่านซ้ำรอบ 3 ล้างสถานะขัดกัน)
+      else if (mine) { const nw = mine[2] === 'x' || sx === 'x' ? 'x' : mine[2] === null ? sx : (sx === mine[2] ? sx : 'x'); if (nw !== mine[2]) { mine[2] = nw; put.push([vk, vFormat(v), true]); } }
+      else if (v.list.length < V_MAX) { v.list.push([rowId, photoId, sx]); put.push([vk, vFormat(v), true]); }
+      else if (!v.full) { v.full = true; put.push([vk, vFormat(v), true]); }
+    }
+  });
+  return { dup: dup, put: put };
+}
 export function rcptKey(s) { const t = String(s || '').toUpperCase().replace(/[^0-9A-Z]/g, ''); return t.length >= 4 && /\d/.test(t) ? t : ''; }
 
 // ---------- วันที่ (18 ธ.ค. 69 · คุณหลิง: ใบชั่งพิมพ์ ค.ศ. "18/12/2026" แต่ AI แปลงปีผิดเป็น 63 → เตือนหลอก) ----------
@@ -475,10 +593,10 @@ async function aiOne(env, id, model0, nowMs) {
           w.push(wPatch(o.k, { ai_why: rest, ai_on: rest.length > 0, ai_sib_ok: id, ai_sib_at: iso(nowMs) }, { updateTime: x._updateTime }));
         });
         // เลขบิล/เลขใบเสร็จซ้ำข้ามรายการ (เดือนก่อน + เดือนเดียวกัน + เดือนถัดไป ตามวันที่ของแถว — ไม่ขึ้นกับลำดับที่อ่าน)
-        //   รูปหลายใบ (รถพ่วง ใบหัว + ใบหาง · 18 ธ.ค. 69) = ตรวจและลงดัชนีเลขทุกใบ (Codex r8) · keys = [[key, เลขที่แสดง]]
+        //   รูปหลายใบ (รถพ่วง ใบหัว + ใบหาง · 18 ธ.ค. 69) = ตรวจและลงดัชนีเลขทุกใบ (Codex r8) · keys = [[key, เลขที่แสดง, key เลข+น้ำหนัก|null]]
         const keys = [];
         if (ai.conf >= AI.CONF_MIN && s.tbl === 'jobs' && (ai.kind === 'bill' || ai.kind === 'weigh_ticket')) {
-          [ai.bill_no].concat((ai.tickets || []).map(function (x) { return x && x.bill_no; })).forEach(function (b) { const k = billKey(b); if (k && !keys.some(function (q) { return q[0] === 'b' + k; })) keys.push(['b' + k, b]); });
+          billPairs(ai).forEach(function (p) { keys.push(['b' + p[0], p[1], p[2]]); });
         } else if (ai.conf >= AI.CONF_MIN && s.tbl === 'fuel' && s.field === 'photos_receipt' && rcptKey(ai.receipt_no)) keys.push(['r' + rcptKey(ai.receipt_no), ai.receipt_no]);
         const date = s.tbl === 'jobs' ? row.job_date : row.fuel_date;
         if (keys.length && typeof date === 'string' && /^\d{4}-\d{2}/.test(date)) {
@@ -486,15 +604,23 @@ async function aiOne(env, id, model0, nowMs) {
           const xp = 'rc_ai_ix/' + ym, pp2 = 'rc_ai_ix/' + pym, np2 = 'rc_ai_ix/' + nym, ix = await tGet(env, tx, [xp, pp2, np2]);
           const e = Object.assign({}, (ix[xp] && ix[xp].e) || {}), pe = (ix[pp2] && ix[pp2].e) || {}, ne = (ix[np2] && ix[np2].e) || {};
           let put = false;
-          keys.forEach(function (q) {
-            const key = q[0];
-            const other = [e[key], pe[key], ne[key]].find(function (v) { return typeof v === 'string' && v !== s.row_id; });
-            if (other) why.push((key[0] === 'b' ? 'เลขบิล ' : 'เลขใบเสร็จ ') + q[1] + ' ซ้ำกับ' + (s.tbl === 'jobs' ? 'งานอื่น' : 'ใบน้ำมันอื่น'));
-            if (!e[key]) {   // ลงเลขในเดือนของแถวนี้เสมอ (แม้พบซ้ำในเดือนข้าง ๆ) → เดือนถัดไปยังเจอเลขนี้ ไม่ขึ้นกับลำดับที่อ่าน
-              if (Object.keys(e).length < AI.IX_MAX) { e[key] = s.row_id; put = true; }
-              else if (u2.ix_full.indexOf(ym) < 0) u2.ix_full = u2.ix_full.concat([ym]);   // ดัชนีเดือนนี้เต็ม = ธงแยกจาก err (ไม่ถูกข้อผิดพลาดอื่นทับ) ค้างทั้งเดือนของยอด
-            }
+          // งานอื่นที่ใช้เลขเดียวกัน ต้องโหลดมาดูท่า (เฉพาะงานที่อ่านน้ำหนักได้ · เกิน ROWS_MAX = ไม่โหลด → เตือนแบบเดิม)
+          let P = [], od = {};
+          if (s.tbl === 'jobs') {
+            const op = []; keys.forEach(function (q) { if (typeof q[2] === 'number') ixOthers(e, pe, ne, q[0], s.row_id).rows.forEach(function (o) { if (o.ws.every(Boolean) && op.indexOf('rc_jobs/' + o.row) < 0) op.push('rc_jobs/' + o.row); }); });
+            if (op.length && op.length <= AI.SRC_ROWS_MAX) { od = await tGet(env, tx, op.concat(['rc_config/places'])); P = od['rc_config/places'] && Array.isArray(od['rc_config/places'].items) ? od['rc_config/places'].items : []; }
+          }
+          const blocked = [ym, pym, nym].some(function (x) { return u2.ix_full.indexOf(x) >= 0; });
+          const plan = ixPlan(s.tbl, keys, e, pe, ne, s.row_id, row, od, P, id, blocked);
+          plan.dup.forEach(function (q) { why.push((q[0][0] === 'b' ? 'เลขบิล ' : 'เลขใบเสร็จ ') + q[1] + ' ซ้ำกับ' + (s.tbl === 'jobs' ? 'งานอื่น' : 'ใบน้ำมันอื่น')); });
+          plan.put.forEach(function (kv) {
+            if (e[kv[0]] && !kv[2]) return;
+            if (e[kv[0]] && e[kv[0]] === kv[1]) return;
+            if (e[kv[0]] || Object.keys(e).length < AI.IX_MAX) { e[kv[0]] = kv[1]; put = true; }
+            else if (u2.ix_full.indexOf(ym) < 0) u2.ix_full = u2.ix_full.concat([ym]);   // ดัชนีเดือนนี้เต็ม = ธงแยกจาก err (ไม่ถูกข้อผิดพลาดอื่นทับ) ค้างทั้งเดือนของยอด
           });
+          // กันเอกสารเกิน 1 MiB (Firestore) · เกิน ~900 KB = ไม่เขียน ติดธงเต็มเหมือนจำนวนช่องเต็ม (Codex srcdup r5 ข้อ 5)
+          if (put && ixBytes(e) > AI.IX_BYTES) { put = false; if (u2.ix_full.indexOf(ym) < 0) u2.ix_full = u2.ix_full.concat([ym]); }
           if (put) w.push(wSet(xp, { e: e, at: iso(nowMs) }));
         }
       }
