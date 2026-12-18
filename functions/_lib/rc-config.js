@@ -20,8 +20,8 @@ export const CONFIG_COMMANDS = {};
 // รถ: เพิ่ม/แก้ทะเบียน ขนาด เปิด-ปิดใช้ · ธงรถบริษัท = เจ้าของเท่านั้น · ไม่ลบจริง (งานเก่าอ้างถึง) → ปิดใช้แทน
 // ราคาของวันที่คิดไปแล้วใช้รายชื่อรถบริษัทที่ตรึงในเอกสารวัน (rc_days.rates_st.co) — เปลี่ยนธงวันนี้ไม่ย้อนแก้วันเก่า
 CONFIG_COMMANDS['truck-set'] = {
-  allow: ['opId', 'id', 'plate', 'size', 'active', 'company', 'trailer'],
-  paths: function () { return CFG_PATHS.concat(['rc_config/driver_trucks']); },
+  allow: ['opId', 'id', 'plate', 'size', 'active', 'company', 'trailer', 'driver_id'],
+  paths: function (b) { return CFG_PATHS.concat(['rc_config/driver_trucks']).concat(typeof b.driver_id === 'string' && ID_RE.test(b.driver_id) ? ['rc_employees/' + b.driver_id] : []); },
   run: async function (ctx, b) {
     staffOnly(ctx.actor);
     if ('company' in b && !isOwner(ctx.actor)) throw new Reject('forbidden', 'ธงรถบริษัทมีผลกับค่าเที่ยว แก้ได้เฉพาะเจ้าของ');
@@ -45,6 +45,17 @@ CONFIG_COMMANDS['truck-set'] = {
       if (tl && !plateCore(tl)) throw new Reject('field', 'ทะเบียนหางต้องเป็นรูปทะเบียน เช่น 83-4889');
       if (tl) t.trailer = tl; else delete t.trailer;
     }
+    // คนขับประจำ (18 ธ.ค. 69 · มีในแอปเดิม): แอปคนขับเด้งรถคันนี้ขึ้นก่อน กันลงน้ำมัน/งานผิดคัน · null หรือ '' = ล้าง
+    //   ตั้งได้เฉพาะพนักงานบทบาทคนขับที่ยังทำงานอยู่ (แบบเดียวกับรายชื่อในหน้าจอ) · คนขับคนเดียวผูกได้หลายคัน (เหมือนแอปเดิม)
+    if ('driver_id' in b) {
+      if (b.driver_id === null || b.driver_id === '') delete t.driver_id;
+      else {
+        if (typeof b.driver_id !== 'string' || !ID_RE.test(b.driver_id)) throw new Reject('field', 'คนขับประจำผิด');
+        const e = ctx.docs['rc_employees/' + b.driver_id];
+        if (!e || e.role !== 'driver' || e.status !== 'active') throw new Reject('field', 'คนขับประจำต้องเป็นคนขับที่ยังทำงานอยู่');
+        t.driver_id = b.driver_id;
+      }
+    }
     const norm = function (p) { return String(p || '').replace(/[\s-]/g, ''); };
     if (t.active && list.some(function (x) { return x.id !== t.id && x.active !== false && norm(x.plate) === norm(t.plate); })) throw new Reject('field', 'ทะเบียนซ้ำกับรถที่ใช้งานอยู่');
     // เทียบด้วยแกนทะเบียนแบบเดียวกับที่ AI ใช้ (plateCore) · อ่านแกนไม่ได้ = ตัดขีด/ช่องว่างแบบเดิม (Codex r1/r2)
@@ -59,7 +70,7 @@ CONFIG_COMMANDS['truck-set'] = {
     }
     if (isNew) { if (list.length >= 100) throw new Reject('limit', 'รถครบ 100 คันแล้ว'); list.push(t); }
     if (!isNew && stableJson(before) === stableJson(t)) throw new Reject('field', 'ไม่มีอะไรเปลี่ยน');
-    const drv = list.map(function (x) { return { id: x.id, plate: x.plate, active: x.active !== false }; });   // ฉบับคนขับ (ไม่มีธงเงิน)
+    const drv = list.map(function (x) { const o = { id: x.id, plate: x.plate, active: x.active !== false }; if (x.driver_id) o.driver_id = x.driver_id; return o; });   // ฉบับคนขับ (ไม่มีธงเงิน) · driver_id = ให้แอปคนขับเด้งรถของตัวเอง
     return { writes: [
       wSet('rc_config/trucks', { items: list, updated_at: ctx.now }, opt(tdoc)),
       wSet('rc_config/driver_trucks', { items: drv, updated_at: ctx.now }),
