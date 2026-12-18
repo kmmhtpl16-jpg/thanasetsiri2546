@@ -198,7 +198,8 @@ function lgPlan() {
   (DB.stop || []).forEach(function (s) {
     stopIds[s.id] = 1;
     var o = lgOld('stop', s.id), n = TOROW.stop(s); if (o && JSON.stringify(o) === JSON.stringify(n)) return;
-    if (!o) { push('stop-add', { job_id: n.job_id, lat: n.lat, lng: n.lng, material: n.material, note: n.note, photos: n.photos, pay_st: lgSt(n.pay, true) }, 'เพิ่มจุดแวะ' + tagS(n, s.id)); return; }
+    // จุดแวะใหม่ที่ยังไม่ได้ใส่ค่าแวะ (pay 0) = ไม่ส่ง pay_st → ระบบใส่ค่าแวะตามตั้งค่าให้ (เหมือนที่จอโชว์) · 18 ธ.ค. 69 เดิมส่ง 0 ไป ยอดคนขับขาดค่าแวะ
+    if (!o) { var sa = { job_id: n.job_id, lat: n.lat, lng: n.lng, material: n.material, note: n.note, photos: n.photos }; if ((+n.pay || 0) > 0) sa.pay_st = lgSt(n.pay, true); push('stop-add', sa, 'เพิ่มจุดแวะ' + tagS(n, s.id)); return; }
     if (!LG_UUID.test(String(s.id))) { warn.push('จุดแวะที่เพิ่งเพิ่ม' + tagS(n, s.id) + ' ยังไม่ได้เลขจากระบบ — กดรีเฟรชหน้าแล้วแก้อีกครั้ง'); return; }
     var k = lgDiff(o, n), b = { stop_id: s.id };
     ['lat', 'lng', 'material', 'note', 'photos'].forEach(function (f) { if (k[f]) b[f] = n[f]; }); if (k.photos) b.photos_was = { photos: o.photos || [] }; if (k.pay) b.pay_st = lgSt(n.pay, true);
