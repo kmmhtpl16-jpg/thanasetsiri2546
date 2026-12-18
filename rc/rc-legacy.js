@@ -79,7 +79,7 @@ function lgRows() {
   var d = LG.d, num2 = function (st) { return st == null ? null : st / 100; };
   var emps = (d.emp || []).map(function (e) { return { id: e.id, name: e.name, nickname: e.nickname || null, role: e.role, active: e.status === 'active', left_at: e.left_at || null, pay_via: e.pay_via || 'rc', start_date: e.start_date || null, phone: null, line_user_id: null }; })
     .sort(function (a, b) { return lgCmp(a.name, b.name); });
-  var trucks = (lgCfg('trucks').items || []).map(function (t) { return { id: t.id, plate: t.plate, size: t.size || '', active: t.active !== false, company: !!t.company, driver_id: null, trailer: t.trailer || '' }; })
+  var trucks = (lgCfg('trucks').items || []).map(function (t) { return { id: t.id, plate: t.plate, size: t.size || '', active: t.active !== false, company: !!t.company, driver_id: t.driver_id || null, trailer: t.trailer || '' }; })
     .sort(function (a, b) { return lgCmp(a.plate, b.plate); });
   var mats = (lgCfg('materials').items || []).map(function (m) { return { name: m }; });
   var rates = (lgCfg('rate_book').items || []).map(function (r) { return { id: r.id, job_type: r.job_type, label: r.label, price: num2(r.price_st) || 0, unit: r.unit || 'เที่ยว', material: r.material || null, dest: r.dest || null, detail: r.detail || null, updated_at: r.updated_at || null }; })
@@ -151,9 +151,8 @@ function lgPlan() {
     var o = lgOld('truck', t.id), n = TOROW.truck(t); if (o && JSON.stringify(o) === JSON.stringify(n)) return;
     if (o && !LG_UUID.test(String(t.id))) { warn.push('รายการที่เพิ่งเพิ่มยังไม่ได้เลขจากระบบ — กดรีเฟรชหน้าแล้วแก้อีกครั้ง'); return; }
     var k = lgDiff(o, n), b = o ? { id: t.id } : {};
-    ['plate', 'size', 'active', 'company', 'trailer'].forEach(function (f) { if (!o || k[f]) b[f] = n[f]; });
+    ['plate', 'size', 'active', 'company', 'trailer', 'driver_id'].forEach(function (f) { if (!o || k[f]) b[f] = n[f]; });   // driver_id = คนขับประจำ (18 ธ.ค. 69)
     if (Object.keys(b).length > (o ? 1 : 0)) push('truck-set', b, 'รถ ' + n.plate);
-    if (k.driver_id) warn.push('รถประจำของคนขับ (ระบบใหม่ยังไม่มี)');
   });
   if (SNAP._mats !== JSON.stringify(DB.mats)) push('materials-set', { items: DB.mats.slice() }, 'รายการสินค้า');
   // สมุดราคา

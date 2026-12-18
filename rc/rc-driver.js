@@ -192,11 +192,16 @@
   function plateChip(j) { return j && j.truck ? '<span>' + esc(truck(j.truck).plate) + '</span>' : ''; }
   function mats() { var L = (S.mats && S.mats.length ? S.mats : MATS).slice(); (lsGet('rc.mats.extra.' + meId()) || []).forEach(function (m) { if (typeof m === 'string' && m && L.indexOf(m) < 0) L.push(m); }); return L; }
   function lastTruck() {
+    // รถประจำที่เจ้าของผูกไว้ (หน้าตั้งค่า → รถ → คนขับประจำ) มาก่อนเสมอ เหมือนแอปเดิม — กันลงน้ำมัน/งานผิดคัน (เคยเกิด 1 ก.ย. 69)
+    //   ผูกหลายคัน = ใช้คันล่าสุดถ้าอยู่ในกลุ่มรถประจำ ไม่งั้นคันแรก (Codex r1)
     var t = null; try { t = localStorage.getItem('rc.lasttruck'); } catch (e) {}
+    var mine = myTrucks();
+    if (mine.length) return mine.indexOf(t) >= 0 ? t : mine[0];
     if (t && S.trucks.some(function (x) { return x.id === t && x.active !== false; })) return t;
     var j = sorted(allJobs().filter(function (x) { return x.truck; }))[0];
     return j && S.trucks.some(function (x) { return x.id === j.truck && x.active !== false; }) ? j.truck : '';
   }
+  function myTrucks() { return S.trucks.filter(function (x) { return x.driver_id && x.driver_id === meId() && x.active !== false; }).map(function (x) { return x.id; }); }
   function setLastTruck(id) { try { if (id) localStorage.setItem('rc.lasttruck', id); } catch (e) {} }
 
   /* ---------- สถานที่ ---------- */
@@ -1343,13 +1348,15 @@
     var cur = parseInt($('uOdo').value, 10) || 0, run = cur > b.odo ? cur - b.odo : 0;
     $('odoRun').innerHTML = run ? run.toLocaleString('th-TH') + '<span class="u">กม.</span>' : '–';
   }
-  // ระบบใหม่ยังไม่มีข้อมูล "รถประจำ" → เทียบกับคันที่คุณใช้ล่าสุดแทน
+  // เทียบกับรถประจำที่เจ้าของผูกไว้ (18 ธ.ค. 69) · ยังไม่ได้ผูก = เทียบกับคันที่คุณใช้ล่าสุดแทน
   function paintTruckHint() {
     var el = $('uTruckHint'); if (!el) return;
     var last = lastTruck(), cur = $('uTruck').value;
+    var mine = myTrucks(), own = mine.length > 0;
+    var nm = own ? 'รถประจำของคุณ' : 'คันที่คุณใช้ล่าสุด';
     if (!last) { el.innerHTML = '<span style="color:var(--ink3)">เลือกคันที่เติมเอง</span>'; return; }
-    if (cur === last) { el.innerHTML = '<span style="color:var(--ok); font-weight:600">✓ คันที่คุณใช้ล่าสุด</span>'; return; }
-    el.innerHTML = '<span style="color:var(--accent); font-weight:600">⚠️ ไม่ใช่คันที่คุณใช้ล่าสุด</span> — คันล่าสุดคือ ' + esc(truck(last).plate) + ' ถ้าเลือกผิดกดเปลี่ยนกลับได้';
+    if (cur === last || (own && mine.indexOf(cur) >= 0)) { el.innerHTML = '<span style="color:var(--ok); font-weight:600">✓ ' + nm + '</span>'; return; }
+    el.innerHTML = '<span style="color:var(--accent); font-weight:600">⚠️ ไม่ใช่' + nm + '</span> — ' + (own ? 'รถประจำ' : 'คันล่าสุด') + 'คือ ' + esc(truck(last).plate) + ' ถ้าเลือกผิดกดเปลี่ยนกลับได้';
   }
   function refreshCar3() {
     carousel($('car3'), uDraft.shots, 'cnt3', refreshCar3);
