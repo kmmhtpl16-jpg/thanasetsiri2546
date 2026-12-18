@@ -26,7 +26,7 @@ export const AI = {
   PAGE: 8, TRIES: 3, BACKOFF: 30 * 60e3, FILE_MAX: 2 * 1024 * 1024, TIMEOUT: 40e3,
   IX_MAX: 4000, WHY_MAX: 6, CONF_MIN: 60,
   LOCK_MS: 15 * 60e3,      // ล็อกรูประหว่างอ่าน (รอบซ้อนข้าม) · ค้างเกิน = ถือว่ารอบเดิมตาย อ่านใหม่ได้ (เงินจองเดิมไม่คืน = นับเกินไว้ก่อน)
-  IN_MAX: 8000, QUOTA_MIN: 20
+  IN_MAX: 8000, QUOTA_MIN: 20, TICKETS_MAX: 4
   // ไม่มีเงินเผื่อ: คำขอที่ค้างตอนขึ้นเดือนใหม่ ถูกยกเงินจองไปนับในเดือนใหม่ (สมุดจอง rl) → เพดาน 100 ครอบทุกคำขอที่ยังไม่จบ
   // ขอบบนต่อรูป: รูป ≤ ~1,120 token + คำสั่ง/แบบฟอร์ม < 2,000 → เผื่อ IN_MAX 8,000 · ตอบ ≤ maxOutputTokens 600
   // รุ่นแพงสุดในรายการ 3.5: 8000×0.30 + 600×2.50 = $0.0039 × 37 = 0.144 บาท < EST 0.30 บาท → เงินจองต่อรูปครอบของจริงเสมอ
@@ -42,7 +42,9 @@ function bucket(env) { return env.RC_BUCKET || 'thanasetsiri2546-20cb6.firebases
 const PROMPT = 'อ่านรูปเอกสารงานขนส่งทราย/หิน ประเทศไทย แล้วตอบเป็น JSON ตาม schema เท่านั้น\n' +
   'kind: bill = บิลส่งของ/ใบส่งสินค้า · weigh_ticket = ตั๋วชั่ง/ใบชั่งน้ำหนัก · fuel_receipt = ใบเสร็จ/ใบกำกับภาษีน้ำมัน · odometer = หน้าปัดเลขไมล์รถ · other = อย่างอื่น\n' +
   'bill_no = เลขที่บิล/เลขที่ตั๋วชั่ง (ตัวเลขตามที่พิมพ์) · plate = ทะเบียนรถตามที่เห็น เช่น 70-1234 · date = วันที่ในเอกสาร รูปแบบ YYYY-MM-DD ปี ค.ศ. (ถ้าเป็น พ.ศ. ให้ลบ 543)\n' +
+  'date_raw = วันที่ตามที่พิมพ์ในเอกสารทุกตัวอักษร ไม่แปลงปี เช่น 18/12/2026 หรือ 18/12/69\n' +
   'weight_kg = น้ำหนักสุทธิเป็นกิโลกรัม · liters = จำนวนลิตรน้ำมัน · amount = ยอดเงินรวมเป็นบาท · receipt_no = เลขที่ใบเสร็จ/ใบกำกับ · odo_km = เลขไมล์เป็นกิโลเมตร\n' +
+  'tickets = ถ้ารูปมีใบชั่ง/บิลหลายใบ (เช่น รถพ่วง ใบหัว + ใบหาง) ใส่ทุกใบ ใบละ { bill_no, plate, weight_kg } เรียงตามในรูป · มีใบเดียว = ใส่ใบเดียว\n' +
   'ช่องที่ไม่มีในรูปหรืออ่านไม่ชัด = null ห้ามเดา · confidence = ความมั่นใจโดยรวม 0-100';
 const SCHEMA = {
   type: 'OBJECT',
@@ -50,13 +52,19 @@ const SCHEMA = {
     kind: { type: 'STRING', enum: KINDS },
     bill_no: { type: 'STRING', nullable: true }, plate: { type: 'STRING', nullable: true }, date: { type: 'STRING', nullable: true },
     weight_kg: { type: 'NUMBER', nullable: true }, liters: { type: 'NUMBER', nullable: true }, amount: { type: 'NUMBER', nullable: true },
-    receipt_no: { type: 'STRING', nullable: true }, odo_km: { type: 'NUMBER', nullable: true }, confidence: { type: 'NUMBER' }
+    receipt_no: { type: 'STRING', nullable: true }, odo_km: { type: 'NUMBER', nullable: true }, confidence: { type: 'NUMBER' },
+    date_raw: { type: 'STRING', nullable: true },
+    tickets: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
+      bill_no: { type: 'STRING', nullable: true }, plate: { type: 'STRING', nullable: true }, weight_kg: { type: 'NUMBER', nullable: true } } } }
   },
   required: ['kind', 'confidence']
 };
 
 // ---------- ตรวจผลจาก AI แบบเข้ม (คำตอบจากภายนอก = ไม่เชื่อ) ----------
 const num = function (v, lo, hi) { return typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null; };
+// ทะเบียน: ขีดแบบอื่น → '-' · อักขระนอกชุด (วงเล็บ ฯลฯ) → ช่องว่าง (ไม่ทิ้งทั้งค่า ให้ plateCheck ดึงเลขไปเทียบได้ · Codex r5)
+const thaiDig = function (v) { return v.replace(/[\u0E50-\u0E59]/g, function (c) { return String(c.charCodeAt(0) - 0x0E50); }); };   // เลขไทย ๐-๙ → 0-9 (Codex r6)
+const plateTxt = function (v) { return typeof v === 'string' ? txt(thaiDig(v.normalize('NFC')).replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[^0-9A-Za-z\u0E01-\u0E4E \-.]/g, ' ').replace(/\s+/g, ' '), /^[0-9A-Za-zก-ฮะ-๎ \-.]{2,30}$/, 30) : null; };
 const txt = function (v, re, n) { if (typeof v !== 'string') return null; const t = v.normalize('NFC').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n); return t && re.test(t) ? t : null; };
 function okDate(s) {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
@@ -72,7 +80,7 @@ export function aiClean(o) {
   const r = {
     kind: o.kind,
     bill_no: txt(o.bill_no, /^[0-9A-Za-z][0-9A-Za-z\-\/. ]{0,29}$/, 30),
-    plate: txt(o.plate, /^[0-9ก-ฮะ-๎ \-.]{2,20}$/, 20),
+    plate: plateTxt(o.plate),   // ยอมคำต่อท้าย/อักษรอังกฤษ ให้ plateCheck ดึงเลขไปเทียบได้ (Codex r4/r5)
     date: okDate(o.date),
     weight_kg: num(o.weight_kg, 0, 200000), liters_c: null, amount_st: null,
     receipt_no: txt(o.receipt_no, /^[0-9A-Za-z][0-9A-Za-z\-\/. ]{0,29}$/, 30),
@@ -80,6 +88,20 @@ export function aiClean(o) {
   };
   if (r.weight_kg !== null) r.weight_kg = Math.round(r.weight_kg);
   if (r.odo !== null) r.odo = Math.round(r.odo);
+  // 18 ธ.ค. 69: วันที่ตามที่พิมพ์ (ไม่ให้ AI แปลงปีเอง — เคยแปลง 2026 ค.ศ. ผิด) + หลายใบในรูปเดียว (รถพ่วง ใบหัว + ใบหาง)
+  r.date_raw = typeof o.date_raw === 'string' ? txt(thaiDig(o.date_raw.normalize('NFC')), /^[0-9][0-9 .\/\-]{4,14}[0-9]$/, 16) : null;
+  r.tickets = [];
+  const T0 = Array.isArray(o.tickets) ? o.tickets : [];
+  let whole = T0.length > 1 && T0.length <= AI.TICKETS_MAX;   // รวมน้ำหนักได้เฉพาะเมื่อเก็บครบทุกใบ (ไม่ตัดทิ้ง/ไม่มีใบเสีย)
+  T0.slice(0, AI.TICKETS_MAX).forEach(function (t) {
+    if (!t || typeof t !== 'object' || Array.isArray(t)) { whole = false; return; }
+    const x = { bill_no: txt(t.bill_no, /^[0-9A-Za-z][0-9A-Za-z\-\/. ]{0,29}$/, 30), plate: plateTxt(t.plate), weight_kg: num(t.weight_kg, 0, 200000) };
+    if (x.weight_kg !== null) x.weight_kg = Math.round(x.weight_kg); else whole = false;
+    if (x.bill_no || x.plate || x.weight_kg !== null) r.tickets.push(x);
+  });
+  r.tickets_n = T0.length;   // จำนวนใบที่ AI บอกจริง (เกิน TICKETS_MAX = เก็บแค่ 4 ใบแรก แต่รู้ว่ามีมากกว่า)
+  // หลายใบ = รวมน้ำหนักสุทธิทุกใบ (นับเป็นเที่ยวเดียว · งานคนขับยังเป็น 1 งานเหมือนเดิม) · ใบเกิน/ใบเสีย/ใบไหนอ่านน้ำหนักไม่ได้ = ไม่รวม (ไม่ให้ยอดรวมขาดเงียบ ๆ)
+  r.weight_sum = whole ? r.tickets.reduce(function (s, t) { return s + t.weight_kg; }, 0) : null;
   const l = num(o.liters, 0, 5000); if (l !== null) r.liters_c = Math.round(l * 100);
   const a = num(o.amount, 0, 1000000); if (a !== null) r.amount_st = Math.round(a * 100);
   return r;
@@ -91,25 +113,104 @@ const thd = function (d) { const p = d.split('-'); return Number(p[2]) + '/' + N
 export function billKey(s) { const d = plateDigits(s); return d.length >= 4 ? d.replace(/^0+/, '') : ''; }
 export function rcptKey(s) { const t = String(s || '').toUpperCase().replace(/[^0-9A-Z]/g, ''); return t.length >= 4 && /\d/.test(t) ? t : ''; }
 
+// ---------- วันที่ (18 ธ.ค. 69 · คุณหลิง: ใบชั่งพิมพ์ ค.ศ. "18/12/2026" แต่ AI แปลงปีผิดเป็น 63 → เตือนหลอก) ----------
+// วันที่ตามที่พิมพ์ → วันที่ ค.ศ. YYYY-MM-DD · ปี 4 หลัก: > 2400 = พ.ศ. (−543) · อย่างอื่น = ค.ศ.
+//   ปี 2 หลัก: ลองทั้ง ค.ศ. 20yy และ พ.ศ. 25yy แล้วเลือกตัวที่ใกล้วันอ้างอิง (วันที่งาน) ที่สุด · อ่านไม่ได้ = null
+//   ปีตามพิมพ์ที่อ่านได้แต่เก่า/ใหม่ผิดปกติ (เช่น 2019, 1949) ยังคืนค่า → ไปเตือนใน dateMatch ไม่ใช่ย้อนไปใช้ค่าที่ AI แปลง (Codex r6/r7)
+const isoOf = function (y, m, d) {
+  const s = String(y).padStart(4, '0') + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0'), t = Date.parse(s + 'T00:00:00Z');
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === s && y >= 1000 && y <= 2999 ? s : null;
+};
+export function rawDate(raw, ref) {
+  if (typeof raw !== 'string') return null;
+  let m = /^(\d{4})\s*[-\/.]\s*(\d{1,2})\s*[-\/.]\s*(\d{1,2})$/.exec(raw.trim()), d, mo, ys;
+  if (m) { ys = m[1]; mo = +m[2]; d = +m[3]; }
+  else { m = /^(\d{1,2})\s*[-\/.]\s*(\d{1,2})\s*[-\/.]\s*(\d{2}|\d{4})$/.exec(raw.trim()); if (!m) return null; d = +m[1]; mo = +m[2]; ys = m[3]; }
+  if (ys.length === 4) { let y = +ys; if (y > 2400) y -= 543; return isoOf(y, mo, d); }
+  const c = [isoOf(2000 + +ys, mo, d), isoOf(2500 + +ys - 543, mo, d)].filter(Boolean);
+  if (!c.length) return null;
+  if (typeof ref !== 'string' || !Number.isFinite(Date.parse(ref + 'T00:00:00Z'))) return c.length === 1 ? c[0] : null;   // ไม่มีวันอ้างอิง + กำกวม = ไม่เดา
+  return c.sort(function (a, b) { return dayGap(a, ref) - dayGap(b, ref); })[0];
+}
+// วันที่ในรูปตรงกับวันอ้างอิงไหม
+//   อ่านวันที่ตามที่พิมพ์ได้ = ตัดสินด้วยค่านั้นอย่างเดียว (ปีแปลงตามกติกาคุณหลิง) · ไม่มี/อ่านไม่ได้ = ใช้ค่าที่ AI แปลง (แบบเดิม)
+//   เทียบวันที่เต็ม (วัน/เดือน/ปี) ห่างได้ไม่เกิน 1 วัน รวมกรณีข้ามปี เช่น 31 ธ.ค. กับ 1 ม.ค. · วัน/เดือนตรงแต่ปีต่าง = เตือน (Codex r1)
+//   date_raw อ่านไม่ออก (รูปแบบแปลก) = กลับไปใช้ค่าที่ AI แปลงแบบเดิม · คืน { ok, show } · show = วันที่ไว้แสดงในข้อความ
+export function dateMatch(ai, ref) {
+  if (typeof ref !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(ref)) return { ok: true, show: null };
+  const raw = rawDate(ai.date_raw, ref), x = raw || (typeof ai.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ai.date) ? ai.date : null);
+  if (!x) return { ok: true, show: null };
+  return { ok: dayGap(x, ref) <= 1, show: x };
+}
+// ---------- ทะเบียน (18 ธ.ค. 69 · รถพ่วง หัว 83-4888 + หาง 83-4889 = คันเดียวกัน) ----------
+// ต่างกัน 1 ตัวอักษร (ความยาวเท่ากัน) เช่น 82-4889 กับ 83-4889 = น่าจะ AI อ่านเพี้ยน
+function diffN(a, b) { if (a.length !== b.length) return 99; let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; }
+// แกนทะเบียนแบบหลวม: เลขไทย → อารบิก · อ่านแกนทั้งข้อความไม่ได้ = ลองส่วนหน้า (ตัดชื่อจังหวัด/คำต่อท้าย เช่น "83-4888 หนองคาย", "1ข-1234 กรุงเทพ") (Codex r9)
+function pcore(p) {
+  if (typeof p !== 'string') return '';
+  const s = thaiDig(p.normalize('NFC')).replace(/[\u2010-\u2015\u2212]/g, '-');
+  const c = plateCore(s); if (c) return c;
+  const m = /^\s*([0-9]{0,2}\s*[\u0E01-\u0E2E]{0,3}\s*[-.]?\s*[0-9]{1,4})(?![0-9])/.exec(s);
+  return m ? plateCore(m[1].trim()) : '';
+}
+// เลขล้วน ≥ 5 หลัก (ใช้เมื่ออ่านแกนไม่ได้เลย) · ไม่พอ = ''
+function pdig(p) { const d = typeof p === 'string' ? plateDigits(thaiDig(p)) : ''; return d.length >= 5 ? d : ''; }
+// truck: ทะเบียน (ข้อความ · แบบเดิม) หรือ { plate, trailer, others: [ทะเบียนหัว/หางของรถคันอื่นในระบบ] }
+//   แต่ละทะเบียน → แกน (pcore) ถ้าได้ · ไม่ได้ → เลขล้วน (pdig) · เทียบแกนกับแกน และเลขกับเลข
+export function plateCheck(ai, truck) {
+  const t = truck && typeof truck === 'object' ? truck : { plate: truck };
+  const uniq = function (a) { return a.filter(function (x, i) { return x && a.indexOf(x) === i; }); };
+  const ownRaw = [t.plate, t.trailer].filter(function (x) { return typeof x === 'string' && x; });
+  const own = uniq(ownRaw.map(pcore));
+  const ownD = uniq(ownRaw.map(function (p) { return pcore(p) ? plateDigits(pcore(p)) : pdig(p); }));   // ค่าตั้งอ่านแกนไม่ได้ = ยังมีเลขไว้เทียบ (Codex r9)
+  const oRaw = (Array.isArray(t.others) ? t.others : []).filter(function (x) { return typeof x === 'string' && x; });
+  const others = uniq(oRaw.map(pcore)).filter(function (x) { return own.indexOf(x) < 0; });
+  const othD = uniq(oRaw.map(function (p) { return pcore(p) ? '' : pdig(p); })).filter(function (d) { return ownD.indexOf(d) < 0; });
+  const seen = [], odd = [];   // odd = ทะเบียนในรูปที่อ่านแกนไม่ได้แม้ตัดส่วนท้าย แต่มีเลข ≥ 5 หลัก → เทียบด้วยเลขล้วน
+  [ai.plate].concat((ai.tickets || []).map(function (x) { return x && x.plate; })).forEach(function (p) {
+    const c = pcore(p);
+    if (c) { if (seen.indexOf(c) < 0) seen.push(c); return; }
+    const d = pdig(p); if (d && odd.indexOf(d) < 0) odd.push(d);
+  });
+  if (!ownD.length || !(seen.length + odd.length)) return null;
+  const ownShow = ownRaw.map(function (p) { return pcore(p) || p; });
+  const msg = 'ทะเบียนในบิล ' + seen.concat(odd).join(', ') + ' ≠ รถในงาน ' + ownShow.join(' (หาง ') + (ownShow.length > 1 ? ')' : '');
+  // มีใบใดเป็นทะเบียนรถคันอื่นในระบบแน่ ๆ = เตือนเสมอ (Codex r1)
+  if (seen.some(function (p) { return others.indexOf(p) >= 0 || othD.indexOf(plateDigits(p)) >= 0; }) || odd.some(function (d) { return othD.indexOf(d) >= 0 || others.some(function (o) { return plateDigits(o) === d && ownD.indexOf(d) < 0; }); })) return msg;
+  // ตรวจทุกทะเบียนแยกกัน (Codex r2): ตรงหัว/หาง หรือเพี้ยน 1 ตัว = ผ่าน
+  //   ถ้ามีใบใดตรงหัว/หางเป๊ะ (เป็นรถคันนี้แน่) ใบอื่นเพี้ยนได้ถึง 2 ตัว (คุณหลิงข้อ 3: 82-4889 เทียบหัว 83-4888 ตอนยังไม่ตั้งหาง)
+  //   ต่างมากกว่านี้ (เช่น 70-1234) = เตือน · ค่าตั้งอ่านแกนไม่ได้ = เทียบด้วยเลขล้วน
+  //   ownFb = เลขของค่าตั้งเฉพาะตัวที่อ่านแกนไม่ได้ (หัวหรือหางตัวใดตัวหนึ่ง · Codex r10) · ตัวที่อ่านแกนได้เทียบด้วยแกน (คงหมวดอักษร)
+  const ownFb = uniq(ownRaw.map(function (p) { return pcore(p) ? '' : pdig(p); }));
+  const near = function (p, lim) { return own.some(function (o) { return diffN(p, o) <= lim; }) || ownFb.some(function (o) { return diffN(plateDigits(p), o) <= lim; }); };
+  const exact = seen.some(function (p) { return own.indexOf(p) >= 0 || ownFb.indexOf(plateDigits(p)) >= 0; }) || odd.some(function (d) { return ownD.indexOf(d) >= 0; }), lim = exact ? 2 : 1;
+  if (seen.every(function (p) { return near(p, lim); }) && odd.every(function (d) { return ownD.some(function (o) { return diffN(d, o) <= lim; }); })) return null;
+  return msg;
+}
+
 // เทียบค่าที่อ่านได้กับที่กรอกในแถว → ข้อความสั้น ๆ (ไม่มั่นใจ = ไม่ติดป้าย) · ฟังก์ชันล้วน (ทดสอบได้)
-export function aiCompare(tbl, field, ai, row, truckPlate) {
+export function aiCompare(tbl, field, ai, row, truck) {
   const why = [];
   if (!ai || !row || ai.conf < AI.CONF_MIN) return why;
   if (tbl === 'fuel' && field === 'photos_receipt') {
     if (ai.kind !== 'fuel_receipt' && ai.kind !== 'other') why.push('รูปนี้ไม่น่าใช่ใบเสร็จน้ำมัน');
     if (ai.liters_c !== null && Number.isSafeInteger(row.liters_c) && row.liters_c > 0 && Math.abs(ai.liters_c - row.liters_c) > Math.max(100, row.liters_c * 0.03)) why.push('ลิตรในใบเสร็จ ' + lit(ai.liters_c) + ' ≠ ที่กรอก ' + lit(row.liters_c));
     if (ai.amount_st !== null && Number.isSafeInteger(row.amount_st) && Math.abs(ai.amount_st - row.amount_st) > 100) why.push('ยอดเงินในใบเสร็จ ' + baht(ai.amount_st) + ' ≠ ที่กรอก ' + baht(row.amount_st));
-    if (ai.date && typeof row.fuel_date === 'string' && dayGap(ai.date, row.fuel_date) > 1) why.push('วันที่ในใบเสร็จ ' + thd(ai.date) + ' ≠ วันที่กรอก ' + thd(row.fuel_date));
+    const dm = dateMatch(ai, row.fuel_date);
+    if (!dm.ok) why.push('วันที่ในใบเสร็จ ' + thd(dm.show) + ' ≠ วันที่กรอก ' + thd(row.fuel_date));
   }
   else if (tbl === 'fuel' && field === 'photos_odo') {
     if (ai.odo !== null && Number.isSafeInteger(row.odo) && Math.abs(ai.odo - row.odo) > 5) why.push('เลขไมล์ในรูป ' + ai.odo.toLocaleString('en-US') + ' ≠ ที่กรอก ' + row.odo.toLocaleString('en-US'));
   }
   else if (tbl === 'jobs' && (ai.kind === 'bill' || ai.kind === 'weigh_ticket')) {
-    const a = plateCore(ai.plate), b = plateCore(truckPlate);
-    if (a && b && a !== b) why.push('ทะเบียนในบิล ' + a + ' ≠ รถในงาน ' + b);
-    const k1 = billKey(ai.bill_no), k2 = billKey(row.bill_no);
-    if (k1 && k2 && !(k1.endsWith(k2) || k2.endsWith(k1))) why.push('เลขบิลในรูป ' + ai.bill_no + ' ≠ ที่พิมพ์ ' + String(row.bill_no).slice(0, 30));
-    if (ai.date && typeof row.job_date === 'string' && dayGap(ai.date, row.job_date) > 1) why.push('วันที่ในบิล ' + thd(ai.date) + ' ≠ วันที่งาน ' + thd(row.job_date));
+    const pm = plateCheck(ai, truck);
+    if (pm) why.push(pm);
+    if (ai.tickets_n > AI.TICKETS_MAX) why.push('รูปมีใบชั่ง/บิล ' + ai.tickets_n + ' ใบ (ตรวจได้ ' + AI.TICKETS_MAX + ' ใบแรก) ดูรูปเอง');   // เกิน = ตรวจไม่ครบ (Codex r2)
+    // เลขบิล: ใบใดใบหนึ่งในรูปตรงกับที่คนขับพิมพ์ = ตรง (รถพ่วงมีใบหัว + ใบหาง)
+    const k2 = billKey(row.bill_no), bills = [ai.bill_no].concat((ai.tickets || []).map(function (x) { return x && x.bill_no; })).filter(function (b) { return billKey(b); });
+    if (k2 && bills.length && !bills.some(function (b) { const k1 = billKey(b); return k1.endsWith(k2) || k2.endsWith(k1); })) why.push('เลขบิลในรูป ' + bills[0] + ' ≠ ที่พิมพ์ ' + String(row.bill_no).slice(0, 30));
+    const dm = dateMatch(ai, row.job_date);
+    if (!dm.ok) why.push('วันที่ในบิล ' + thd(dm.show) + ' ≠ วันที่งาน ' + thd(row.job_date));
   }
   return why;
 }
@@ -297,21 +398,33 @@ async function aiOne(env, id, model0, nowMs) {
       if (s.tbl === 'jobs') need.push('rc_config/trucks');
       const d = await tGet(env, tx, need), row = d[rp];
       if (row && Array.isArray(row[s.field]) && row[s.field].indexOf(s.photo) >= 0 && !row.void) {
-        const tr = s.tbl === 'jobs' && d['rc_config/trucks'] && Array.isArray(d['rc_config/trucks'].items) ? d['rc_config/trucks'].items.find(function (x) { return x && x.id === row.truck_id; }) : null;
-        why = aiCompare(s.tbl, s.field, ai, row, tr ? tr.plate : null);
+        const TL = s.tbl === 'jobs' && d['rc_config/trucks'] && Array.isArray(d['rc_config/trucks'].items) ? d['rc_config/trucks'].items : [];
+        const tr = TL.find(function (x) { return x && x.id === row.truck_id; });
+        // หัว + หาง (รถพ่วง) ของคันนี้ · ทะเบียนหัว/หางของคันอื่น = ไว้กันการมองว่า "อ่านเพี้ยน" ทั้งที่เป็นรถอีกคันจริง
+        const others = []; TL.forEach(function (x) { if (x && x !== tr) { if (typeof x.plate === 'string') others.push(x.plate); if (typeof x.trailer === 'string' && x.trailer) others.push(x.trailer); } });
+        why = aiCompare(s.tbl, s.field, ai, row, tr ? { plate: tr.plate, trailer: typeof tr.trailer === 'string' ? tr.trailer : '', others: others } : null);
         // เลขบิล/เลขใบเสร็จซ้ำข้ามรายการ (เดือนก่อน + เดือนเดียวกัน + เดือนถัดไป ตามวันที่ของแถว — ไม่ขึ้นกับลำดับที่อ่าน)
-        const key = ai.conf >= AI.CONF_MIN ? (s.tbl === 'jobs' && (ai.kind === 'bill' || ai.kind === 'weigh_ticket') ? 'b' + billKey(ai.bill_no) : (s.tbl === 'fuel' && s.field === 'photos_receipt' ? 'r' + rcptKey(ai.receipt_no) : '')) : '';
+        //   รูปหลายใบ (รถพ่วง ใบหัว + ใบหาง · 18 ธ.ค. 69) = ตรวจและลงดัชนีเลขทุกใบ (Codex r8) · keys = [[key, เลขที่แสดง]]
+        const keys = [];
+        if (ai.conf >= AI.CONF_MIN && s.tbl === 'jobs' && (ai.kind === 'bill' || ai.kind === 'weigh_ticket')) {
+          [ai.bill_no].concat((ai.tickets || []).map(function (x) { return x && x.bill_no; })).forEach(function (b) { const k = billKey(b); if (k && !keys.some(function (q) { return q[0] === 'b' + k; })) keys.push(['b' + k, b]); });
+        } else if (ai.conf >= AI.CONF_MIN && s.tbl === 'fuel' && s.field === 'photos_receipt' && rcptKey(ai.receipt_no)) keys.push(['r' + rcptKey(ai.receipt_no), ai.receipt_no]);
         const date = s.tbl === 'jobs' ? row.job_date : row.fuel_date;
-        if (key.length > 1 && typeof date === 'string' && /^\d{4}-\d{2}/.test(date)) {
+        if (keys.length && typeof date === 'string' && /^\d{4}-\d{2}/.test(date)) {
           const ym = date.slice(0, 7), y = +ym.slice(0, 4), m = +ym.slice(5, 7), pym = m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'), nym = m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0');
           const xp = 'rc_ai_ix/' + ym, pp2 = 'rc_ai_ix/' + pym, np2 = 'rc_ai_ix/' + nym, ix = await tGet(env, tx, [xp, pp2, np2]);
           const e = Object.assign({}, (ix[xp] && ix[xp].e) || {}), pe = (ix[pp2] && ix[pp2].e) || {}, ne = (ix[np2] && ix[np2].e) || {};
-          const other = [e[key], pe[key], ne[key]].find(function (v) { return typeof v === 'string' && v !== s.row_id; });
-          if (other) why.push((key[0] === 'b' ? 'เลขบิล ' : 'เลขใบเสร็จ ') + (key[0] === 'b' ? ai.bill_no : ai.receipt_no) + ' ซ้ำกับ' + (s.tbl === 'jobs' ? 'งานอื่น' : 'ใบน้ำมันอื่น'));
-          if (!e[key]) {   // ลงเลขในเดือนของแถวนี้เสมอ (แม้พบซ้ำในเดือนข้าง ๆ) → เดือนถัดไปยังเจอเลขนี้ ไม่ขึ้นกับลำดับที่อ่าน
-            if (Object.keys(e).length < AI.IX_MAX) { e[key] = s.row_id; w.push(wSet(xp, { e: e, at: iso(nowMs) })); }
-            else if (u2.ix_full.indexOf(ym) < 0) u2.ix_full = u2.ix_full.concat([ym]);   // ดัชนีเดือนนี้เต็ม = ธงแยกจาก err (ไม่ถูกข้อผิดพลาดอื่นทับ) ค้างทั้งเดือนของยอด
-          }
+          let put = false;
+          keys.forEach(function (q) {
+            const key = q[0];
+            const other = [e[key], pe[key], ne[key]].find(function (v) { return typeof v === 'string' && v !== s.row_id; });
+            if (other) why.push((key[0] === 'b' ? 'เลขบิล ' : 'เลขใบเสร็จ ') + q[1] + ' ซ้ำกับ' + (s.tbl === 'jobs' ? 'งานอื่น' : 'ใบน้ำมันอื่น'));
+            if (!e[key]) {   // ลงเลขในเดือนของแถวนี้เสมอ (แม้พบซ้ำในเดือนข้าง ๆ) → เดือนถัดไปยังเจอเลขนี้ ไม่ขึ้นกับลำดับที่อ่าน
+              if (Object.keys(e).length < AI.IX_MAX) { e[key] = s.row_id; put = true; }
+              else if (u2.ix_full.indexOf(ym) < 0) u2.ix_full = u2.ix_full.concat([ym]);   // ดัชนีเดือนนี้เต็ม = ธงแยกจาก err (ไม่ถูกข้อผิดพลาดอื่นทับ) ค้างทั้งเดือนของยอด
+            }
+          });
+          if (put) w.push(wSet(xp, { e: e, at: iso(nowMs) }));
         }
       }
     }

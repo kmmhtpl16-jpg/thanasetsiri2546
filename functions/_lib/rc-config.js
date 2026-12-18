@@ -4,6 +4,7 @@
 import { Reject, wSet, wPatch, wLog, stableJson, tQuery, tGet } from './rc-store.js';
 import { isStaff, isOwner } from './rc-auth.js';
 import { str, destVal, CFG_PATHS } from './rc-jobs.js';
+import { plateCore } from './rc-match.js';
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const JOB_TYPES = ['ทั่วไป', 'ส่งสินค้า', 'รับสินค้า', 'อื่นๆ'];
@@ -19,7 +20,7 @@ export const CONFIG_COMMANDS = {};
 // รถ: เพิ่ม/แก้ทะเบียน ขนาด เปิด-ปิดใช้ · ธงรถบริษัท = เจ้าของเท่านั้น · ไม่ลบจริง (งานเก่าอ้างถึง) → ปิดใช้แทน
 // ราคาของวันที่คิดไปแล้วใช้รายชื่อรถบริษัทที่ตรึงในเอกสารวัน (rc_days.rates_st.co) — เปลี่ยนธงวันนี้ไม่ย้อนแก้วันเก่า
 CONFIG_COMMANDS['truck-set'] = {
-  allow: ['opId', 'id', 'plate', 'size', 'active', 'company'],
+  allow: ['opId', 'id', 'plate', 'size', 'active', 'company', 'trailer'],
   paths: function () { return CFG_PATHS.concat(['rc_config/driver_trucks']); },
   run: async function (ctx, b) {
     staffOnly(ctx.actor);
@@ -37,8 +38,25 @@ CONFIG_COMMANDS['truck-set'] = {
     // เปิด/ปิดใช้ไม่มีผลกับเงิน: รายชื่อรถบริษัทที่ใช้คิดราคา = ธง company อย่างเดียว (rc-jobs dayRates) และวันที่คิดแล้วใช้ค่าที่ตรึงใน rc_days — ปิดใช้แค่กันเลือกรถในงานใหม่
     if ('active' in b) { if (typeof b.active !== 'boolean') throw new Reject('field', 'สถานะรถผิด'); t.active = b.active; }
     if ('company' in b) { if (typeof b.company !== 'boolean') throw new Reject('field', 'ธงรถบริษัทผิด'); t.company = b.company; }
-    const norm = function (p) { return String(p).replace(/[\s-]/g, ''); };
+    // ทะเบียนหาง (รถพ่วง · 18 ธ.ค. 69): ใช้ให้ AI รู้ว่าใบชั่งของหางเป็นรถคันเดียวกัน · ไม่มีผลกับเงิน (แอดมินแก้ได้) · ว่าง = ไม่มีหาง
+    if ('trailer' in b) {
+      let tl = b.trailer === null ? '' : str(b.trailer, 20, 'ทะเบียนหาง');
+      tl = tl.replace(/[\u0E50-\u0E59]/g, function (c) { return String(c.charCodeAt(0) - 0x0E50); });   // เลขไทย → อารบิก ก่อนตรวจรูป (Codex r9)
+      if (tl && !plateCore(tl)) throw new Reject('field', 'ทะเบียนหางต้องเป็นรูปทะเบียน เช่น 83-4889');
+      if (tl) t.trailer = tl; else delete t.trailer;
+    }
+    const norm = function (p) { return String(p || '').replace(/[\s-]/g, ''); };
     if (t.active && list.some(function (x) { return x.id !== t.id && x.active !== false && norm(x.plate) === norm(t.plate); })) throw new Reject('field', 'ทะเบียนซ้ำกับรถที่ใช้งานอยู่');
+    // เทียบด้วยแกนทะเบียนแบบเดียวกับที่ AI ใช้ (plateCore) · อ่านแกนไม่ได้ = ตัดขีด/ช่องว่างแบบเดิม (Codex r1/r2)
+    const key = function (p) { const q = String(p || '').replace(/[\u0E50-\u0E59]/g, function (c) { return String(c.charCodeAt(0) - 0x0E50); }); return plateCore(q) || norm(q); };   // เลขไทย → อารบิก (Codex r8)
+    // ตรวจหัว=หาง และชนรถคันอื่น เฉพาะตอนเพิ่มรถ / แก้ทะเบียนหัวหรือหาง / เปิดใช้ (Codex r9/r10: แก้ขนาด/ธงอื่นของข้อมูลเดิมต้องไม่ติด)
+    const plateTouched = isNew || 'plate' in b || 'trailer' in b || (b.active === true && before && before.active === false);
+    if (plateTouched && t.trailer && key(t.trailer) === key(t.plate)) throw new Reject('field', 'ทะเบียนหางต้องไม่ซ้ำกับทะเบียนหัว');
+    // หัว/หางของคันนี้ ห้ามชนหัว/หางของรถที่ใช้งานอยู่คันอื่น (ใบชั่งจะชี้ได้หลายคัน)
+    if (t.active && plateTouched) {
+      const mine = [t.plate, t.trailer].filter(Boolean).map(key);
+      if (list.some(function (x) { return x.id !== t.id && x.active !== false && [x.plate, x.trailer].filter(Boolean).map(key).some(function (p) { return mine.indexOf(p) >= 0; }); })) throw new Reject('field', 'ทะเบียนหัว/หางชนกับรถคันอื่นที่ใช้งานอยู่');
+    }
     if (isNew) { if (list.length >= 100) throw new Reject('limit', 'รถครบ 100 คันแล้ว'); list.push(t); }
     if (!isNew && stableJson(before) === stableJson(t)) throw new Reject('field', 'ไม่มีอะไรเปลี่ยน');
     const drv = list.map(function (x) { return { id: x.id, plate: x.plate, active: x.active !== false }; });   // ฉบับคนขับ (ไม่มีธงเงิน)
