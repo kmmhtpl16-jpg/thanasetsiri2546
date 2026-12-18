@@ -79,7 +79,7 @@ function lgRows() {
   var d = LG.d, num2 = function (st) { return st == null ? null : st / 100; };
   var emps = (d.emp || []).map(function (e) { return { id: e.id, name: e.name, nickname: e.nickname || null, role: e.role, active: e.status === 'active', left_at: e.left_at || null, pay_via: e.pay_via || 'rc', start_date: e.start_date || null, phone: null, line_user_id: null }; })
     .sort(function (a, b) { return lgCmp(a.name, b.name); });
-  var trucks = (lgCfg('trucks').items || []).map(function (t) { return { id: t.id, plate: t.plate, size: t.size || '', active: t.active !== false, company: !!t.company, driver_id: null }; })
+  var trucks = (lgCfg('trucks').items || []).map(function (t) { return { id: t.id, plate: t.plate, size: t.size || '', active: t.active !== false, company: !!t.company, driver_id: null, trailer: t.trailer || '' }; })
     .sort(function (a, b) { return lgCmp(a.plate, b.plate); });
   var mats = (lgCfg('materials').items || []).map(function (m) { return { name: m }; });
   var rates = (lgCfg('rate_book').items || []).map(function (r) { return { id: r.id, job_type: r.job_type, label: r.label, price: num2(r.price_st) || 0, unit: r.unit || 'เที่ยว', material: r.material || null, dest: r.dest || null, detail: r.detail || null, updated_at: r.updated_at || null }; })
@@ -151,7 +151,7 @@ function lgPlan() {
     var o = lgOld('truck', t.id), n = TOROW.truck(t); if (o && JSON.stringify(o) === JSON.stringify(n)) return;
     if (o && !LG_UUID.test(String(t.id))) { warn.push('รายการที่เพิ่งเพิ่มยังไม่ได้เลขจากระบบ — กดรีเฟรชหน้าแล้วแก้อีกครั้ง'); return; }
     var k = lgDiff(o, n), b = o ? { id: t.id } : {};
-    ['plate', 'size', 'active', 'company'].forEach(function (f) { if (!o || k[f]) b[f] = n[f]; });
+    ['plate', 'size', 'active', 'company', 'trailer'].forEach(function (f) { if (!o || k[f]) b[f] = n[f]; });
     if (Object.keys(b).length > (o ? 1 : 0)) push('truck-set', b, 'รถ ' + n.plate);
     if (k.driver_id) warn.push('รถประจำของคนขับ (ระบบใหม่ยังไม่มี)');
   });
@@ -850,7 +850,7 @@ function rest(path,opt){
    startDate (v39 วันเริ่มงาน) อ่านอย่างเดียว ไม่อยู่ใน TOROW.emp — เจ้าของแก้ผ่าน PATCH ตรง (data-emp-start)
    ถ้าใส่ใน TOROW แถวใหม่จะส่ง null ทับค่าเริ่มต้น (คอลัมน์ not null) แล้วซิงก์หยุดทั้งสาย */
 function rowEmp(r){   return {id:r.id, name:r.name, nickname:r.nickname, role:r.role, line:r.line_user_id, active:r.active, phone:r.phone, leftAt:r.left_at||null, payVia:r.pay_via||"rc", startDate:r.start_date||null}; }
-function rowTruck(r){ return {id:r.id, plate:r.plate, size:r.size, active:r.active, driver:r.driver_id||"", company:!!r.company}; }
+function rowTruck(r){ return {id:r.id, plate:r.plate, size:r.size, active:r.active, driver:r.driver_id||"", company:!!r.company, trailer:r.trailer||""}; }
 function rowRate(r){  return {id:r.id, type:r.job_type, label:r.label, price:num(r.price,0), unit:r.unit||"เที่ยว", mat:r.material||"", dest:r.dest||"", at:r.updated_at, detail:r.detail||""}; }
 function rowJob(r){
   return {id:r.id, date:r.job_date, emp:r.emp_id, truck:r.truck_id, type:r.job_type, label:r.label||"",
@@ -888,7 +888,7 @@ var TOROW = {
   emp: function(o){ return {name:o.name, nickname:o.nickname||null, role:o.role,
                             line_user_id:o.line||null, phone:o.phone||null, active:o.active!==false,
                             left_at:o.leftAt||null, pay_via:o.payVia||"rc"}; },
-  truck: function(o){ return {plate:o.plate, size:o.size, active:o.active!==false, driver_id:o.driver||null, company:!!o.company}; },
+  truck: function(o){ return {plate:o.plate, size:o.size, active:o.active!==false, driver_id:o.driver||null, company:!!o.company, trailer:o.trailer||""}; },
   rate: function(o){ return {job_type:o.type, label:o.label, price:o.price, unit:o.unit||"เที่ยว", material:o.mat||null, dest:o.dest||null, detail:o.detail||null}; },
   job: function(o){ return {
       job_date:o.date, emp_id:o.emp, truck_id:o.truck||null, job_type:o.type, label:o.label||"",
@@ -6924,11 +6924,12 @@ function renderSettings(){
       return '<option'+(z===x.size?' selected':'')+'>'+esc(z)+'</option>';
     }).join("");
     if(sizes.indexOf(x.size)<0) opts='<option selected>'+esc(x.size)+'</option>'+opts;
-    t+='<tr'+(x.active===false?' style="opacity:.55"':'')+'><td>'+esc(x.plate)+(x.active===false?' <span class="hint">(ปิดใช้)</span>':'')+'</td>' +
+    t+='<tr'+(x.active===false?' style="opacity:.55"':'')+'><td>'+esc(x.plate)+(x.active===false?' <span class="hint">(ปิดใช้)</span>':'')+(x.trailer?'<br><span class="hint">หาง '+esc(x.trailer)+'</span>':'')+'</td>' +
        '<td><select data-size-t="'+x.id+'">'+opts+'</select></td>' +
        '<td><select data-drv-t="'+x.id+'">'+drvOptions(x.driver||"")+'</select></td>' +
        '<td class="r"><input type="checkbox" data-co-t="'+x.id+'" style="width:20px; height:20px"'+(x.company?' checked':'')+'></td>' +
        '<td class="r"><button class="btn sm ghost" data-ren-t="'+x.id+'">แก้ทะเบียน</button> ' +
+       '<button class="btn sm ghost" data-trl-t="'+x.id+'">'+(x.trailer?'แก้ทะเบียนหาง':'+ ทะเบียนหาง')+'</button> ' +
        '<button class="btn sm ghost" data-off-t="'+x.id+'">'+(x.active===false?"เปิดใช้":"ปิดใช้")+'</button></td></tr>';
   });
   $("truckTable").innerHTML=t+'</tbody>';
@@ -7004,6 +7005,22 @@ function wireTruckEdit(){
         if(dup.length){ toast("ทะเบียน "+v+" มีอยู่แล้ว"); return; }
         x.plate=v; save(); render(); toast("แก้ทะเบียนเป็น "+v+" แล้ว");
       }, x.plate);
+    };
+  });
+  /* ทะเบียนหาง (รถพ่วง · 18 ธ.ค. 69 คุณหลิง: หัว 83-4888 + หาง 83-4889 = รถคันเดียวกัน)
+     ใช้ให้ AI อ่านรูปรู้ว่าใบชั่งของหางเป็นรถคันนี้ ไม่เตือนหลอก · ไม่มีผลกับค่าเที่ยว · พิมพ์ "-" = ลบหาง (askText ไม่รับช่องว่าง) */
+  document.querySelectorAll("[data-trl-t]").forEach(function(b){
+    var x=find(DB.truck, b.getAttribute("data-trl-t")); if(!x) return;
+    b.onclick=function(){
+      askText("ทะเบียนหาง (รถพ่วง) ของ "+x.plate,"เช่น 83-4889 · พิมพ์ - (ขีด) = ลบหาง ไม่มีหาง",function(v){
+        v=(v||"").trim(); if(v==="-"||v==="ไม่มี") v="";
+        var nz=function(p){ return String(p||"").replace(/[\s-]/g,""); };
+        if(v && nz(v)===nz(x.plate)){ toast("ทะเบียนหางต้องไม่ซ้ำกับทะเบียนหัว"); return; }
+        var dup=DB.truck.filter(function(o){ return o.id!==x.id && o.active!==false && (nz(o.plate)===nz(v) || nz(o.trailer)===nz(v)); });
+        if(v && dup.length){ toast("ทะเบียน "+v+" เป็นของรถ "+dup[0].plate+" อยู่แล้ว"); return; }
+        if(v===(x.trailer||"")){ toast("ยังไม่ได้แก้"); return; }
+        x.trailer=v; save(); render(); toast(v?("รถ "+x.plate+" หาง "+v+" แล้ว"):("ลบทะเบียนหางของรถ "+x.plate+" แล้ว"));
+      }, x.trailer||"");
     };
   });
   paintMats();
