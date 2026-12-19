@@ -281,6 +281,32 @@ export function ixPlan(tbl, keys, e, pe, ne, rowId, row, od, P, photoId, blocked
   });
   return { dup: dup, put: put };
 }
+// ---------- กรอบแดง "รูปคล้ายกันมาก" (19 ธ.ค. 69 · คุณหลิง: เทียบเลขบิล+วันที่บนใบก่อนเตือน) ----------
+// ป้ายติดตอนผูกรูป (rc-photos dupAfter · ดูแค่หน้าตารูป) → พอ AI อ่านใบได้ทั้งสองรูปและเป็นคนละใบแน่ = เอาป้ายออกเอง · ไม่ชัด = คงป้าย
+// ใบในรูป (อ่านครบทุกใบ + มั่นใจพอ) → { list: [{ k: เลขบิล|'', w: กก.|null }], d: วันที่ตามที่พิมพ์|null } · ไม่ครบ/ไม่ใช่ใบชั่ง = null
+function ticksOf(ai, ref) {
+  if (!ai || typeof ai !== 'object' || Array.isArray(ai) || (ai.kind !== 'bill' && ai.kind !== 'weigh_ticket') || !(ai.conf >= AI.CONF_MIN)) return null;
+  const T = Array.isArray(ai.tickets) ? ai.tickets : [], n = ai.tickets_n;
+  if (!Number.isSafeInteger(n) || n < 0 || (T.length ? n !== T.length : n > 1)) return null;
+  const wOk = function (w) { return Number.isSafeInteger(w) && w > 0 ? w : null; };
+  const list = (T.length ? T : [ai]).map(function (t) { return { k: billKey(t && t.bill_no), w: wOk(t && t.weight_kg) }; });
+  return { list: list, d: T.length > 1 ? null : rawDate(ai.date_raw, ref) };   // หลายใบในรูป = มีวันที่เดียว ไม่รู้ว่าของใบไหน → ไม่ใช้ (Codex similar r1)
+}
+// สองรูปเป็นคนละใบแน่ไหม: ใบทุกคู่ต้องต่างกันอย่างน้อย 2 ใน 3 อย่าง (เลขบิล · วันที่ · น้ำหนัก) · อ่านไม่ได้ = ไม่นับว่าต่าง
+//   (อ่านเพี้ยนอย่างเดียวจึงไม่พอให้ป้ายหลุด)
+export function ticketsDiffer(a, b, ref) {
+  const A = ticksOf(a, ref), B = ticksOf(b, ref);
+  if (!A || !B) return false;
+  return A.list.every(function (x) { return B.list.every(function (y) {
+    return (x.k && y.k && x.k !== y.k ? 1 : 0) + (A.d && B.d && A.d !== B.d ? 1 : 0) + (x.w && y.w && x.w !== y.w ? 1 : 0) >= 2;
+  }); });
+}
+// ป้ายนี้ให้ AI ตัดสินได้ไหม → รายชื่อรูปคู่ · มีไฟล์ซ้ำเป๊ะ/คู่ที่ไม่ใช่รูปงาน/รายชื่ออาจถูกตัด (เต็ม 5) = null (คงป้าย)
+export function dupPeers(s) {
+  const W = s && s.dup_on === true && s.tbl === 'jobs' && s.dup && Array.isArray(s.dup['with']) ? s.dup['with'] : [];
+  if (!W.length || W.length >= 5) return null;
+  return W.every(function (x) { return x && x.kind === 'similar' && x.tbl === 'jobs' && ID_OK.test(String(x.id)); }) ? W.map(function (x) { return { k: 'rc_photos/' + x.id, row: x.row }; }) : null;
+}
 export function rcptKey(s) { const t = String(s || '').toUpperCase().replace(/[^0-9A-Z]/g, ''); return t.length >= 4 && /\d/.test(t) ? t : ''; }
 
 // ---------- วันที่ (18 ธ.ค. 69 · คุณหลิง: ใบชั่งพิมพ์ ค.ศ. "18/12/2026" แต่ AI แปลงปีผิดเป็น 63 → เตือนหลอก) ----------
@@ -607,7 +633,7 @@ async function aiOne(env, id, model0, nowMs) {
     }
     const ai = res.out;
     if (!ai) { w.push(wPatch(pp, { ai_q: false, ai: null, ai_why: [], ai_on: false, ai_err: 'unreadable', ai_at: iso(nowMs), ai_model: model, ai_lock: null }, { updateTime: s._updateTime })); return fin('read'); }
-    let why = [];
+    let why = [], undup = false;
     const col = ROW_COL[s.tbl];
     if (col && typeof s.row_id === 'string') {
       const rp = col + '/' + s.row_id, need = [rp];
@@ -677,7 +703,13 @@ async function aiOne(env, id, model0, nowMs) {
       }
     }
     why = why.slice(0, AI.WHY_MAX);
+    const peers = dupPeers(s);
+    if (peers) {
+      const pd = await tGet(env, tx, peers.map(function (x) { return x.k; }));
+      undup = peers.every(function (x) { const q = pd[x.k]; return q && q.tbl === 'jobs' && typeof x.row === 'string' && q.row_id === x.row && ticketsDiffer(ai, q.ai, iso(nowMs).slice(0, 10)); });
+    }
     const patch = { ai_q: false, ai: ai, ai_why: why, ai_on: why.length > 0, ai_at: iso(nowMs), ai_model: model, ai_err: null, ai_lock: null };
+    if (undup) { patch.dup_on = false; patch.dup_end = 'ai_diff'; patch.dup_end_at = iso(nowMs); }
     w.push(wPatch(pp, patch, { updateTime: s._updateTime }));
     return fin(why.length ? 'flag' : 'read');
   });
