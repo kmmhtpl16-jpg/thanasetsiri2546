@@ -101,6 +101,8 @@ export function dupFind(ixs, it) {
       if (it.md5 && v[0] === it.md5) kind = 'same';
       else if (it.dh && DH_RE.test(v[1] || '') && hamming(it.dh, v[1]) <= DUP.DH_MAX) kind = 'similar';
       if (!kind) return;
+      // ใบชั่ง/บิล กับ รูปน้ำมัน แค่หน้าตาคล้าย = เอกสารคนละชนิด ไม่เตือน (19 ธ.ค. 69 งาน 6912-185) · ไฟล์ซ้ำเป๊ะยังเตือน
+      if (kind === 'similar' && (v[2] === 'fuel') !== (it.tbl === 'fuel')) return;
       if (v[2] === it.tbl && v[3] === it.row && (kind === 'similar' || (it.tbl === 'jobs' && !it.refill))) return;
       out.push({ id: k, kind: kind, tbl: v[2] || null, row: v[3] || null });
     });
