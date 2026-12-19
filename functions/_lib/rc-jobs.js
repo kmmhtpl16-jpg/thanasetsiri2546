@@ -348,7 +348,8 @@ COMMANDS['job-open'] = {
       status: status, km_t: 0, nights: nonNegInt(b.nights, 60, 'คืน') ?? 0, night_rate_st: null, qty_milli: null, stops_pay_st: 0, wait_pay_st: 0,
       price_st: base.price_st, pay_mode: base.pay_mode, days: base.days, priced: false, priced_at: null, priced_by: null, flat_trip: false,
       rate_snap: null, void: null, cost_owner: null, created_at: ctx.now, created_by: a.emp,
-      end_at: status === 'done' ? ctx.now : null, closed_at: status === 'done' ? ctx.now : null
+      end_at: status === 'done' ? ctx.now : null, closed_at: status === 'done' ? ctx.now : null,
+      hold_at: null, hold_by: null
     };
     const k = dayKey(job);
     if (days[k].length >= DAY_MAX) throw new Reject('limit', 'วันนี้มีงานครบ ' + DAY_MAX + ' ใบแล้ว (นับรวมที่ยกเลิก) ติดต่อเจ้าของ');
@@ -393,6 +394,69 @@ COMMANDS['job-close'] = {
     const writes = await settle(ctx, before, [k], days, extra, []);
     const saved = days[k].find(function (x) { return x.id === j.id; });
     return { writes: writes, result: { job_id: j.id, price_st: saved.price_st, priced: saved.priced, flat_trip: saved.flat_trip } };
+  }
+};
+
+// ---------- รอลงตอนเช้า (คุณหลิงสั่ง 19 ธ.ค. 69) ----------
+// ขึ้นของตอนเย็น ลงหน้างานเช้าวันถัดไป: งานยัง "เปิดอยู่" (status active · เปิดงานอื่นซ้อนไม่ได้) แค่ติดเวลา hold_at · นับเที่ยววันขึ้นของ (job_date) ครั้งเดียว ไม่เพิ่มค่าเที่ยว
+//   ปิดงานแล้วยังเก็บ hold_at ไว้ → หน้าเจ้าของรู้ว่าเที่ยวนี้ขึ้น–ลงคนละวัน
+const HOLD_TYPES = ['ส่งสินค้า', 'รับสินค้า'];
+const REOPEN_MS = 30 * 60e3;   // คนขับย้อนปิดงานเองได้ 30 นาที
+async function holdSet(ctx, b, on) {
+  const j0 = jobOrReject(ctx.docs['rc_jobs/' + b.job_id], b.job_id);
+  canTouchJob(ctx.actor, j0);
+  if (isVoid(j0)) throw new Reject('state', 'งานนี้ถูกยกเลิกแล้ว');
+  if (j0.status !== 'active') throw new Reject('state', 'งานนี้ปิดไปแล้ว');
+  if (HOLD_TYPES.indexOf(j0.job_type) < 0) throw new Reject('field', 'รอลงตอนเช้าใช้กับงานส่ง/รับสินค้าเท่านั้น');
+  if (!!j0.hold_at === on) return { writes: [], result: { job_id: j0.id, hold_at: j0.hold_at || null } };   // กดซ้ำ = คงเวลาเดิม
+  const others = await activeLock(ctx, j0.emp_id, j0.id);   // ล็อกงานเปิดของคนนี้ (กดพร้อมปิดงาน/ยกเลิก = ทำทีละอัน)
+  const j = Object.assign({}, j0, { hold_at: on ? ctx.now : null, hold_by: on ? ctx.actor.emp : null });
+  const k = dayKey(j); const days = await loadDays(ctx, [k]); replaceIn(days[k], j);
+  const before = {}; before[j.id] = j0;
+  const logs = []; logs.actionFor = {}; logs.actionFor[j.id] = on ? 'hold' : 'unhold';
+  return { writes: await settle(ctx, before, [k], days, [wActive(ctx, j0.emp_id, others[0] || j0.id)], logs), result: { job_id: j.id, hold_at: j.hold_at } };
+}
+COMMANDS['job-hold'] = {
+  allow: ['opId', 'job_id'],
+  paths: function (b) { return CFG_PATHS.concat(['rc_jobs/' + reqId(b.job_id, 'งาน')]); },
+  run: function (ctx, b) { return holdSet(ctx, b, true); }
+};
+COMMANDS['job-unhold'] = {
+  allow: ['opId', 'job_id'],
+  paths: function (b) { return CFG_PATHS.concat(['rc_jobs/' + reqId(b.job_id, 'งาน')]); },
+  run: function (ctx, b) { return holdSet(ctx, b, false); }
+};
+// ย้อน "ลงเสร็จ ปิดงาน" กลับเป็นรอลง (เฉพาะงานที่เคยกดรอลงตอนเช้า) · ล้างเวลา/พิกัด/ระยะที่ปิดผิด รูปและราคาของงานอื่นไม่แตะ
+//   คนขับ: งานตัวเอง ภายใน 30 นาทีหลังปิด และเจ้าของยังไม่ใส่ราคา · แอดมิน: ยังไม่มีราคาเจ้าของ · เจ้าของ: ได้ทุกใบ (ราคาที่ใส่ไว้ถูกล้าง ต้องใส่ใหม่หลังปิด)
+COMMANDS['job-reopen'] = {
+  allow: ['opId', 'job_id'],
+  paths: function (b) { return CFG_PATHS.concat(['rc_jobs/' + reqId(b.job_id, 'งาน')]); },
+  run: async function (ctx, b) {
+    const a = ctx.actor, j0 = jobOrReject(ctx.docs['rc_jobs/' + b.job_id], b.job_id);
+    if (!isStaff(a) && j0.emp_id !== a.emp) throw new Reject('forbidden', 'งานนี้ไม่ใช่ของคุณ');
+    if (isVoid(j0)) throw new Reject('state', 'งานนี้ถูกยกเลิกแล้ว');
+    if (j0.status !== 'done') throw new Reject('state', 'งานนี้ยังไม่ปิด');
+    if (!j0.hold_at || HOLD_TYPES.indexOf(j0.job_type) < 0) throw new Reject('state', 'ย้อนกลับได้เฉพาะงานที่กดรอลงตอนเช้าไว้');
+    // ราคาเจ้าของ (รวมใบที่ถูกติดป้ายเหมาแต่เก็บราคาเจ้าของไว้ใน prev)
+    const owned = !isAuto(j0) || !!(j0.rate_snap && j0.rate_snap.prev);
+    if (owned && !isOwner(a)) throw new Reject('forbidden', 'เจ้าของใส่ราคางานนี้แล้ว ให้เจ้าของย้อนให้');
+    if (!isStaff(a) && !(Date.parse(j0.closed_at || '') > ctx.nowMs - REOPEN_MS)) throw new Reject('forbidden', 'ย้อนเองได้ภายใน 30 นาทีหลังปิดงาน เกินแล้วให้เจ้าของย้อนให้');
+    const others = await activeLock(ctx, j0.emp_id, j0.id);
+    if (others.length) throw new Reject('dup_active', 'มีงานใหม่เปิดอยู่แล้ว ย้อนงานเก่าไม่ได้ ให้ปิดใบใหม่ก่อน', { job_id: others[0] });
+    if (!isStaff(a)) {   // คนขับเปิดงานใหม่หลังปิดใบนี้แล้ว (แม้ใบใหม่ปิดไปแล้ว/ลงวันย้อนหลัง) = ย้อนเองไม่ได้ · คนขับลงย้อนได้ 3 วัน → ดูวันนี้กับ 4 วันก่อน (เผื่อปิดก่อนเที่ยงคืนแล้วย้อนหลังเที่ยงคืน)
+      for (let i = 0; i <= 4; i++) {
+        const L = await tQuery(ctx.env, ctx.tx, 'rc_jobs', { emp_id: j0.emp_id, job_date: addDays(bkkDate(ctx.nowMs), -i) }, DAY_LIMIT);
+        if (L.some(function (o) { return o._id !== j0.id && !o.void && o.created_by === j0.emp_id && Date.parse(o.created_at || '') >= Date.parse(j0.closed_at); })) throw new Reject('state', 'เปิดงานใหม่ไปแล้ว ย้อนงานเก่าไม่ได้ ให้เจ้าของย้อนให้');
+      }
+    }
+    const j = Object.assign({}, j0, { status: 'active', end_at: null, closed_at: null, end_lat: null, end_lng: null });
+    if (!j.km_manual) { j.km_t = 0; j.km_auto = false; }
+    if (owned) Object.assign(j, { rate_snap: null, priced: false, priced_at: null, priced_by: null, price_st: 0, flat_trip: false, pay_mode: 'เที่ยว', days: 1, qty_milli: null, night_rate_st: null, wait_pay_st: 0 });
+    ctx.roadDirty = Object.assign({}, ctx.roadDirty || {}); ctx.roadDirty[j.id] = true;   // ระยะถนนเดิมใช้ไม่ได้ (คิดใหม่ตอนปิดรอบหน้า)
+    const k = dayKey(j); const days = await loadDays(ctx, [k]); replaceIn(days[k], j);
+    const before = {}; before[j.id] = j0;
+    const logs = []; logs.actionFor = {}; logs.actionFor[j.id] = 'reopen';
+    return { writes: await settle(ctx, before, [k], days, [wActive(ctx, j0.emp_id, j.id)], logs), result: { job_id: j.id } };
   }
 };
 
