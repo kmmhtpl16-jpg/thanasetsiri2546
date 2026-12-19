@@ -249,6 +249,13 @@ export function ixNeed(keys, e, pe, ne, rowId, photoId) {
   });
   return out;
 }
+// ชื่องานที่ซ้ำบนป้าย: "งาน 6912-086" (ไม่เกิน 3 เลข + อีก n งาน) · ไม่รู้เลขงาน = "งานอื่น" แบบเดิม
+export function dupWho(ids, od) {
+  const L = (ids || []).map(function (r) { const j = od['rc_jobs/' + r]; return j && typeof j.no === 'string' && /^\d{4}-\d{3,6}$/.test(j.no) ? j.no + (j.void ? ' (ลบแล้ว)' : '') : null; });
+  const k = L.filter(Boolean);
+  const s = k.slice(0, 3);
+  return s.length ? 'งาน ' + s.join(', ') + (L.length > s.length ? ' และอีก ' + (L.length - s.length) + ' งาน' : '') : 'งานอื่น';
+}
 export function ixBytes(x) { return new TextEncoder().encode(JSON.stringify(x)).length; }
 // ตัดสินเลขซ้ำ (pure · ทดสอบได้) → { dup: keys ที่ต้องเตือน, put: [[key, ค่า, ทับได้]] ที่ต้องลงดัชนีเดือนนี้ }
 //   18 ธ.ค. 69 (คุณหลิง): เลขบิลซ้ำแต่ "คนละท่า" = ไม่เตือน · 19 ธ.ค. 69: วันที่บนใบคนละวัน = ไม่เตือน (ดู pairOf)
@@ -256,20 +263,25 @@ export function ixBytes(x) { return new TextEncoder().encode(JSON.stringify(x)).
 //   od = { 'rc_jobs/<id>': แถวงาน } · P = รายการสถานที่ · photoId = id รูปที่กำลังอ่าน · ใบน้ำมัน = แบบเดิม
 //   blocked = เดือนใดใน 3 เดือนเคยเขียนดัชนีไม่ได้ (ธง ix_full) → เตือนทุกใบ
 export function ixPlan(tbl, keys, e, pe, ne, rowId, row, od, P, photoId, blocked) {
-  const dup = [], put = [], M = [e, pe, ne];
+  const dup = [], put = [], hit = {}, M = [e, pe, ne];
   if (tbl !== 'jobs') {
     keys.forEach(function (q) { if (ixOthers(e, pe, ne, q[0], rowId).rows.length) dup.push(q); put.push([q[0], rowId, false]); });
-    return { dup: dup, put: put };
+    return { dup: dup, put: put, hit: {} };
   }
   const near = M.some(function (x) { return Object.keys(x).length >= AI.IX_MAX - 64 || ixBytes(x) >= AI.IX_BYTES - 50000; });
   const idOk = ID_OK.test(String(rowId)) && ID_OK.test(String(photoId));
   const far = function (r) { return srcDiff(row, od && od['rc_jobs/' + r], P); };
   keys.forEach(function (q) {
     const L = ixLook(q, M, rowId, photoId), wk = 'w' + q[0].slice(1);
+    const near1 = function (x) { return L.own.some(function (o) { const p = pairOf(o, x); return p === 'same' || (p === 'src' && !far(x.row)); }); };
     const warn = !!blocked || L.full || (near && L.others.length > 0)
-      || L.others.some(function (x) { return L.own.some(function (o) { const p = pairOf(o, x); return p === 'same' || (p === 'src' && !far(x.row)); }); })
+      || L.others.some(near1)
       || (!!L.old && (L.old.full || L.old.rows.some(function (r) { return near || !oldApart(L.old, r) || !far(r.row); })));
-    if (warn) dup.push(q);
+    if (warn) {   // hit = งานที่ทำให้เตือนจริง (ไว้บอกหมายเลขงานบนป้าย) · เตือนเพราะรายการไม่ครบ/ไม่รู้ใบไหน = ว่าง
+      dup.push(q); const h = hit[q[0]] = [], add = function (r) { if (h.indexOf(r) < 0) h.push(r); };
+      L.others.forEach(function (x) { if (near1(x)) add(x.row); });
+      if (L.old) L.old.rows.forEach(function (r) { if (!oldApart(L.old, r) || !far(r.row)) add(r.row); });
+    }
     // ลงผลอ่านในเดือนของแถวนี้เสมอ (รวมผลอ่านครั้งก่อนของรูปนี้ที่อยู่เดือนอื่น) · ไม่ทับของเดิม
     const v = wParse(e[wk]), was = e[wk] || '';
     if (!idOk) v.full = true;
@@ -279,7 +291,7 @@ export function ixPlan(tbl, keys, e, pe, ne, rowId, row, od, P, photoId, blocked
     });
     const now = wFormat(v); if (now !== was) put.push([wk, now, true]);
   });
-  return { dup: dup, put: put };
+  return { dup: dup, put: put, hit: hit };
 }
 // ---------- กรอบแดง "รูปคล้ายกันมาก" (19 ธ.ค. 69 · คุณหลิง: เทียบเลขบิล+วันที่บนใบก่อนเตือน) ----------
 // ป้ายติดตอนผูกรูป (rc-photos dupAfter · ดูแค่หน้าตารูป) → พอ AI อ่านใบได้ทั้งสองรูปและเป็นคนละใบแน่ = เอาป้ายออกเอง · ไม่ชัด = คงป้าย
@@ -689,7 +701,11 @@ async function aiOne(env, id, model0, nowMs) {
           }
           const blocked = [ym, pym, nym].some(function (x) { return u2.ix_full.indexOf(x) >= 0; });
           const plan = ixPlan(s.tbl, keys, e, pe, ne, s.row_id, row, od, P, id, blocked);
-          plan.dup.forEach(function (q) { why.push((q[0][0] === 'b' ? 'เลขบิล ' : 'เลขใบเสร็จ ') + q[1] + ' ซ้ำกับ' + (s.tbl === 'jobs' ? 'งานอื่น' : 'ใบน้ำมันอื่น')); });
+          // หมายเลขงานที่ซ้ำ (19 ธ.ค. 69): โหลดเฉพาะงานที่ยังไม่ได้โหลด · อ่านในธุรกรรมก่อนเขียน
+          const hp = Array.from(new Set([].concat.apply([], plan.dup.map(function (q) { return (plan.hit[q[0]] || []).slice(0, 3); })))).map(function (r) { return 'rc_jobs/' + r; }).filter(function (x) { return !(x in od); });
+          let jx = {}; if (hp.length) try { jx = await tGet(env, tx, hp); } catch (e) { if (/ABORTED/.test(String(e && e.message))) throw e; }   // อ่านเลขงานไม่ได้ = เตือนว่า "งานอื่น" แบบเดิม ไม่ทำให้รูปนี้ล้ม (Codex r1)
+          const jd = Object.assign({}, od, jx);
+          plan.dup.forEach(function (q) { why.push((q[0][0] === 'b' ? 'เลขบิล ' : 'เลขใบเสร็จ ') + q[1] + ' ซ้ำกับ' + (s.tbl === 'jobs' ? dupWho(plan.hit[q[0]], jd) : 'ใบน้ำมันอื่น')); });
           plan.put.forEach(function (kv) {
             if (e[kv[0]] && !kv[2]) return;
             if (e[kv[0]] && e[kv[0]] === kv[1]) return;

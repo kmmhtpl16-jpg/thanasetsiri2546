@@ -4,7 +4,7 @@
 // ช่องเงินแก้ได้ทางเดียว: job-price (เจ้าของ) · คนอื่นส่งช่องเงินมา = ตีกลับ (allowlist)
 import { U_PER_ST, autoPrice, isCompanyTruck, isVoid, roundDiv, settingSt, stopRateSt, stopsPaySt } from './rc-money.js';   // C2 r8: เดิม import * as M (ตัวรวมไม่รับ namespace import)
 import { OWNER_SOURCES, daySummary, flatKmOf, isAuto, monthMerge, repriceDay, stDec, totalU } from './rc-day.js';   // C2 r8: เดิม import * as D (ตัวรวมไม่รับ namespace import)
-import { Reject, tGet, tQuery, wSet, wPatch, wLog, diff } from './rc-store.js';
+import { Reject, withTx5, tGet, tQuery, wSet, wPatch, wLog, diff } from './rc-store.js';
 import { isStaff, isOwner, only } from './rc-auth.js';
 import { routePoints, straightKmT } from './rc-geo.js';
 import { pushEnq, oneLine } from './rc-push.js';
@@ -312,6 +312,43 @@ function pushNewJob(ctx, job, today) {
   const body = [oneLine(e ? (e.nickname || e.name) : '–', 40), job.job_type === 'ทั่วไป' ? 'งานทั่วไป' : job.job_type].concat(t ? [oneLine(t.plate, 20)] : [], job.job_date !== today ? ['ลงย้อนหลังวันที่ ' + Number(d[2]) + '/' + Number(d[1])] : []).join(' · ');
   return { id: id, w: pushEnq(id, { kind: 'new_job', aud: 'staff', title: '🚚 ลงงานใหม่', body: body, tag: id }, ctx.now) };
 }
+
+// ---------- หมายเลขงาน (คุณหลิงสั่ง 19 ธ.ค. 69) ----------
+// แบบ 6912-087 = ปี พ.ศ. 2 หลัก + เดือน (ตามวันที่งานตอนออกเลข) + ลำดับในเดือน · ออกแล้วไม่เปลี่ยน ไม่ใช้ซ้ำ (แก้วันที่/ลบงาน เลขเดิมอยู่กับใบเดิม)
+// ตัวนับ rc_jobno/<ปี-เดือน> { n } อ่าน+เขียน+เขียนช่อง no ในธุรกรรมเดียวกัน (สองใบพร้อมกัน = ชนที่ตัวนับ แล้วลองใหม่ → เลขไม่ซ้ำ)
+export function jobNoText(ym, n) { return String((Number(ym.slice(0, 4)) + 543) % 100).padStart(2, '0') + ym.slice(5, 7) + '-' + String(n).padStart(3, '0'); }
+const noPath = function (ym) { return 'rc_jobno/' + ym; };
+const noOf = function (d) { if (!d) return null; if (!Number.isSafeInteger(d.n) || d.n < 0) throw new Error('ตัวนับหมายเลขงานเสีย'); return d.n; };
+// งานใหม่: ออกเลข "หลังบันทึกงานเสร็จ" ในธุรกรรมแยก (เรียกจาก [cmd].js) — ไม่ให้คนลงงานพร้อมกันต้องรอ/ตีกลับเพราะแย่งตัวนับ
+//   ล้ม/ชนกัน = งานยังครบทุกอย่าง แค่ยังไม่มีเลข → job-no-fill ตามเก็บ · เดือนที่งานเก่ายังไม่เคยมีเลข = ไม่ออก รอไล่ตามลำดับทีเดียว
+export async function jobNoAfter(env, jobId) {
+  return withTx5(env, async function (tx) {
+    const jp = 'rc_jobs/' + jobId, j = (await tGet(env, tx, [jp]))[jp];
+    if (!j || j.no || typeof j.ym !== 'string') return { writes: [], result: null };
+    const p = noPath(j.ym); let n = noOf((await tGet(env, tx, [p]))[p]);
+    if (n === null) { const q = await tQuery(env, tx, 'rc_jobs', { ym: j.ym }, 1, { upTo: true }); if (q.more || q.length !== 1) return { writes: [], result: null }; n = 0; }
+    const no = jobNoText(j.ym, n + 1);
+    return { writes: [wPatch(jp, { no: no }, { updateTime: j._updateTime }), wSet(p, { n: n + 1, at: new Date().toISOString() })], result: no };
+  });
+}
+// ไล่ใส่เลขให้งานเก่าของเดือนหนึ่ง (หน้าเจ้าของ/แอดมินเรียกเองเมื่อเห็นงานที่ยังไม่มีเลข) · เติมเฉพาะช่อง no ไม่แตะราคา/ข้อมูลอื่น · ทำซ้ำได้ ใบที่มีเลขแล้วไม่เปลี่ยน
+const NO_READ = 500, NO_WRITE = 400;
+COMMANDS['job-no-fill'] = {
+  noCfg: true,
+  allow: ['opId', 'ym'],
+  paths: function (b) { if (typeof b.ym !== 'string' || !/^20\d\d-(0[1-9]|1[0-2])$/.test(b.ym)) throw new Reject('field', 'เดือนไม่ถูกต้อง'); return [noPath(b.ym)]; },
+  run: async function (ctx, b) {
+    if (!isStaff(ctx.actor)) throw new Reject('forbidden', 'เฉพาะเจ้าของ/แอดมิน');
+    const p = noPath(b.ym); let n = noOf(ctx.docs[p]) || 0;
+    const L = (await tQuery(ctx.env, ctx.tx, 'rc_jobs', { ym: b.ym }, NO_READ)).filter(function (j) { return !j.no; });
+    const key = function (j) { return j.job_date + '|' + (j.created_at || '') + '|' + j._id; };
+    L.sort(function (x, y) { const a = key(x), c = key(y); return a < c ? -1 : a > c ? 1 : 0; });
+    const now = L.slice(0, NO_WRITE);
+    const writes = now.map(function (j) { n++; return wPatch('rc_jobs/' + j._id, { no: jobNoText(b.ym, n) }, { updateTime: j._updateTime }); });
+    if (writes.length) writes.push(wSet(p, { n: n, at: ctx.now }));
+    return { writes: writes, result: { filled: now.length, more: L.length > now.length } };
+  }
+};
 
 COMMANDS['job-open'] = {
   after: 'push_kick',
