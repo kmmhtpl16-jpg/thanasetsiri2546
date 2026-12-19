@@ -453,6 +453,10 @@ img.ph-bad{background:var(--surface2); outline:1.5px dashed var(--line)}
           background:rgba(0,0,0,.5); padding:4px 14px; border-radius:999px}
 @media (max-width:560px){ .lb-nav{width:42px; height:42px; font-size:24px} .lb{padding:12px; gap:4px} }
 .lb img{max-width:100%; max-height:86vh; border-radius:12px}
+.lb-cap{position:absolute; top:68px; left:50%; transform:translateX(-50%); z-index:2; width:max-content; max-width:92vw; text-align:center;
+        background:#B3261E; color:#fff; padding:8px 16px; border-radius:12px; font-size:15px; line-height:1.45; pointer-events:none}
+.lb-cap.b{background:#1F5FA8}
+.lb-cap b,.lb-cap span{display:block}
 /* ในกล่องดูรูปใหญ่ ให้รูปกินขนาดจริงของมัน ไม่ต้องยัดกรอบ 4:3
    Why: ถ้าปล่อยให้เป็นกรอบ 4:3 พอหมุน 90 องศา รูปจะหดลงไปอยู่กลางกรอบเล็กๆ */
 .lb .car-track img{aspect-ratio:auto; width:auto; max-width:100%; margin:0 auto;
@@ -1368,6 +1372,7 @@ img.ph-bad{background:var(--surface2); outline:1.5px dashed var(--line)}
   <button class="lb-nav" id="lbNext" aria-label="รูปถัดไป">›</button>
   <button class="lb-close" id="lbClose" aria-label="ปิด">✕</button>
   <div class="lb-count num" id="lbCount"></div>
+  <div class="lb-cap hidden" id="lbCap"></div>
   <div class="lb-bar" id="lbBar">
     <button id="lbRotL" aria-label="หมุนซ้าย" title="หมุนซ้าย">↺</button>
     <button id="lbRotR" aria-label="หมุนขวา" title="หมุนขวา">↻</button>

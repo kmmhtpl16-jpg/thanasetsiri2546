@@ -2156,10 +2156,11 @@ function lbWire(){
   /* ปัดเปลี่ยนรูปแล้ว เลข % ต้องเปลี่ยนตามรูปที่กำลังดู */
   tr.addEventListener("scroll", lbPaint);
 }
-function zoom(arr,start){
+var lbCaps=null;   /* ป้ายบอกว่ารูปไหนของอะไร (ใช้ตอนดูเทียบ 2 รูป) */
+function zoom(arr,start,caps){
   if(typeof arr==="string") arr=[arr];
   if(!arr||!arr.length) return;
-  lbArr=arr.slice(); lbIdx=start||0;
+  lbArr=arr.slice(); lbIdx=start||0; lbCaps=Array.isArray(caps)?caps:null;
   var box=$("lbBox"); box.innerHTML=""; box.className="car";
   carousel(box, lbArr, null, null, true);
   $("lb").classList.add("on");
@@ -2180,7 +2181,12 @@ function zoom(arr,start){
   paintLbCount();
   $("lb").focus();
 }
-function paintLbCount(){ $("lbCount").textContent = lbArr.length>1 ? (lbIdx+1)+" / "+lbArr.length : ""; }
+function paintLbCount(){
+  $("lbCount").textContent = lbArr.length>1 ? (lbIdx+1)+" / "+lbArr.length : "";
+  var el=$("lbCap"), c=lbCaps && lbCaps[lbIdx]; if(!el) return;
+  el.classList.toggle("hidden",!c); el.classList.toggle("b",lbIdx>0);
+  el.innerHTML=c?"<b>รูปที่ "+(lbIdx+1)+" · "+esc(c[0])+"</b>"+(c[1]?"<span>"+esc(c[1])+"</span>":""):"";
+}
 function lbGo(step){
   if(lbArr.length<2) return;
   var tr=$("lbBox").querySelector(".car-track"); if(!tr) return;
@@ -3425,9 +3431,16 @@ function fixBadges(j, host, card, S){
 /* =============== กันรูปซ้ำ (15 ธ.ค. 69 · คุณหลิงเลือก "ทำทั้ง 2 อย่าง") ===============
    ตัวกลางเทียบตอนผูกรูป (md5 ของไฟล์ = ซ้ำเป๊ะ · ลายนิ้วมือ dHash = รูปเดิมที่ถูกย่อ/บีบอัดใหม่) แล้วติดธง dup_on บน rc_photos
    หน้านี้แค่แสดงป้ายแดงให้เจ้าของ/แอดมิน · ไม่บล็อก ไม่หักเงิน · "ไม่ซ้ำ ปล่อยผ่าน" = คำสั่ง photo-dup-ok */
-var DUPS={}, DUP_T=null;
+var DUPS={}, DUP_ME={}, DUP_T=null;
 function dupTake(docs){
-  var m={}; (docs||[]).forEach(function(d){ if(d && d.dup_on===true && typeof d.photo==="string" && d.dup && Array.isArray(d.dup["with"])) m[d.photo]=d.dup["with"]; });
+  var m={}; DUP_ME={};
+  (docs||[]).forEach(function(d){
+    if(!(d && d.dup_on===true && typeof d.photo==="string" && d.dup && Array.isArray(d.dup["with"]))) return;
+    /* ป้ายเก่าที่ติดไปแล้ว: รูปงานแค่คล้ายรูปน้ำมัน = เอกสารคนละชนิด ไม่โชว์ (ไฟล์ซ้ำเป๊ะยังโชว์) */
+    var w=d.dup["with"].filter(function(x){ return x && !(x.kind==="similar" && d.tbl && x.tbl && (x.tbl==="fuel")!==(d.tbl==="fuel")); });
+    if(!w.length) return;
+    m[d.photo]=w; DUP_ME[d.photo]={tbl:d.tbl, row:d.row_id, id:""};
+  });
   if(JSON.stringify(m)===JSON.stringify(DUPS)) return;
   DUPS=m; clearTimeout(DUP_T);
   DUP_T=setTimeout(function again(){ if(typeof lgBusyUi==="function" && lgBusyUi()){ DUP_T=setTimeout(again,1500); return; } try{ render(); }catch(e){} },300);
@@ -3606,7 +3619,8 @@ function dupBadge(paths, host){
     box.appendChild(t);
     if(o.job && (p.indexOf && o.job._ps.concat(o.job._pe).indexOf(p)<0)) box.appendChild(noBtn(o.job));
     var mine=signFill([p])[0], his=o.path?signFill([o.path])[0]:null;
-    if(mine && his){ var cb=document.createElement("button"); cb.type="button"; cb.textContent="ดูเทียบ 2 รูป"; cb.onclick=function(){ zoom([mine,his],0); }; box.appendChild(cb); }
+    if(mine && his){ var cb=document.createElement("button"); cb.type="button"; cb.textContent="ดูเทียบ 2 รูป"; cb.onclick=function(){ var me1=DUP_ME[p]?dupOther(DUP_ME[p]).label:"";
+      zoom([mine,his],0,[["ใบที่ถูกเตือน",me1],[w.kind==="same"?"ใบที่ซ้ำกัน":"ใบที่ระบบว่าคล้าย",o.label]]); }; box.appendChild(cb); }
     var ok=document.createElement("button"); ok.type="button"; ok.textContent="ไม่ซ้ำ ปล่อยผ่าน";
     ok.onclick=function(){ ok.disabled=true;
       lgCmd("photo-dup-ok",{photo:p},"ปล่อยผ่านรูปซ้ำ").then(function(){ delete DUPS[p]; box.remove(); toast("รับทราบ ไม่เตือนรูปนี้อีก"); },
