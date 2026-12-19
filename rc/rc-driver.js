@@ -30,7 +30,7 @@
   /* ---------- ตัวช่วย ---------- */
   function $(id) { return document.getElementById(id); }
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
-  function today() { return new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10); }   // วันที่ไทย (ตรงกับตัวกลาง)
+  function today(ms) { return new Date((ms || Date.now()) + 7 * 3600e3).toISOString().slice(0, 10); }   // วันที่ไทย (ตรงกับตัวกลาง)
   function shift(ds, n) { return new Date(Date.parse(ds + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
   function ym(d) { return String(d || '').slice(0, 7); }
   function baht(n) {
@@ -130,7 +130,9 @@
       shots: (d.photos_start || []).slice(), shotsEnd: (d.photos_end || []).slice(),
       start: { lat: num(d.start_lat), lng: num(d.start_lng), at: at },
       end: d.status === 'done' ? { lat: num(d.end_lat), lng: num(d.end_lng), at: Date.parse(d.end_at || d.closed_at || '') || 0 } : null,
-      waitAt: d.wait_at ? Date.parse(d.wait_at) : null
+      waitAt: d.wait_at ? Date.parse(d.wait_at) : null,
+      hold: d.hold_at ? (Date.parse(d.hold_at) || 0) : 0,   // รอลงตอนเช้า (เวลาที่กด) · ปิดงานแล้วยังคงไว้
+      owned: d.priced === true && !!d.rate_snap && (['เจ้าของ', 'สมุด', 'v2'].indexOf(d.rate_snap.source) >= 0 || !!d.rate_snap.prev)
     };
     return r;
   }
@@ -140,7 +142,7 @@
       id: ref, date: b.job_date || today(), emp: meId(), truck: b.truck_id || null, type: b.job_type, label: b.label || '', mat: b.material || '', bill: b.bill_no || '',
       dest: b.dest || '', nights: b.nights || 0, note: b.note || '', status: two ? 'active' : 'done', priced: false, at: it.at, flatTrip: false, km: 0, roadKm: null,
       pay: 0, stopsPaySt: 0, shots: (b.photos_start || []).slice(), shotsEnd: [], start: { lat: num(b.start_lat), lng: num(b.start_lng), at: it.at },
-      end: two ? null : { lat: null, lng: null, at: it.at }, waitAt: b.wait_at ? Date.parse(b.wait_at) : null, _pending: true, _fail: it.state === 'fail'
+      end: two ? null : { lat: null, lng: null, at: it.at }, waitAt: b.wait_at ? Date.parse(b.wait_at) : null, hold: 0, owned: false, _pending: true, _fail: it.state === 'fail'
     };
   }
   function applyClose(r, it) {
@@ -151,12 +153,23 @@
     if (b.nights != null) r.nights = b.nights;
     if (b.bill_no) r.bill = b.bill_no; if (b.note) r.note = b.note; if (b.dest) r.dest = b.dest;
   }
+  function applyReopen(r) { r.status = 'active'; r.end = null; r._closing = false; r.priced = false; r.pay = 0; r.km = 0; r.roadKm = null; }
+  // รายการในคิวของงานหนึ่งใบ ตามลำดับที่กด: รอลง/ย้อนกลับ → ย้อนปิดงาน → ปิดงาน
+  function applyPend(r, pi, keys) {
+    function get(m) { for (var i = 0; i < keys.length; i++) if (m[keys[i]]) return m[keys[i]]; return null; }
+    var h = get(pi.holdOf), o = get(pi.reopenOf), c = get(pi.closeOf);
+    if (h) r.hold = h.cmd === 'job-hold' ? h.at : 0;
+    if (o) applyReopen(r);
+    if (c) applyClose(r, c);
+  }
   /* คำสั่งที่ยังอยู่ในคิว (ยังไม่ถึงตัวกลาง) — ใช้วาดหน้าจอให้เหมือนบันทึกแล้ว */
   function pendInfo() {
-    var P = RC.pending(), pi = { closeOf: {}, voidOf: {}, rows: [], stops: [], stopVoid: {}, fuel: [] };
+    var P = RC.pending(), pi = { closeOf: {}, voidOf: {}, holdOf: {}, reopenOf: {}, rows: [], stops: [], stopVoid: {}, fuel: [] };
     P.forEach(function (it) {
       var b = it.body;
-      if (it.cmd === 'job-close') { if (it.state !== 'fail') pi.closeOf[RC.resolveRef(b.job_id)] = it; }   // ปิดงานที่ส่งไม่ผ่าน = งานยังเปิดอยู่ ให้คนขับปิดใหม่ได้ (Codex r1)
+      if (it.cmd === 'job-hold' || it.cmd === 'job-unhold') { if (it.state !== 'fail') pi.holdOf[RC.resolveRef(b.job_id)] = it; }
+      else if (it.cmd === 'job-reopen') { if (it.state !== 'fail') { pi.reopenOf[RC.resolveRef(b.job_id)] = it; delete pi.closeOf[RC.resolveRef(b.job_id)]; } }
+      else if (it.cmd === 'job-close') { if (it.state !== 'fail') pi.closeOf[RC.resolveRef(b.job_id)] = it; }   // ปิดงานที่ส่งไม่ผ่าน = งานยังเปิดอยู่ ให้คนขับปิดใหม่ได้ (Codex r1)
       else if (it.cmd === 'job-void') { if (it.state !== 'fail') pi.voidOf[RC.resolveRef(b.job_id)] = it; }   // ยกเลิกที่ส่งไม่ผ่าน = งานยังอยู่ ต้องโชว์กลับ (Codex r1)
       else if (it.cmd === 'stop-add') pi.stops.push(it);
       else if (it.cmd === 'stop-void') pi.stopVoid[b.stop_id] = it;
@@ -170,13 +183,13 @@
     function take(d) {
       if (!d || d.void || seen[d.id]) return; seen[d.id] = 1;
       if (pi.voidOf[d.id]) return;
-      var r = rowJob(d); if (pi.closeOf[d.id]) applyClose(r, pi.closeOf[d.id]); out.push(r);
+      var r = rowJob(d); applyPend(r, pi, [d.id]); out.push(r);
     }
     (S.jobs || []).forEach(take); (S.open || []).forEach(take);
     pi.rows.forEach(function (r) {
       var rid = RC.resolveRef(r.id);
       if (pi.voidOf[r.id] || pi.voidOf[rid] || seen[rid]) return;
-      var c = pi.closeOf[r.id] || pi.closeOf[rid]; if (c) applyClose(r, c);
+      applyPend(r, pi, [r.id, rid]);
       out.push(r);
     });
     return out;
@@ -524,7 +537,9 @@
   function renderLive() {
     var box = $('liveBox'); box.innerHTML = '';
     var j = activeJob();
-    if (!j) { var w = waitGet(); if (w) { renderWaitCard(box, w); return; } box.innerHTML = '<p class="hint" style="margin:0">ยังไม่มีงานที่กำลังทำอยู่ · แตะงานที่จะเริ่ม</p>'; return; }
+    if (!j) paintUndoClose(box);
+    if (!j) { var w = waitGet(); if (w) { renderWaitCard(box, w); return; } box.insertAdjacentHTML('beforeend', '<p class="hint" style="margin:0">ยังไม่มีงานที่กำลังทำอยู่ · แตะงานที่จะเริ่ม</p>'); return; }
+    if (j.hold) { renderHoldCard(box, j); return; }
     var d = document.createElement('div'); d.className = 'live-card';
     d.innerHTML = '<div class="meta" style="margin:0 0 4px"><span class="pill live"><i class="dot"></i> กำลังทำงาน</span><span class="pill ' + (TYPE_PILL[j.type] || '') + '">' + esc(TYPE_LABEL[j.type] || j.type) + '</span>' + (j._pending ? '<span class="pill t4">' + (j._fail ? 'ส่งไม่ผ่าน' : 'รอส่ง') + '</span>' : '') + '</div>' +
       '<div class="jt" style="font-size:19px">' + esc(jobTitle(j)) + '</div>' +
@@ -532,7 +547,103 @@
       (j.start && j.start.lat != null ? '<a class="geo" target="_blank" rel="noopener" href="' + mapsPoint(j.start) + '">📍 จุดเริ่มต้น</a>' : '') + '</div>';
     var b = document.createElement('button'); b.className = 'btn dark big block'; b.style.marginTop = '14px'; b.textContent = '✓ ถึงปลายทางแล้ว — ปิดงาน';
     b.onclick = function () { openFinish(j); };
-    d.appendChild(b); box.appendChild(d);
+    d.appendChild(b);
+    if (TWO_STEP[j.type]) {
+      var hb = document.createElement('button'); hb.type = 'button'; hb.className = 'btn big block hold-btn'; hb.style.marginTop = '10px'; hb.textContent = '🌙 รอลงตอนเช้า';
+      hb.onclick = function () { holdJob(j); };
+      var hh = document.createElement('p'); hh.className = 'hint'; hh.style.cssText = 'margin:8px 0 0; text-align:center';
+      hh.textContent = 'ขึ้น' + loadWord(j) + 'แล้ว แต่จะไปลงพรุ่งนี้ ให้กดปุ่มนี้';
+      d.appendChild(hb); d.appendChild(hh);
+    }
+    box.appendChild(d);
+  }
+
+  /* ---------- รอลงตอนเช้า (คุณหลิงสั่ง 19 ธ.ค. 69) ----------
+     ขึ้นของตอนเย็น ลงหน้างานเช้าวันถัดไป: กดครั้งเดียว งานยังเปิดอยู่ (นับเที่ยววันขึ้นของ) เช้ากดลงเสร็จ = ปิดงาน ใช้รูปใบชั่งใบเดิม */
+  var UNLOADING = {};   // กำลังหาพิกัดเพื่อปิดงาน (กันกดซ้ำตอนหน้าจอวาดใหม่)
+  var UNDO_T = null;
+  function loadWord(j) { return /^ทราย/.test(j.mat || '') ? 'ทราย' : 'ของ'; }
+  function dm(iso) { var p = String(iso || '').split('-'); return p.length === 3 ? parseInt(p[2], 10) + '/' + parseInt(p[1], 10) : '–'; }
+  function holdJob(j) {
+    if (busyGuard()) return;
+    try { RC.send('job-hold', { job_id: RC.resolveRef(j.id) }, 'รอลงตอนเช้า'); } catch (e) { toast(e.message); return; }
+    var f = fdOf(j); f.end = null; f.asked = false; fdSave(j);   // พิกัดปลายทางที่เผลอปักไว้ตอนเย็นใช้ไม่ได้
+    toast('🌙 บันทึกแล้ว รอลงตอนเช้า'); renderHome();
+  }
+  function unholdJob(j) {
+    if (busyGuard()) return;
+    try { RC.send('job-unhold', { job_id: RC.resolveRef(j.id) }, 'ย้อนกลับ ไม่รอลงตอนเช้า'); } catch (e) { toast(e.message); return; }
+    toast('ย้อนกลับแล้ว งานกำลังทำอยู่'); renderHome();
+  }
+  function renderHoldCard(box, j) {
+    var w = loadWord(j), late = j.date < today(), busy = !!UNLOADING[fdKey(j)];
+    var d = document.createElement('div'); d.className = 'live-card hold-card';
+    d.innerHTML = '<div class="meta" style="margin:0 0 6px"><span class="pill hold-pill">🌙 ' + w + 'อยู่บนรถ รอลง</span><span class="pill ' + (TYPE_PILL[j.type] || '') + '">' + esc(TYPE_LABEL[j.type] || j.type) + '</span>' + (j._pending ? '<span class="pill t4">' + (j._fail ? 'ส่งไม่ผ่าน' : 'รอส่ง') + '</span>' : '') + '</div>' +
+      '<div class="jt" style="font-size:19px">' + esc(jobTitle(j)) + '</div>' +
+      '<div class="meta">' + (j.mat && j.label ? '<span>' + esc(j.mat) + '</span>' : '') + plateChip(j) + '</div>' +
+      '<div class="hold-ln"><span>ขึ้น' + w + '</span><b class="num">' + dm(j.date) + ' เวลา ' + clock(j.start && j.start.at) + ' น.</b></div>' +
+      '<div class="hold-ln"><span>ลง' + w + '</span><b>ยังไม่ได้ลง</b></div>' +
+      (late ? '<div class="hold-ask">งานนี้ขึ้น' + w + 'ไว้ตั้งแต่วันก่อน ลงแล้วหรือยัง? ลงเสร็จแล้วกดปุ่มสีดำ</div>' : '');
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'btn dark big block'; b.style.marginTop = '14px';
+    b.textContent = busy ? 'กำลังหาพิกัด…' : '✓ ลง' + w + 'เสร็จ — ปิดงาน'; b.disabled = busy;
+    b.onclick = function () { unloadDone(j); };
+    var u = document.createElement('button'); u.type = 'button'; u.className = 'btn block'; u.style.marginTop = '10px'; u.textContent = '↩ กดผิด ย้อนกลับ'; u.disabled = busy;
+    u.onclick = function () { unholdJob(j); };
+    var h = document.createElement('p'); h.className = 'hint'; h.style.cssText = 'margin:8px 0 0; text-align:center';
+    h.innerHTML = (late ? '' : 'พรุ่งนี้ลง' + w + 'เสร็จแล้ว ค่อยกดปุ่มสีดำ<br>') + 'ใช้รูปใบชั่งใบเดิมได้ ไม่ต้องถ่ายใหม่';
+    d.appendChild(b); d.appendChild(u); d.appendChild(h); box.appendChild(d);
+  }
+  // ลงของเสร็จ = ปิดงาน (ไม่ต้องถ่ายรูปใหม่) · ยังถามเรื่องแวะรับของเหมือนเดิม เพราะมีผลกับค่าแวะ
+  function unloadDone(j) {
+    if (busyGuard()) return;
+    var k = fdKey(j), f = fdOf(j);
+    if (UNLOADING[k]) return;
+    if (!stopsOf(j).length && !f.asked) {
+      var rate = stopRateTxt();
+      askChoice({
+        title: 'วันนี้แวะรับของต่อไหม?',
+        body: 'แวะรับสินค้าได้ <b>เหมา' + (rate ? ' ' + esc(rate) + ' บาท' : 'จ่าย') + '/งาน ไม่จำกัดจุด</b> ถ้าแวะแล้วไม่บันทึก เงินส่วนนี้จะหายไปเลย<br><br>ไม่ได้แวะก็กด "จบงานเลย" ได้ตามปกติ',
+        yes: '✓ จบงานเลย ไม่ได้แวะรับของ', no: '🛑 ยังต้องแวะรับของ — บันทึกจุดแวะก่อน',
+        onYes: function () { f.asked = true; fdSave(j); unloadDone(j); },
+        onNo: function () { f.asked = true; fdSave(j); openFinish(j); openStop(); }
+      });
+      return;
+    }
+    UNLOADING[k] = 1; renderLive();
+    getGeo(function (p) {
+      delete UNLOADING[k];
+      var cur = allJobs().filter(function (x) { return fdKey(x) === k; })[0];
+      if (!cur || cur.status !== 'active') { renderHome(); return; }   // ปิด/ยกเลิกจากที่อื่นระหว่างหาพิกัด
+      fdOf(cur).end = p ? { lat: p.lat, lng: p.lng, at: Date.now() } : null;
+      finishJobNow(cur, !!p);
+    });
+  }
+  // ลงเสร็จแล้วกดผิด: ย้อนเองได้ 30 นาที (เจ้าของใส่ราคาแล้ว / เปิดงานใหม่แล้ว = ย้อนไม่ได้)
+  function paintUndoClose(box) {
+    clearTimeout(UNDO_T);
+    var best = null;
+    allJobs().forEach(function (j) {
+      if (!j.hold || j.status !== 'done' || j.owned || !j.end || !j.end.at || Date.now() - j.end.at > DEL_WINDOW_MS) return;
+      if (!best || j.end.at > best.end.at) best = j;
+    });
+    if (!best || openedAfter(best)) return;
+    var w = loadWord(best), left = DEL_WINDOW_MS - (Date.now() - best.end.at);
+    var d = document.createElement('div'); d.className = 'card pad'; d.style.marginBottom = '12px';
+    d.innerHTML = '<div class="meta" style="margin:0 0 4px"><span class="pill t3">✓ ลง' + w + 'เสร็จแล้ว</span>' + plateChip(best) + '</div><div class="jt">' + esc(jobTitle(best)) + '</div>' +
+      '<div class="hint">ขึ้น' + w + ' ' + dm(best.date) + ' → ลง' + w + ' ' + dm(today(best.end.at)) + ' เวลา ' + clock(best.end.at) + ' น.</div>';
+    var u = document.createElement('button'); u.type = 'button'; u.className = 'btn block'; u.style.marginTop = '10px'; u.textContent = '↩ กดผิด ย้อนกลับ';
+    u.onclick = function () { reopenJob(best); };
+    var h = document.createElement('p'); h.className = 'hint'; h.style.cssText = 'margin:6px 0 0; text-align:center'; h.textContent = 'ย้อนเองได้ถึง ' + clock(best.end.at + DEL_WINDOW_MS) + ' น. · เปิดงานใหม่แล้วย้อนไม่ได้';
+    d.appendChild(u); d.appendChild(h); box.appendChild(d);
+    UNDO_T = setTimeout(function () { if (S.tab === 'home' && S.on !== false) repaint(); }, Math.max(1000, left + 500));
+  }
+  function openedAfter(j) { return allJobs().some(function (x) { return x.id !== j.id && (x.at || 0) > j.end.at; }); }   // เปิดงานใหม่หลังปิดใบนี้แล้ว
+  function reopenJob(j) {
+    if (busyGuard()) return;
+    if (activeJob() || (j.end && openedAfter(j))) { toast('เปิดงานใหม่ไปแล้ว ย้อนงานเก่าไม่ได้ ให้แจ้งเจ้าของย้อนให้', 4500); renderHome(); return; }
+    if (!j.end || Date.now() - j.end.at > DEL_WINDOW_MS) { toast('เกิน 30 นาทีแล้ว ให้แจ้งเจ้าของย้อนให้', 4500); renderHome(); return; }
+    try { RC.send('job-reopen', { job_id: RC.resolveRef(j.id) }, 'ย้อนกลับ ยังไม่ได้ลง'); } catch (e) { toast(e.message); return; }
+    toast('ย้อนกลับแล้ว งานกลับไปรอลง'); renderHome();
   }
   function jobList(host, list) {
     host.innerHTML = '';
@@ -561,7 +672,8 @@
         (j.nights ? '<span>🌙 ค้าง ' + j.nights + ' คืน</span>' : '') +
         (j.flatTrip && j.pay > 0 ? '<span class="pill t3">เหมาวันงานทั่วไป</span>' : '') +
         (nStop ? '<button type="button" class="pill t3" data-stopsbtn="1" style="border:0; cursor:pointer; font-family:inherit" title="กดดูรายละเอียดจุดแวะ">🛑 แวะรับ ' + nStop + ' จุด' + (sp ? ' +' + sp : '') + ' ▾</button>' : '') + geo +
-        (j.status === 'active' ? '<span class="pill live"><i class="dot"></i> กำลังทำงาน</span>' : '') + '</div>';
+        (j.status === 'active' ? (j.hold ? '<span class="pill hold-pill">🌙 รอลงตอนเช้า</span>' : '<span class="pill live"><i class="dot"></i> กำลังทำงาน</span>') : '') +
+        (j.hold && j.status === 'done' && j.end && j.end.at && today(j.end.at) !== j.date ? '<span>ลง' + loadWord(j) + ' ' + dm(today(j.end.at)) + ' ' + clock(j.end.at) + ' น.</span>' : '') + '</div>';
       var amt = document.createElement('div');
       if (j._pending || j._closing) { amt.className = 'amt wait'; amt.textContent = j._fail ? 'ส่งไม่ผ่าน' : 'รอส่ง'; }
       else if (j.status === 'active') { amt.className = 'amt'; amt.textContent = '—'; }
@@ -948,7 +1060,7 @@
     if (!fin) return;
     var f = fdOf(fin);
     carousel($('car2'), f.shotsEnd, 'cnt2', refreshCar2);
-    $('shot2Req').innerHTML = TWO_STEP[fin.type] ? (f.shotsEnd.length ? '<span style="color:var(--ok); font-weight:600">✓ แนบรูปแล้ว</span>' : '<span style="color:var(--accent); font-weight:600">* ต้องมีบิลที่ลูกค้าเซ็นรับ อย่างน้อย 1 รูป ถึงจะปิดงานได้</span>') : 'แนบหรือไม่แนบก็ได้';
+    $('shot2Req').innerHTML = fin.hold && !f.shotsEnd.length ? 'ใช้รูปใบชั่งใบเดิมได้ ไม่ต้องถ่ายใหม่' : TWO_STEP[fin.type] ? (f.shotsEnd.length ? '<span style="color:var(--ok); font-weight:600">✓ แนบรูปแล้ว</span>' : '<span style="color:var(--accent); font-weight:600">* ต้องมีบิลที่ลูกค้าเซ็นรับ อย่างน้อย 1 รูป ถึงจะปิดงานได้</span>') : 'แนบหรือไม่แนบก็ได้';
   }
   function paintEndGeo() {
     if (!fin) return;
@@ -1008,7 +1120,7 @@
     if (addingGuard()) return;
     readFinForm();
     var f = fdOf(fin);
-    if (TWO_STEP[fin.type] && !f.shotsEnd.length) { toast('ต้องแนบรูปบิลที่ลูกค้าเซ็นรับ อย่างน้อย 1 รูป ถึงจะปิดงานได้'); $('car2').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    if (TWO_STEP[fin.type] && !fin.hold && !f.shotsEnd.length) { toast('ต้องแนบรูปบิลที่ลูกค้าเซ็นรับ อย่างน้อย 1 รูป ถึงจะปิดงานได้'); $('car2').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     if (TWO_STEP[fin.type] && !stopsOf(fin).length && !f.asked) {
       var j0 = fin, rate = stopRateTxt();
       askChoice({
@@ -1753,7 +1865,7 @@
     // rc-app เรียกตอนคนขับเข้าแอป · go = ฟังก์ชันเปลี่ยนหน้าของ rc-app (แท็บ + ซ่อน/โชว์ section)
     attach: function (o) { if (!wired) { wire(); wired = true; } S.go = o.go; S.retry = o.retry; S.on = true; start(); if (window.RCOwner && window.RCOwner.pushMount) window.RCOwner.pushMount($('drvPush'), toast); },
     detach: function () {
-      S.on = false; stopAll(); clearInterval(WAIT_TICK);
+      S.on = false; stopAll(); clearInterval(WAIT_TICK); clearTimeout(UNDO_T); UNLOADING = {};
       preqDrop(); PQ.list = null; PQ.sel = null; PQ.sent = {}; PQ.err = ''; PQ.tidyAt = 0; PQ.tidyRun = false; PQ.tg++; if ($('preqBar')) $('preqBar').innerHTML = ''; if (window.RCOwner && window.RCOwner.pushUnmount) window.RCOwner.pushUnmount();
       dropShots(draft.shots); draft.shots = []; dropShots(uDraft.shots); dropShots(uDraft.odoShots); uDraft = { shots: [], odoShots: [] };
       if (sDraft) dropShots(sDraft.shots); sDraft = null; Object.keys(FD).forEach(function (k) { dropShots(FD[k].shotsEnd); }); FD = {}; fin = null;

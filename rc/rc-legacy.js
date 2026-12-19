@@ -93,7 +93,7 @@ function lgRows() {
       price: num2(j.price_st) || 0, pay_mode: j.pay_mode || 'เที่ยว', days: j.days || 1, priced: j.priced === true, priced_at: j.priced_at || null, priced_by: j.priced_by || null, flat_trip: j.flat_trip === true,
       cost_owner: j.cost_owner || null, created_at: j.created_at, updated_at: j.updated_at, start_at: lgStartAt(j), end_at: j.end_at || null,
       src: j.src || null, src_ref: j.src_ref || null, auto_recv: j.auto_recv === true, return_of: j.return_of || null, incomplete: j.incomplete === true, incomplete_reason: j.incomplete_reason || null,
-      wait_at: j.wait_at || null, wait_from: j.wait_from || null, wait_place: j.wait_place || null, wait_lat: j.wait_lat, wait_lng: j.wait_lng, wait_flag: j.wait_flag || null,
+      wait_at: j.wait_at || null, wait_from: j.wait_from || null, wait_place: j.wait_place || null, wait_lat: j.wait_lat, wait_lng: j.wait_lng, wait_flag: j.wait_flag || null, hold_at: j.hold_at || null,
       total_pay: j.total_u == null ? null : j.total_u / 100000 };
   }).sort(function (a, b) { return lgCmp(b.created_at || '', a.created_at || ''); });
   var fuel = (d.fuel || []).filter(live).map(function (f) {
@@ -862,7 +862,7 @@ function rowJob(r){
     incomplete:!!r.incomplete, incompleteReason:r.incomplete_reason||"", flatTrip:!!r.flat_trip,
     waitAt:ms(r.wait_at), waitFrom:ms(r.wait_from), waitLat:(r.wait_lat==null?null:num(r.wait_lat,0)),
     waitLng:(r.wait_lng==null?null:num(r.wait_lng,0)), waitPlace:r.wait_place||null, waitFlag:r.wait_flag||"",
-    waitPay:num(r.wait_pay,0),
+    waitPay:num(r.wait_pay,0), hold:ms(r.hold_at)||0,   /* รอลงตอนเช้า (19 ธ.ค. 69) อ่านอย่างเดียว ไม่อยู่ใน TOROW */
     costOwner:(r.cost_owner==="rc"||r.cost_owner==="ts")?r.cost_owner:null,
     start: r.start_at? {lat:r.start_lat, lng:r.start_lng, at:ms(r.start_at)} : null,
     end:   r.end_at?   {lat:r.end_lat,   lng:r.end_lng,   at:ms(r.end_at)}   : null,
@@ -1986,6 +1986,51 @@ function jobTitle(j){
 }
 /* หมายเหตุใต้ชื่องาน (27 ต.ค. 2569 — เจ้าของขอ)
    Why: ชื่องานซ้ำกันแต่ราคา/พิกัดไม่เท่ากัน ทวนยอดค่าเที่ยวแล้วแยกไม่ออกว่าใบไหนเป็นงานอะไร */
+/* ---------- รอลงตอนเช้า (คุณหลิงสั่ง 19 ธ.ค. 69) ----------
+   ขึ้นของตอนเย็น คนขับจอดรถที่โรงงาน แล้วลงหน้างานเช้าวันถัดไป · นับเที่ยววันขึ้นของครั้งเดียว ไม่มีค่าเที่ยวเพิ่ม
+   งานที่รอลง = status active + hold · ลงแล้ว = done + hold (ยังรู้ว่าขึ้น–ลงคนละวัน) */
+var HOLD_F="";   /* ตัวกรองหน้างานทั้งหมด: "" | wait | cross */
+function holdWord(j){ return /^ทราย/.test(j.mat||"") ? "ทราย" : "ของ"; }
+function holdDay(t){ return new Date(t+7*3600e3).toISOString().slice(0,10); }
+function holdDm(d){ var p=String(d||"").split("-"); return p.length===3 ? parseInt(p[2],10)+"/"+parseInt(p[1],10) : "–"; }
+function holdWait(j){ return !!j.hold && j.status==="active"; }
+function holdCross(j){ return !!j.hold && j.status==="done" && !!j.end && !!j.end.at && holdDay(j.end.at)!==j.date; }
+/* กม. อ้อมโดยประมาณ: ที่ขึ้นของ → โรงงาน → ที่ลงของ ลบด้วยทางตรง · เส้นตรงคูณสัดส่วนถนนของงานนั้น (ไม่มี = 1.3)
+   คิดจากแผนที่อย่างเดียว ถือว่าจอดที่โรงงานทุกครั้ง · ไม่ใช่เลขไมล์ ไม่คิดเงิน */
+function holdDetour(j){
+  var f=rcFactory(); if(!f || !j.start || !j.end) return null;
+  var a=haversine(j.start,f), b=haversine(f,j.end), c=haversine(j.start,j.end);
+  if(a===null || b===null || c===null) return null;
+  var k=(j.roadKm>0 && j.km>0) ? Math.min(2, Math.max(1, j.roadKm/j.km)) : 1.3;
+  return Math.round((a+b-c)*k);
+}
+function holdLine(j){
+  if(!holdWait(j) && !holdCross(j)) return "";
+  var w=holdWord(j), h='<div class="hold-box"><span>ขึ้น'+w+' <b class="num">'+holdDm(j.date)+'</b></span><span>→</span>'+
+    (holdWait(j) ? '<span><b>ยังไม่ได้ลง</b></span>' : '<span>ลง'+w+' <b class="num">'+holdDm(holdDay(j.end.at))+' '+clock(j.end.at)+' น.</b></span>')+'</div>';
+  if(holdWait(j)) h+='<div class="hint" style="margin-top:6px">'+w+'อยู่บนรถตั้งแต่ '+holdDm(j.date)+' '+clock((j.start&&j.start.at)||j.at)+' น.</div>';
+  else if(isOwner(me) && !(PRV&&PRV.on)){
+    var d=holdDetour(j);
+    if(d!==null && d>=3) h+='<div class="hint" style="margin-top:6px">⛽ วิ่งกลับโรงงานก่อนลง'+w+' อ้อมเพิ่มประมาณ <b class="num">'+d+' กม.</b> · ประมาณจากแผนที่ คุณหลิงเห็นคนเดียว ไม่คิดเป็นค่าเที่ยว</div>';
+  }
+  return h;
+}
+function holdCmd(cmd,j,label,ok){
+  if(PRV&&PRV.on){ prvWarn(); return; }
+  if(busyGuard()) return;
+  lgCmd(cmd,{job_id:j.id},label).then(function(){ toast(ok,4500); lgChanged(); }, function(e){ toast((e&&e.message)||"ทำไม่สำเร็จ",5000); });
+}
+/* ปุ่มในแถวงาน (เจ้าของ/แอดมิน) */
+function holdBtns(j, side){
+  if(!isStaff(me) || !j.hold) return;
+  if(holdWait(j)){
+    var b=document.createElement("button"); b.className="btn sm hold-wide"; b.textContent="ปิดงานแทนคนขับ"; side.appendChild(b);
+    armBtn(b,"ลงแล้วจริงไหม? กดอีกครั้ง",function(){ holdCmd("job-close",j,"ปิดงานแทนคนขับ","ปิดงานแล้ว — ไม่มีพิกัดที่ลง กดแก้พิกัดเพิ่มได้"); });
+  } else if(j.status==="done" && (isOwner(me) || !j.priced || isCompanyJob(j))){
+    var u=document.createElement("button"); u.className="btn sm ghost hold-wide"; u.textContent="↩ ย้อนเป็นรอลง"; side.appendChild(u);
+    armBtn(u,(j.priced && !isCompanyJob(j))?"ค่าเที่ยวที่ใส่ไว้จะถูกล้าง กดอีกครั้ง":"ยังไม่ได้ลงใช่ไหม? กดอีกครั้ง",function(){ holdCmd("job-reopen",j,"ย้อนเป็นรอลง","ย้อนแล้ว งานกลับไปรอลงตอนเช้า"); });
+  }
+}
 function noteLine(j){
   return j.note ? '<div class="jnote">📝 '+esc(j.note)+'</div>' : '';
 }
@@ -3579,8 +3624,9 @@ function jobList(host,list,showEmp){
         (j.nights?'<span>🌙 ค้าง '+j.nights+' คืน</span>':'') +
       (j.flatTrip&&(j.price||0)>0?'<span class="pill t3">เหมาวันงานทั่วไป</span>':'') +
         (stopsOf(j).length?'<button type="button" class="pill t3" data-stopsbtn="1" style="border:0; cursor:pointer; font-family:inherit" title="กดดูรายละเอียดจุดแวะ">🛑 แวะรับ '+stopsOf(j).length+' จุด +'+baht(stopsPay(j))+' ▾</button>':'') + geo +
-        (j.status==="active"?'<span class="pill live"><i class="dot"></i> กำลังทำงาน</span>':'') +
-      '</div>';
+        (holdWait(j)?'<span class="pill hold-pill">🌙 รอลงตอนเช้า</span>':j.status==="active"?'<span class="pill live"><i class="dot"></i> กำลังทำงาน</span>':'') +
+      '</div>' + holdLine(j);
+    if(holdWait(j)) row.classList.add("hold-row");
     var isSus=fixBadges(j, body, row, SUS);
     var dp=j._ps.concat(j._pe); stopsOf(j).forEach(function(t){ dp=dp.concat(t._p||[]); }); dupBadge(dp, body); aiBadge(dp, body); reqBadge(dp, body);
     var amt=document.createElement("div");
@@ -3603,6 +3649,7 @@ function jobList(host,list,showEmp){
       buildStopsView(j, pan);
     };
 
+    holdBtns(j, side);
     if(canEditJob(j)){
       var eb=document.createElement("button");
       eb.className="btn sm ghost"; eb.textContent="แก้ไข";
@@ -4518,7 +4565,7 @@ function buildSwapPhoto(kind, o, pan){
 }
 
 /* ---------- ประวัติการแก้ไข (ตาราง edit_log) ---------- */
-var LOGACT={add:"➕ บันทึกใหม่", edit:"✏️ แก้ไข", del:"🗑️ ลบ", restore:"♻️ กู้คืน"};
+var LOGACT={add:"➕ บันทึกใหม่", edit:"✏️ แก้ไข", del:"🗑️ ลบ", restore:"♻️ กู้คืน", hold:"🌙 รอลงตอนเช้า", unhold:"↩ ย้อนกลับ ไม่รอลงแล้ว", reopen:"↩ ย้อนกลับ ยังไม่ได้ลง"};
 var LOGF={ job_date:"วันที่งาน", emp_id:"คนขับ", truck_id:"รถ", job_type:"ประเภทงาน",
   label:"ชื่องาน", material:"สินค้า", dest:"ปลายทาง", bill_no:"เลขบิล", km:"ระยะทาง (กม.)",
   nights:"ค้างคืน", night_rate:"ค่าค้างคืน/คืน", price:"ค่าเที่ยว", priced:"ใส่ราคาแล้ว",
@@ -4527,16 +4574,17 @@ var LOGF={ job_date:"วันที่งาน", emp_id:"คนขับ", tru
   incomplete:"ถ่ายบิลไม่ได้", priced_at:"เวลาที่ใส่ราคา", priced_by:"คนใส่ราคา",
   fuel_date:"วันที่เติม", amount:"จำนวนเงิน", price_per_l:"ราคาต่อลิตร", odo:"เลขไมล์",
   photos_receipt:"รูปใบเสร็จ", photos_odo:"รูปเลขไมล์", src:"มาจาก", src_ref:"อ้างอิง",
-  wait_pay:"ค่ารอคิว", wait_at:"เวลาถึงโรงโม่", wait_flag:"ธงค่ารอ" };
+  wait_pay:"ค่ารอคิว", wait_at:"เวลาถึงโรงโม่", wait_flag:"ธงค่ารอ",
+  hold_at:"เวลาที่กดรอลงตอนเช้า", hold_by:"คนกดรอลง", closed_at:"เวลาที่บันทึกปิดงาน", end_lat:"พิกัดที่ลง (lat)", end_lng:"พิกัดที่ลง (lng)" };
 function logVal(k,v){
   if(v===null || v===undefined || v==="") return "–";
-  if(k==="emp_id" || k==="priced_by") return emp(v).name || "ไม่ทราบชื่อ";
+  if(k==="emp_id" || k==="priced_by" || k==="hold_by") return emp(v).name || "ไม่ทราบชื่อ";
   if(k==="truck_id") return truck(v).plate || "–";
   if(Array.isArray(v)) return v.length ? (v.length+" รูป") : "ไม่มีรูป";
   if(v===true) return "ใช่";
   if(v===false) return "ไม่";
   if(k==="job_date" || k==="fuel_date") return fmtDate(String(v));
-  if(k==="start_at" || k==="end_at" || k==="priced_at") return logWhen(v);
+  if(k==="start_at" || k==="end_at" || k==="priced_at" || k==="hold_at" || k==="closed_at") return logWhen(v);
   return String(v);
 }
 /* เวลาในฐานข้อมูลเป็น UTC ต้องแปลงเป็นเวลาบ้านเราก่อนโชว์
@@ -5041,6 +5089,22 @@ function renderLive(){
     if(w){ renderWaitCard(box, w); return; }
     box.innerHTML='<p class="hint" style="margin:0">ยังไม่มีงานที่กำลังทำอยู่ · แตะงานที่จะเริ่ม</p>'; return;
   }
+  var hw=holdWord(j);
+  if(j.hold){   /* ต้องเหมือน renderHoldCard ใน rc-driver.js (โหมดลองดูหน้าจอ) */
+    var hc=document.createElement("div"); hc.className="live-card hold-card";
+    var late=j.date<today();
+    hc.innerHTML='<div class="meta" style="margin:0 0 6px"><span class="pill hold-pill">🌙 '+hw+'อยู่บนรถ รอลง</span><span class="pill '+TYPE_PILL[j.type]+'">'+TYPE_LABEL[j.type]+'</span></div>'+
+      '<div class="jt" style="font-size:19px">'+esc(jobTitle(j))+'</div><div class="meta">'+(j.mat&&j.label?'<span>'+esc(j.mat)+'</span>':'')+plateChip(j)+'</div>'+
+      '<div class="hold-ln"><span>ขึ้น'+hw+'</span><b class="num">'+holdDm(j.date)+' เวลา '+clock(j.start&&j.start.at)+' น.</b></div>'+
+      '<div class="hold-ln"><span>ลง'+hw+'</span><b>ยังไม่ได้ลง</b></div>'+
+      (late?'<div class="hold-ask">งานนี้ขึ้น'+hw+'ไว้ตั้งแต่วันก่อน ลงแล้วหรือยัง? ลงเสร็จแล้วกดปุ่มสีดำ</div>':'')+
+      '<button type="button" class="btn dark big block" data-hc style="margin-top:14px">✓ ลง'+hw+'เสร็จ — ปิดงาน</button>'+
+      '<button type="button" class="btn block" data-hu style="margin-top:10px">↩ กดผิด ย้อนกลับ</button>'+
+      '<p class="hint" style="margin:8px 0 0; text-align:center">'+(late?'':'พรุ่งนี้ลง'+hw+'เสร็จแล้ว ค่อยกดปุ่มสีดำ<br>')+'ใช้รูปใบชั่งใบเดิมได้ ไม่ต้องถ่ายใหม่</p>';
+    hc.querySelector("[data-hc]").onclick=function(){ holdCmd("job-close",j,"ปิดงาน","ปิดงานแล้ว"); };
+    hc.querySelector("[data-hu]").onclick=function(){ holdCmd("job-unhold",j,"ย้อนกลับ","ย้อนกลับแล้ว"); };
+    box.appendChild(hc); return;
+  }
   var d=document.createElement("div"); d.className="live-card";
   d.innerHTML=
     '<div class="meta" style="margin:0 0 4px"><span class="pill live"><i class="dot"></i> กำลังทำงาน</span>' +
@@ -5054,7 +5118,14 @@ function renderLive(){
   b.className="btn dark big block"; b.style.marginTop="14px";
   b.textContent="✓ ถึงปลายทางแล้ว — ปิดงาน";
   b.onclick=function(){ openFinish(j); };
-  d.appendChild(b); box.appendChild(d);
+  d.appendChild(b);
+  if(TWO_STEP[j.type]){
+    var hb=document.createElement("button"); hb.type="button"; hb.className="btn big block hold-btn"; hb.style.marginTop="10px"; hb.textContent="🌙 รอลงตอนเช้า";
+    hb.onclick=function(){ holdCmd("job-hold",j,"รอลงตอนเช้า","🌙 บันทึกแล้ว รอลงตอนเช้า"); };
+    var hh=document.createElement("p"); hh.className="hint"; hh.style.cssText="margin:8px 0 0; text-align:center"; hh.textContent="ขึ้น"+hw+"แล้ว แต่จะไปลงพรุ่งนี้ ให้กดปุ่มนี้";
+    d.appendChild(hb); d.appendChild(hh);
+  }
+  box.appendChild(d);
 }
 function renderHome(){
   $("todayLabel").textContent=fmtDate(today());
@@ -6022,6 +6093,7 @@ function renderDay(){
   var all=DB.job.filter(function(j){ return j.date===d; });
   var done=all.filter(function(j){ return j.status==="done"; });
   var live=all.filter(function(j){ return j.status==="active"; });
+  if(d===today()) live=DB.job.filter(function(j){ return holdWait(j) && j.date<d; }).concat(live);   /* ของที่ขึ้นไว้วันก่อน ยังรอลงวันนี้ */
   var drv={}; all.forEach(function(j){ drv[j.emp]=1; });
   var wait=done.filter(function(j){ return !j.priced; }).length;
   $("dayTiles").innerHTML=
@@ -6035,9 +6107,10 @@ function renderDay(){
     lb.innerHTML="";
     live.forEach(function(j){
       var d2=document.createElement("div"); d2.className="live-card"; d2.style.marginBottom="10px";
-      d2.innerHTML='<div class="meta" style="margin:0 0 4px"><span class="pill live"><i class="dot"></i> กำลังทำงาน</span>' +
+      if(holdWait(j)) d2.className+=" hold-card";
+      d2.innerHTML='<div class="meta" style="margin:0 0 4px">'+(holdWait(j)?'<span class="pill hold-pill">🌙 รอลงตอนเช้า</span>':'<span class="pill live"><i class="dot"></i> กำลังทำงาน</span>') +
         '<span>'+emp(j.emp).name+'</span>'+plateChip(j)+'<span>เริ่ม '+clock(j.start&&j.start.at)+' น.</span></div>' +
-        '<div class="jt">'+esc(jobTitle(j))+'</div>';
+        '<div class="jt">'+esc(jobTitle(j))+'</div>'+holdLine(j);
       lb.appendChild(d2);
     });
   }
@@ -6057,6 +6130,15 @@ function renderJobs(){
     bar.style.cssText="margin-top:12px; justify-content:space-between";
     $("allJobs").parentNode.insertBefore(bar, $("allJobs"));
   }
+  var hb=$("holdBar");
+  if(!hb){ hb=document.createElement("div"); hb.id="holdBar"; hb.className="chips"; hb.style.marginTop="12px"; bar.parentNode.insertBefore(hb, bar); }
+  var nA=0, nW=0, nC=0;
+  DB.job.forEach(function(j){ if(!pass(j)) return; nA++; if(holdWait(j)) nW++; if(holdCross(j)) nC++; });
+  if((HOLD_F==="wait"&&!nW) || (HOLD_F==="cross"&&!nC)) HOLD_F="";
+  hb.classList.toggle("hidden", !nW && !nC);
+  hb.innerHTML=[["","ทั้งหมด "+nA],["wait","🌙 รอลงตอนเช้า "+nW],["cross","ขึ้น–ลงคนละวัน "+nC]].map(function(x){
+    return '<button type="button" class="chip" data-hf="'+x[0]+'" aria-pressed="'+(HOLD_F===x[0])+'">'+x[1]+'</button>'; }).join("");
+  hb.querySelectorAll("[data-hf]").forEach(function(b){ b.onclick=function(){ HOLD_F=b.dataset.hf; renderJobs(); }; });
   var S=isStaff(me) ? suspectAll() : {}, ns=0;
   DB.job.forEach(function(j){ if(S[j.id] && pass(j)) ns++; });
   if(!ns) SUSP_ONLY=false;
@@ -6065,7 +6147,7 @@ function renderJobs(){
     '<button type="button" id="suspTog">'+(SUSP_ONLY?'ดูทุกงาน':'ดูเฉพาะงานนี้')+'</button>';
   if(ns) $("suspTog").onclick=function(){ SUSP_ONLY=!SUSP_ONLY; renderJobs(); };
   jobList($("allJobs"), sorted(DB.job.filter(function(j){
-    return pass(j) && (!SUSP_ONLY || S[j.id]);
+    return pass(j) && (!SUSP_ONLY || S[j.id]) && (!HOLD_F || (HOLD_F==="wait" ? holdWait(j) : holdCross(j)));
   })), true);
 }
 function renderRates(){

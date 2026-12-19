@@ -27,7 +27,7 @@
     });
   }
   var FIELD_TH = { material: 'สินค้า', dest: 'ปลายทาง', label: 'ชื่องาน', note: 'หมายเหตุ', bill_no: 'เลขบิล', truck_id: 'รถ', km_t: 'กม.×10', job_type: 'ประเภท', job_date: 'วันที่', nights: 'คืน', price_st: 'ราคา(สตางค์)', priced: 'มีราคา', void: 'ยกเลิก', status: 'สถานะ', pay_mode: 'วิธีคิด', days: 'วัน', stops_pay_st: 'ค่าจุดแวะ', wait_pay_st: 'ค่ารอ', photos_start: 'รูปเริ่ม', photos_end: 'รูปปิด', total_u: 'ยอดรวม', rate_snap: 'ที่มาราคา' };
-  var ACT_TH = { add: 'สร้าง', edit: 'แก้', del: 'ยกเลิก', restore: 'คืน' };
+  var ACT_TH = { add: 'สร้าง', edit: 'แก้', del: 'ยกเลิก', restore: 'คืน', hold: 'รอลงตอนเช้า', unhold: 'ย้อนกลับ ไม่รอลง', reopen: 'ย้อนกลับ ยังไม่ได้ลง' };
   function valTxt(v) { if (v === null || v === undefined) return '–'; if (typeof v === 'object') { try { return JSON.stringify(v).slice(0, 60); } catch (e) { return '…'; } } return String(v).slice(0, 60); }
   function loadLog(id) {
     J.logs[id] = null; redraw();
