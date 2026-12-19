@@ -15,12 +15,10 @@ const plate = function (cfg, id) { const t = truckOf(cfg, id); return t ? oneLin
 const nameOf = function (e) { return e ? oneLine(e.nickname || e.name, 40) : '–'; };
 const what = function (j) { return [j.job_type, j.material, j.label].map(function (x) { return oneLine(x, 60); }).filter(Boolean).join(' · '); };
 
+// ปกติงานใหม่เด้งในแอปอย่างเดียว (19 ธ.ค. 69) · ใช้เฉพาะตอนสร้างข้อความเด้งไม่ได้
 export function newJob(ctx, job, who) {
   const t = truckOf(ctx.cfg, job.truck_id);
   return ev(ctx, 'job', '🚚 งานใหม่\nคนขับ: ' + nameOf(who) + '\nรถ: ' + (t ? oneLine(t.plate, 30) + (t.size ? ' (' + oneLine(t.size, 20) + ')' : '') : '–') + '\nประเภท: ' + what(job) + '\nวันที่: ' + thDate(job.job_date));
-}
-export function newStop(ctx, job, stop, who) {
-  return ev(ctx, 'stop', '📍 เพิ่มจุดแวะรับสินค้า\nคนขับ: ' + nameOf(who) + ' · รถ ' + plate(ctx.cfg, job.truck_id) + '\nงาน: ' + [oneLine(job.job_type), oneLine(job.material)].filter(Boolean).join(' · ') + ' · ' + thDate(job.job_date) + '\nจุดที่ ' + (stop.seq || 0) + (oneLine(stop.material) ? ' · ' + oneLine(stop.material) : '') + ' · ค่าจุดแวะ ' + baht(stop.pay_st || 0) + ' บาท');
 }
 export function voidJob(ctx, job, driver, reason) {
   return ev(ctx, 'void', '🗑️ ยกเลิกงาน\nคนยกเลิก: ' + oneLine(ctx.actor.name || '–', 40) + '\nของคนขับ: ' + nameOf(driver) + '\nรถ: ' + plate(ctx.cfg, job.truck_id) + '\nประเภท: ' + [oneLine(job.job_type), oneLine(job.label)].filter(Boolean).join(' · ') + '\nเหตุผล: "' + oneLine(reason, 120) + '"\nค่าเที่ยว: ' + (job.priced ? baht(job.price_st || 0) + ' บาท' : 'ยังไม่ได้ใส่ราคา') + '\nวันที่งาน: ' + thDate(job.job_date) + '\nคืนงานได้ที่หน้าเจ้าของ (งานทั้งหมด)');
@@ -37,13 +35,18 @@ export function flatRestore(ctx, j0, j, who) {
     + '\nระยะถนน: ' + km1(j.road_km_t) + '\nค่าเที่ยว: ' + baht(j0.price_st || 0) + ' → ' + baht(j.price_st || 0) + ' บาท');
 }
 // เติมน้ำมันใหม่ · dup = เวลาของใบที่คนเดียวกัน รถเดียวกัน เลขไมล์+ยอดเท่ากัน ภายใน 30 นาที · minC = ลิตรต่ำผิดปกติ (ค่าตั้ง fuel_min_liters ×100)
-export function newFuel(ctx, f, who, litersC, dist, dupAt, minC) {
+// 19 ธ.ค. 69 คุณหลิงเลือก: รายการปกติไม่ส่ง (อยู่ในสรุป 17:00) · ส่งเฉพาะ ซ้ำ / ลิตรต่ำ / ระยะกระโดด (jump)
+//   และใบที่สรุป 17:00 ไม่มีทางเห็น: ลงย้อนหลัง หรือลงตั้งแต่ 16:55 (สรุปอ่านเฉพาะน้ำมันของวันนั้น ครั้งเดียวต่อวัน · เผื่อ 5 นาทีกันบันทึกเสร็จหลังสรุปอ่าน)
+export function newFuel(ctx, f, who, litersC, dist, dupAt, minC, jump) {
+  const t7 = new Date(ctx.nowMs + 7 * 3600e3), missed = f.fuel_date !== t7.toISOString().slice(0, 10) || t7.getUTCHours() * 60 + t7.getUTCMinutes() >= 16 * 60 + 55;
+  if (!dupAt && !jump && !(Number.isSafeInteger(minC) && litersC < minC) && !missed) return null;
   const tank = f.source === 'tank';
   let t = (tank ? '🛢️ เติมน้ำมันจากถังท่าทราย' : '⛽ เติมน้ำมัน') + '\nคนขับ: ' + nameOf(who) + '\nรถ: ' + plate(ctx.cfg, f.truck_id) + '\n';
   t += tank ? 'ปริมาณ: ' + lit(litersC) + ' ลิตร · ' + baht(f.amount_st) + ' บาท (' + baht(f.price_per_l_st) + ' บาท/ลิตร)' : 'เป็นเงิน: ' + baht(f.amount_st) + ' บาท · ' + lit(litersC) + ' ลิตร (' + baht(f.price_per_l_st) + ' บาท/ลิตร)';
   t += '\nเลขไมล์: ' + nf(f.odo) + (Number.isSafeInteger(dist) && dist > 0 ? ' · วิ่งมา ' + nf(dist) + ' กม.' : '') + '\nวันที่: ' + thDate(f.fuel_date);
   if (dupAt) t += '\n🚨 อาจเป็นรายการซ้ำ — คันนี้เพิ่งลงยอดเท่ากันไปเมื่อ ' + dupAt + ' น.\nถ้าซ้ำจริง ให้ยกเลิกออกให้เหลือใบเดียว';
   if (Number.isSafeInteger(minC) && litersC < minC) t += '\n🚨 ลิตรน้อยผิดปกติ (' + lit(litersC) + ' ลิตร)\nเช็กว่าใส่ราคาต่อลิตรผิดหรือเปล่า';
+  if (jump) t += '\n🚨 ' + jump;
   return ev(ctx, 'fuel', t);
 }
 // แก้รายการเติมน้ำมัน: เฉพาะช่องที่มีผลกับเงิน/การเทียบ (รถ แหล่ง ยอด ราคาต่อลิตร เลขไมล์ วันที่) · ไม่เปลี่ยน = ไม่แจ้ง

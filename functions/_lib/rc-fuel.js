@@ -113,7 +113,8 @@ FUEL_COMMANDS['fuel-add'] = {
     // แจ้งเติมน้ำมัน (แบบ tg_new_fuel): รายการซ้ำ = คนเดียว รถเดียว เลขไมล์+ยอดเท่ากัน ภายใน 30 นาที · ลิตรต่ำผิดปกติ
     const dup = rows.filter(function (f) { return f.id !== id && !f.void && f.emp_id === a.emp && f.odo === odo && f.amount_st === amount && Date.parse(f.created_at) > ctx.nowMs - 30 * 60e3; }).sort(function (x, y) { return Date.parse(y.created_at) - Date.parse(x.created_at); })[0];
     const dupAt = dup ? new Date(Date.parse(dup.created_at) + 7 * 3600e3).toISOString().slice(11, 16) : null;
-    pw.push(N.newFuel(ctx, row, ctx.docs['rc_employees/' + a.emp], litersC(row), c.dist, dupAt, N.minLitersC(cfg.settings)));
+    const nf = N.newFuel(ctx, row, ctx.docs['rc_employees/' + a.emp], litersC(row), c.dist, dupAt, N.minLitersC(cfg.settings), jumpWarn(cw.chain, id));
+    if (nf) pw.push(nf);   // รายการปกติ = ไม่ส่ง Telegram
     return { writes: cw.writes.concat(logWrites(ctx, logs), pw), result: { fuel_id: id, liters_c: litersC(row), prev_odo: c.prev_odo, dist: c.dist, warn: jumpWarn(cw.chain, id) } };
   }
 };

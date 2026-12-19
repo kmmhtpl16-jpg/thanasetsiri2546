@@ -8,7 +8,7 @@ import { Reject, tGet, tQuery, wSet, wPatch, wLog, diff } from './rc-store.js';
 import { isStaff, isOwner, only } from './rc-auth.js';
 import { routePoints, straightKmT } from './rc-geo.js';
 import { pushEnq, oneLine } from './rc-push.js';
-import { newJob, newStop, voidJob, flatRelabel, flatRestore } from './rc-notify.js';   // C2 r8: เดิม import * as N (ตัวรวมไม่รับ namespace import)
+import { newJob, voidJob, flatRelabel, flatRestore } from './rc-notify.js';   // C2 r8: เดิม import * as N (ตัวรวมไม่รับ namespace import)
 
 export const JOB_TYPES = ['ส่งสินค้า', 'รับสินค้า', 'ทั่วไป', 'อื่นๆ'];
 const DAY_LIMIT = 60, STOP_LIMIT = 60;            // เพดานอ่าน (tQuery โยน error ถ้าเกิน = ไม่คิดจากข้อมูลไม่ครบ)
@@ -357,9 +357,9 @@ COMMANDS['job-open'] = {
     const before = {}; before[id] = { _isNew: true };
     const extra = status === 'active' ? [wActive(ctx, a.emp, id)] : [];
     await bindPhotos(ctx, a.emp, job.photos_start, [], 'jobs', id, 'photos_start', extra);
-    extra.push(newJob(ctx, job, ctx.docs['rc_employees/' + a.emp]));
+    // 19 ธ.ค. 69 คุณหลิงเลือก: งานใหม่เด้งในแอปอย่างเดียว ไม่ส่ง Telegram · สร้างข้อความเด้งไม่ได้เท่านั้น = ส่ง Telegram แทน (ไม่ให้เงียบ)
     let pn = null; try { pn = pushNewJob(ctx, job, today); } catch (e) {}   // สร้างข้อความเด้งไม่ได้ (ข้อมูลรถ/ชื่อเพี้ยน) = ลงงานได้ตามปกติ ไม่เด้ง
-    if (pn) extra.push(pn.w);
+    extra.push(pn ? pn.w : newJob(ctx, job, ctx.docs['rc_employees/' + a.emp]));
     const writes = await settle(ctx, before, [k], days, extra, []);
     const saved = days[k].find(function (x) { return x.id === id; });
     return { writes: writes, result: { job_id: id, price_st: saved.price_st, priced: saved.priced, push_ids: pn ? [pn.id] : [] } };
@@ -673,8 +673,6 @@ COMMANDS['stop-add'] = {
       pay_st: pay, void: null, at: ctx.now, created_at: ctx.now, created_by: a.emp };
     const after = Object.assign({ id: id }, s);
     const pw = []; await bindStopPhotos(ctx, stopPhotoDirs(a, j0), s.photos, [], id, pw);
-    const drv = (await tGet(ctx.env, ctx.tx, ['rc_employees/' + j0.emp_id]))['rc_employees/' + j0.emp_id];
-    pw.push(newStop(ctx, j0, s, drv));
     return stopSettle(ctx, j0, [{ after: after, write: wSet('rc_job_stops/' + id, s, { mustNotExist: true }) }], [{ tbl: 'job_stops', action: 'add', row: id, changed: null, snap: s }], pw);
   }
 };
