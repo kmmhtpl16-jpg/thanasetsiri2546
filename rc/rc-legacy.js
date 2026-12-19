@@ -86,7 +86,7 @@ function lgRows() {
     .sort(function (a, b) { return lgCmp(a.label, b.label); });
   var live = function (x) { return !x.void; };
   var jobs = (d.jobs || []).filter(live).map(function (j) {
-    return { id: j.id, emp_id: j.emp_id, job_date: j.job_date, job_type: j.job_type, truck_id: j.truck_id || null, material: j.material || null, dest: j.dest || null, label: j.label || '', note: j.note || '', bill_no: j.bill_no || null,
+    return { id: j.id, no: j.no || null, emp_id: j.emp_id, job_date: j.job_date, job_type: j.job_type, truck_id: j.truck_id || null, material: j.material || null, dest: j.dest || null, label: j.label || '', note: j.note || '', bill_no: j.bill_no || null,
       start_lat: j.start_lat, start_lng: j.start_lng, end_lat: j.end_lat, end_lng: j.end_lng, photos_start: j.photos_start || [], photos_end: j.photos_end || [],
       status: j.status, km: (j.km_t || 0) / 10, road_km: j.road_km_t == null ? null : j.road_km_t / 10, road_src: j.road_src || null, road_at: j.road_at || null,
       nights: j.nights || 0, night_rate: num2(j.night_rate_st), qty: j.qty_milli == null ? null : j.qty_milli / 1000, stops_pay: num2(j.stops_pay_st) || 0, wait_pay: num2(j.wait_pay_st) || 0,
@@ -853,7 +853,7 @@ function rowEmp(r){   return {id:r.id, name:r.name, nickname:r.nickname, role:r.
 function rowTruck(r){ return {id:r.id, plate:r.plate, size:r.size, active:r.active, driver:r.driver_id||"", company:!!r.company, trailer:r.trailer||""}; }
 function rowRate(r){  return {id:r.id, type:r.job_type, label:r.label, price:num(r.price,0), unit:r.unit||"เที่ยว", mat:r.material||"", dest:r.dest||"", at:r.updated_at, detail:r.detail||""}; }
 function rowJob(r){
-  return {id:r.id, date:r.job_date, emp:r.emp_id, truck:r.truck_id, type:r.job_type, label:r.label||"",
+  return {id:r.id, no:r.no||"", date:r.job_date, emp:r.emp_id, truck:r.truck_id, type:r.job_type, label:r.label||"",
     mat:r.material||"", bill:r.bill_no||"", dest:r.dest||"",
     price:num(r.price,0), priced:!!r.priced, nights:r.nights||0, nightRate:r.night_rate==null?null:num(r.night_rate,0),
     km:num(r.km,0), roadKm:(r.road_km==null?null:num(r.road_km,0)), note:r.note||"", status:r.status,
@@ -1473,6 +1473,7 @@ function bootstrap(){
     DB.rot={};
     (a[8]||[]).forEach(function(r){ if(r.deg) DB.rot[r.path]=r.deg; });
     DB.sizes = (S.truck_sizes && S.truck_sizes.length) ? S.truck_sizes : SIZES.slice();
+    setTimeout(noFill,3000);
     return signPhotos();
   }).then(takeSnapshot);
 }
@@ -3431,14 +3432,39 @@ function dupTake(docs){
   DUPS=m; clearTimeout(DUP_T);
   DUP_T=setTimeout(function again(){ if(typeof lgBusyUi==="function" && lgBusyUi()){ DUP_T=setTimeout(again,1500); return; } try{ render(); }catch(e){} },300);
 }
+/* =============== หมายเลขงาน (19 ธ.ค. 69 · คุณหลิงเลือกแบบ 6912-087) ===============
+   ตัวกลางออกเลขตอนลงงาน · หน้านี้แค่แสดง (เจ้าของ/แอดมิน) และกดจากป้ายเตือนไปหางานนั้นได้ */
+function noTag(j){ return isStaff(me) && j.no ? '<span class="jno">'+esc(j.no)+'</span>' : ''; }
+function noFind(no){ return DB.job.filter(function(j){ return j.no===no; })[0]||null; }
+function noGo(id){
+  var j=find(DB.job,id); if(!j){ toast("ไม่พบงานนี้ — อาจถูกลบไปแล้ว"); return; }
+  if(lgNavBusy()){ toast("กำลังบันทึกหรือมีช่องที่แก้ค้างอยู่ — ปิดช่องนั้นก่อนแล้วกดใหม่", 4000); return; }
+  LG_HIT={id:j.id, at:Date.now()};
+  var see=function(){ var els=document.querySelectorAll('[data-job="'+j.id+'"]'); for(var i=0;i<els.length;i++) if(els[i].offsetParent) return els[i]; return null; };
+  if(!see()){ $("dayPick").value=j.date; go("today"); }
+  var el=see(); if(el) el.classList.add("justfixed");
+  RC.nav.scroll(see);
+}
+function noBtn(j){ var b=document.createElement("button"); b.type="button"; b.textContent="ไปที่งาน"+(j.no?" "+j.no:""); b.onclick=function(){ noGo(j.id); }; return b; }
+/* งานเก่าที่ยังไม่มีเลข → ให้ตัวกลางไล่ใส่ทีละเดือน (เก่า→ใหม่) · งานที่เพิ่งลงไม่ถึง 2 นาที = ตัวกลางกำลังออกเลขให้ ไม่ยุ่ง · เดือนเดิมลองใหม่ได้หลัง 10 นาที ไม่รบกวนการใช้งาน */
+var NO_TRY={}, NO_BUSY=false;
+function noFill(){
+  if(NO_BUSY || PRV.on || !isStaff(me)) return;
+  var m={}; (LG.d.jobs||[]).forEach(function(j){ if(!j.no && !(Date.parse(j.created_at||"")>Date.now()-120000) && /^20\d\d-\d\d-/.test(j.job_date||"")) m[j.job_date.slice(0,7)]=1; });
+  var y=Object.keys(m).sort().filter(function(k){ return !(NO_TRY[k]>Date.now()-600000); })[0]; if(!y) return;
+  NO_BUSY=true; NO_TRY[y]=Date.now();
+  var end=function(r){ NO_BUSY=false; if(r && r.ok){ if(r.more) delete NO_TRY[y]; setTimeout(noFill,1500); } };
+  RC.call("job-no-fill",{ym:y}).then(end,function(){ end(null); });
+}
+setInterval(function(){ if(!document.hidden && me) noFill(); },180000);   /* ใบที่ออกเลขไม่สำเร็จ = ตามเก็บเอง ไม่ต้องเปิดหน้าใหม่ */
 function dupOther(w){
   var pick=function(arr,id){ return (arr||[]).filter(function(p){ return p.indexOf("/"+id+".")>0; })[0]||null; };
   if(w.tbl==="jobs"){ var j=find(DB.job,w.row); if(!j) return {label:"งานที่ลบไปแล้ว", path:null};
-    return {label:"งาน "+fmtDate(j.date)+" "+jobTitle(j)+" ("+emp(j.emp).name+")", path:pick(j._ps.concat(j._pe),w.id)}; }
+    return {label:"งาน "+(j.no?j.no+" · "+(truck(j.truck).plate||"–")+" · "+emp(j.emp).name+" · "+fmtDate(j.date):fmtDate(j.date)+" "+jobTitle(j)+" ("+emp(j.emp).name+")"), job:j, path:pick(j._ps.concat(j._pe),w.id)}; }
   if(w.tbl==="fuel"){ var f=find(DB.fuel,w.row); if(!f) return {label:"รายการน้ำมันที่ลบไปแล้ว", path:null};
     return {label:"น้ำมัน "+fmtDate(f.date)+" ("+emp(f.emp).name+")", path:pick(f._pr.concat(f._po),w.id)}; }
   if(w.tbl==="job_stops"){ var t=find(DB.stop||[],w.row), jj=t?find(DB.job,t.job):null;
-    return {label:jj?"จุดแวะของงาน "+fmtDate(jj.date)+" "+jobTitle(jj)+" ("+emp(jj.emp).name+")":"จุดแวะที่ลบไปแล้ว", path:t?pick(t._p,w.id):null}; }
+    return {job:jj, label:jj?"จุดแวะของงาน "+(jj.no?jj.no+" · ":"")+fmtDate(jj.date)+" "+jobTitle(jj)+" ("+emp(jj.emp).name+")":"จุดแวะที่ลบไปแล้ว", path:t?pick(t._p,w.id):null}; }
   return {label:"รายการอื่น", path:null};
 }
 /* =============== ขอรูปใหม่จากคนขับ (ขั้น 2 · 15 ธ.ค. 69 · คุณหลิงสั่ง) ===============
@@ -3505,7 +3531,9 @@ function aiBadge(paths, host){
     var t=document.createElement("span");
     t.innerHTML='🤖 <b>AI อ่านรูปแล้วไม่ตรง</b> <span class="s">ตรวจกับรูปอีกครั้ง (AI อาจอ่านผิดได้)</span>';
     box.appendChild(t);
-    var ul=document.createElement("ul"); why.forEach(function(w){ var li=document.createElement("li"); li.textContent=w; ul.appendChild(li); }); box.appendChild(ul);
+    var ul=document.createElement("ul"); var gos=[]; why.forEach(function(w){ var li=document.createElement("li"); li.textContent=w; ul.appendChild(li);
+      var mm=/ ซ้ำกับงาน (\d{4}-\d{3,6}.*)$/.exec(w); (mm?mm[1].match(/\d{4}-\d{3,6}/g):[]).forEach(function(x){ var gj=noFind(x); if(gj && gos.indexOf(gj)<0) gos.push(gj); }); }); box.appendChild(ul);
+    gos.forEach(function(g){ box.appendChild(noBtn(g)); });
     var mine=signFill([p])[0];
     if(mine){ var vb=document.createElement("button"); vb.type="button"; vb.textContent="ดูรูป"; vb.onclick=function(){ zoom([mine],0); }; box.appendChild(vb); }
     var ok=document.createElement("button"); ok.type="button"; ok.textContent="รับทราบ";
@@ -3576,6 +3604,7 @@ function dupBadge(paths, host){
     var t=document.createElement("span");
     t.innerHTML='🚫 <b>'+(w.kind==="same"?"รูปซ้ำ!":"รูปคล้ายกันมาก")+'</b> <span class="s">'+(w.kind==="same"?"รูปเดียวกับ ":"คล้ายรูปของ ")+esc(o.label)+(ws.length>1?" และอีก "+(ws.length-1)+" รายการ":"")+'</span>';
     box.appendChild(t);
+    if(o.job && (p.indexOf && o.job._ps.concat(o.job._pe).indexOf(p)<0)) box.appendChild(noBtn(o.job));
     var mine=signFill([p])[0], his=o.path?signFill([o.path])[0]:null;
     if(mine && his){ var cb=document.createElement("button"); cb.type="button"; cb.textContent="ดูเทียบ 2 รูป"; cb.onclick=function(){ zoom([mine,his],0); }; box.appendChild(cb); }
     var ok=document.createElement("button"); ok.type="button"; ok.textContent="ไม่ซ้ำ ปล่อยผ่าน";
@@ -3611,7 +3640,7 @@ function jobList(host,list,showEmp){
     else if(j.end&&j.end.lat!=null) geo='<a class="geo" target="_blank" rel="noopener" href="'+mapsPoint(j.end)+'">📍 ปลายทาง</a>';
     else if(j.start&&j.start.lat!=null) geo='<a class="geo" target="_blank" rel="noopener" href="'+mapsPoint(j.start)+'">📍 ต้นทาง</a>';
     body.innerHTML=
-      '<div class="jt">'+esc(jobTitle(j))+'</div>' + noteLine(j) +
+      '<div class="jt">'+noTag(j)+esc(jobTitle(j))+'</div>' + noteLine(j) +
       '<div class="meta">' +
         '<span class="pill '+TYPE_PILL[j.type]+'">'+TYPE_LABEL[j.type]+'</span>' +
         (j.mat&&j.label?'<span>'+j.mat+'</span>':'') +
@@ -5823,7 +5852,7 @@ function renderWait(){
     var c=document.createElement("div"); c.className="card pad stack"; c.style.marginBottom="12px";
     var head=document.createElement("div");
     head.innerHTML=
-      '<div class="jt">'+esc(jobTitle(j))+'</div>' + noteLine(j) +
+      '<div class="jt">'+noTag(j)+esc(jobTitle(j))+'</div>' + noteLine(j) +
       '<div class="meta"><span class="pill '+TYPE_PILL[j.type]+'">'+TYPE_LABEL[j.type]+'</span>' +
       '<span>'+emp(j.emp).name+'</span>'+plateChip(j) +
       '<span class="num">'+fmtDate(j.date)+'</span>' +
@@ -6110,7 +6139,7 @@ function renderDay(){
       if(holdWait(j)) d2.className+=" hold-card";
       d2.innerHTML='<div class="meta" style="margin:0 0 4px">'+(holdWait(j)?'<span class="pill hold-pill">🌙 รอลงตอนเช้า</span>':'<span class="pill live"><i class="dot"></i> กำลังทำงาน</span>') +
         '<span>'+emp(j.emp).name+'</span>'+plateChip(j)+'<span>เริ่ม '+clock(j.start&&j.start.at)+' น.</span></div>' +
-        '<div class="jt">'+esc(jobTitle(j))+'</div>'+holdLine(j);
+        '<div class="jt">'+noTag(j)+esc(jobTitle(j))+'</div>'+holdLine(j);
       lb.appendChild(d2);
     });
   }
