@@ -90,7 +90,7 @@ export function hamming(a, b) {
 export function ymPrev(ym) { const y = +ym.slice(0, 4), m = +ym.slice(5, 7); return m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'); }
 export function ymOf(nowMs) { return new Date(nowMs + 7 * 3600 * 1000).toISOString().slice(0, 7); }
 // หาคู่ซ้ำของรูปหนึ่งใบ: same = ไฟล์เดียวกัน (md5) · similar = ลายนิ้วมือต่าง ≤ DH_MAX บิต
-// คล้ายกันในงาน/รายการเดียวกัน = ไม่นับ (รูปเริ่ม-จบมักคล้าย) · กรองก่อนนับ WITH_MAX (Codex r1 ข้อ 3)
+// คล้ายกันในงาน/รายการเดียวกัน = ไม่นับ (รูปเริ่ม-จบมักคล้าย) · งานเดียวกันไฟล์เดียวกันเป๊ะก็ไม่นับ (19 ธ.ค. 69 คุณหลิง: จบงานใช้ใบชั่งใบเดิมได้) ยกเว้นส่งตามคำขอรูปใหม่ (refill) = ยังนับ · ใบน้ำมันยังนับ · กรองก่อนนับ WITH_MAX (Codex r1 ข้อ 3)
 export function dupFind(ixs, it) {
   const out = [];
   ixs.forEach(function (e) {
@@ -101,7 +101,7 @@ export function dupFind(ixs, it) {
       if (it.md5 && v[0] === it.md5) kind = 'same';
       else if (it.dh && DH_RE.test(v[1] || '') && hamming(it.dh, v[1]) <= DUP.DH_MAX) kind = 'similar';
       if (!kind) return;
-      if (kind === 'similar' && v[2] === it.tbl && v[3] === it.row) return;
+      if (v[2] === it.tbl && v[3] === it.row && (kind === 'similar' || (it.tbl === 'jobs' && !it.refill))) return;
       out.push({ id: k, kind: kind, tbl: v[2] || null, row: v[3] || null });
     });
   });
@@ -130,7 +130,7 @@ export async function dupAfter(env, items, nowMs) {
         // รูปต้องยังผูกอยู่กับรายการเดิม (ระหว่างนี้ถูกเปลี่ยนรูป = ข้าม) · มีอยู่ในดัชนีแล้ว = ทำไปแล้ว (ส่งซ้ำ)
         if (!doc || doc.status !== 'bound' || doc.tbl !== it.tbl || doc.row_id !== it.row || Object.prototype.hasOwnProperty.call(e, it.id)) return;
         const md5 = MD5_RE.test(doc.md5 || '') ? doc.md5 : null, dh = DH_RE.test(doc.dh || '') ? doc.dh : null;
-        const found = dupFind([e, pe], { id: it.id, md5: md5, dh: dh, tbl: it.tbl, row: it.row });
+        const found = dupFind([e, pe], { id: it.id, md5: md5, dh: dh, tbl: it.tbl, row: it.row, refill: it.refill === true });
         if (found.length && doc.dup_on === undefined) writes.push(wPatch(it.path, { dup_on: true, dup: { with: found, at: at } }, { updateTime: doc._updateTime }));
         if (Object.keys(e).length < DUP.IX_MAX) { e[it.id] = [md5 || '', dh || '', it.tbl, it.row].join('|'); added++; }
       });
@@ -415,6 +415,7 @@ PHOTO_COMMANDS['photo-req-fill'] = {
     assertDistinct(fs.map(function (f) { return f === r.field ? next : (row[f] || []); }), fs.map(function (f) { return row[f] || []; }));
     const writes = [];
     await bindPhotos(ctx, a.emp, next, list, r.tbl, r.row_id, r.field, writes);   // รูปใหม่: ช่องอัปของคนนี้ · ไฟล์จริงใน Storage · คิวกันรูปซ้ำหลัง commit
+    (ctx._dupQ || []).forEach(function (x) { x.refill = true; });   // เจ้าของขอรูปใหม่แล้วส่งไฟล์เดิมกลับมา = ต้องเตือน แม้งานเดียวกัน
     const patch = {}; patch[r.field] = next;
     writes.push(wPatch(rp, patch, { updateTime: row._updateTime }));
     const ch = {}; ch[r.field] = { from: list, to: next };
