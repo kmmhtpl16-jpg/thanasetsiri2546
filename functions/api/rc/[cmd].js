@@ -3,7 +3,7 @@
 import { json, randomHex } from '../../_lib/tha-auth.js';
 import { Reject, withTx5, tGet, wSet, wPatch, opPath, payloadHash, opReplay, wOp } from '../../_lib/rc-store.js';
 import { rcToken, actorPaths, checkActor, rcBody, only } from '../../_lib/rc-auth.js';
-import { COMMANDS as JOB_COMMANDS } from '../../_lib/rc-jobs.js';
+import { COMMANDS as JOB_COMMANDS, jobNoAfter } from '../../_lib/rc-jobs.js';
 import { FUEL_COMMANDS } from '../../_lib/rc-fuel.js';
 import { ADMIN_COMMANDS } from '../../_lib/rc-admin.js';
 import { USER_COMMANDS, rcUserExists, rcRevoke } from '../../_lib/rc-login.js';
@@ -91,13 +91,16 @@ export async function onRequestPost(context) {
         else result.revoke_pending = true;
       }
     }
+    const waits = [];   // งานหลัง commit ที่ต้องเสร็จก่อนออกหมายเลขงาน
     // หลัง commit: เด้งเตือนทันที (คิวอยู่ในฐานแล้ว · ล้ม = cron ส่งแทน) · ไม่ส่ง id ภายในกลับไปที่เครื่อง
     if (cmd.after === 'push_kick' && result && Array.isArray(result.push_ids)) {
       const ids = result.push_ids; delete result.push_ids;
-      if (!result.replay) { const pk = pushKick(env, ids).catch(function () {}); if (typeof context.waitUntil === 'function') context.waitUntil(pk); else await pk; }
+      if (!result.replay) { const pk = pushKick(env, ids).catch(function () {}); waits.push(pk); if (typeof context.waitUntil === 'function') context.waitUntil(pk); else await pk; }
     }
     // หลัง commit: เช็กรูปซ้ำ (ล้ม = ไม่มีป้าย ไม่กระทบผลคำสั่ง) · ทำซ้ำได้ (รูปที่อยู่ในดัชนีแล้ว = ข้าม) · คำสั่งส่งซ้ำจากเครื่อง = ไม่มีคิว
-    if (dupQ) { try { const dp = dupAfter(env, dupQ, dupAt); if (typeof context.waitUntil === 'function') context.waitUntil(dp); else await dp; } catch (e) {} }
+    if (dupQ) { try { const dp = dupAfter(env, dupQ, dupAt); waits.push(dp); if (typeof context.waitUntil === 'function') context.waitUntil(dp); else await dp; } catch (e) {} }
+    // หมายเลขงาน (19 ธ.ค. 69): หลังเด้งเตือน/เช็กรูปซ้ำ · ล้ม = งานไม่กระทบ หน้าเจ้าของตามเก็บเลขให้
+    if (cmdName === 'job-open' && result && !result.replay && typeof result.job_id === 'string') { const np = Promise.allSettled(waits).then(function () { return jobNoAfter(env, result.job_id); }).catch(function () {}); if (typeof context.waitUntil === 'function') context.waitUntil(np); else await np; }
     return json(Object.assign({ ok: true }, result), 200);
   } catch (e) {
     if (e instanceof Reject) return json({ ok: false, code: e.code, error: e.message, extra: e.extra || undefined }, STATUS[e.code] || 400);
