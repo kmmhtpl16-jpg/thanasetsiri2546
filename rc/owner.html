@@ -91,6 +91,10 @@ button,input,select,textarea{font:inherit; color:inherit}
   body.bnav .tab .badge.warn{background:var(--warn); color:#fff}
   body.bnav .toast{bottom:calc(88px + env(safe-area-inset-bottom))}
   body.bnav .wrap{padding-bottom:calc(130px + env(safe-area-inset-bottom))}
+  /* แถบล่างลอยกลางจอบน iPhone (22 ธ.ค. 69): ตอนพิมพ์ซ่อนแถบ (ไม่ให้ค้างเหนือคีย์บอร์ด) · ปิดคีย์บอร์ดแล้วโผล่ใหม่ที่ขอบล่าง
+     + ช่องกรอกที่เคยเล็ก 15px ให้เป็น 16px บนมือถือ (เล็กกว่านี้ iPhone ซูมเองแล้วแถบล่างหลุดตำแหน่ง) — จอคอม ≥900px ไม่โดน */
+  body.bnav.kbd .tabs{display:none}
+  body table input, body select.month{font-size:16px}
 }
 @media print{ body.bnav .tabs{display:none!important} }
 #v-set[data-mode] #setNav, #scat-orph{display:none!important}
@@ -1391,5 +1395,45 @@ img.ph-bad{background:var(--surface2); outline:1.5px dashed var(--line)}
 <script src="rc-owner.js"></script>
 <script src="rc-owner-config.js"></script>
 <script src="rc-legacy.js"></script>
+<script>
+/* แถบล่างลอยกลางจอบน iPhone (22 ธ.ค. 69) — มือถือเท่านั้น (<900px) จอคอมไม่ทำอะไร
+   ตอนพิมพ์ใส่ body.kbd (CSS ซ่อนแถบ) · ปิดคีย์บอร์ดแล้วถอด kbd + สั่ง scrollTo ที่เดิมให้ iOS คืนตำแหน่งแถบ */
+(function () {
+  var mq = window.matchMedia('(max-width:899px)'), vv = window.visualViewport, t = null, poll = null, base = 0;
+  /* ช่องที่เปิดคีย์บอร์ด (select ไม่นับ: iPhone ปิดตัวเลือกแล้วบางทียังโฟกัสค้าง แถบจะหายค้าง) */
+  function typing(e) {
+    if (!e || !e.isConnected) return false;
+    if (e.isContentEditable || e.tagName === 'TEXTAREA') return true;
+    return e.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|file|image|range|color|hidden)$/i.test(e.type || '');
+  }
+  /* คีย์บอร์ดปิดแล้วแต่ช่องยังโฟกัส (ดูจากความสูงจอที่มองเห็นกลับมาเกือบเต็ม) = ถือว่าเลิกพิมพ์ */
+  function kbOpen() { if (!vv) return true; base = Math.max(base, vv.height); return vv.height < base * 0.85; }
+  function nudge() { if (mq.matches) window.scrollTo(window.scrollX, window.scrollY); }
+  function show() { clearTimeout(t); clearInterval(poll); poll = null; document.body.classList.remove('kbd'); }
+  function settle() {
+    clearTimeout(t);
+    t = setTimeout(function () {
+      if (!document.body.classList.contains('kbd')) { nudge(); return; }
+      if (mq.matches && typing(document.activeElement) && kbOpen()) return;
+      show(); nudge(); setTimeout(nudge, 300);
+    }, 120);
+  }
+  document.addEventListener('focusin', function (ev) {
+    if (!mq.matches || !typing(ev.target)) return;
+    if (vv) base = Math.max(base, vv.height);   // จดความสูงจอก่อนคีย์บอร์ดขึ้น
+    clearTimeout(t); document.body.classList.add('kbd');
+    /* ช่องที่พิมพ์อยู่ถูกวาดใหม่/ลบทิ้ง (ไม่มี focusout) → เช็กทุก 1 วิ ระหว่างซ่อนแถบ */
+    if (!poll) poll = setInterval(function () { if (!typing(document.activeElement)) settle(); }, 1000);
+  });
+  document.addEventListener('focusout', function () { if (mq.matches) settle(); });
+  if (vv) vv.addEventListener('resize', function () { if (mq.matches) settle(); });
+  window.addEventListener('orientationchange', function () { base = 0; if (mq.matches) settle(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && mq.matches) settle(); });
+  window.addEventListener('pageshow', function () { if (mq.matches) settle(); });
+  /* ขยายจอข้าม 900px (จอคอม) = ถอดทันที ไม่ยุ่งอะไรอีก */
+  var onMq = function () { if (!mq.matches) show(); else base = 0; };
+  if (mq.addEventListener) mq.addEventListener('change', onMq); else if (mq.addListener) mq.addListener(onMq);
+})();
+</script>
 </body>
 </html>
