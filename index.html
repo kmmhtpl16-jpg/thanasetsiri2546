@@ -22042,6 +22042,7 @@ button.ib-th{cursor:pointer}
     if(F) return go();
     all().then(function(a){ var d=a.filter(function(x){ return x.id==='draft_'+frxUid(); })[0]; if(d&&d.f&&!F){ F=Object.assign(blank(),d.f,{files:deser(d.f.files)}); } },function(){}).then(go);
   };
+  if(typeof curRole!=='undefined' && curRole) setTimeout(function(){ try{ if(curRole && frxUid()) window.ibInit(); }catch(e){ console.warn('[ib]',e); } },0);   /* เข้าระบบเสร็จก่อนส่วนนี้โหลด (เน็ตช้า) = เริ่มเองตรงนี้ ไม่งั้นของค้างไม่ส่งต่อ */
 })();
 </script>
 </body>
