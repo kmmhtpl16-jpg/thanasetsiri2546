@@ -6,7 +6,7 @@
 // Telegram: ไม่มีรูป ไม่มีหมายเหตุ (หมายเหตุอาจมีเลขบัญชี)
 import { tgSend } from './tha-auth.js';
 import { tGet, wSet, wPatch, withTx5, Reject, stableJson } from './rc-store.js';
-import { STAFF_TAGS } from './tha-push.js';
+import { STAFF_TAGS, inboxNew } from './tha-push.js';
 
 export const IB = { FILES: 20, SIZE: 15 * 1024 * 1024, PLATES: 10, HIST: 60, EXP: 24 * 3600e3, BULK: 100 };
 export const KINDS = { truck: 'ข้อมูลรถ', trip: 'ข้อมูลวิ่งงาน', bank: 'เลขบัญชี', other: 'อื่นๆ' };
@@ -146,6 +146,16 @@ export async function finish(env, b, me, now, token) {
   }
   return { done: true, tg: sent };
 }
+
+// เด้งถึงเครื่องเจ้าของ: ผู้ส่งเรียกหลัง finish ผ่าน (แยกคำขอ เพราะ finish 20 ไฟล์ใช้โควตาคำขอย่อยของ Cloudflare เกือบเต็ม) · ข้อความมาจากฐานเท่านั้น
+export async function ping(env, b, me) {
+  return inboxNew(env, pathOf(b.id), b.id, function (d) {
+    if (!d || d.uid !== me.uid) throw new Reject('none', 'ไม่พบรายการนี้');
+    if (d.st === 'up' || d.st === 'drop') throw new Reject('state', 'รายการนี้ยังส่งไม่เสร็จ');
+    return d.role !== 'staff' ? { none: true } : d.st !== 'new' ? { dup: true } : null;   // เจ้าของส่งเอง/จัดการไปแล้ว = ไม่เด้ง
+  }, function (d) { return KINDS[d.kind] + ' · ' + fileCount(d.files) + ' ไฟล์ · ส่งโดย ' + hide(d.sender); });
+}
+const fileCount = function (L) { const pdf = L.filter(function (f) { return f.ct === 'application/pdf'; }).length, img = L.length - pdf; return [img ? 'รูป ' + img : '', pdf ? 'PDF ' + pdf : ''].filter(Boolean).join(' · '); };
 
 const E = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
 const M = function (s) { return E(hide(s)); };   // ปิดเลขยาวก่อนออก Telegram

@@ -132,3 +132,25 @@ export async function paid(env, id) {
   try { await withTx5(env, async function (tx) { const m = docData((await txGet(env, tx, [mark]))[mark]); return { writes: m && m.at === x.at ? [wPatch(mark, { st: r.fail ? 'part' : 'done', end: x.end.concat(r.end) }, { updateTime: m._updateTime })] : [], result: null }; }); } catch (e) {}
   return { sent: r.sent, fail: r.fail, bad: r.bad };
 }
+
+// ข้อมูลใหม่จากแอดมินหน้างาน (24 ธ.ค. 69 คุณหลิงขอ): เด้งเฉพาะเครื่องที่เข้าด้วยบทบาทเจ้าของ · d = รายการในฐาน (ผู้เรียกตรวจสิทธิ์แล้ว) · รายการเดียวเครื่องละครั้ง (วิธีเดียวกับ paid)
+export async function inboxNew(env, p, id, check, textOf) {
+  if (!(await vapidKeys(env))) return { sent: 0, none: true };
+  const mark = 'tha_push/i_' + (await sha256hex('inbox|' + id)).slice(0, 40);
+  const x = await withTx5(env, async function (tx) {
+    const g = await txGet(env, tx, [p, mark, DEV, AUTH.admin, AUTH.staff]), d = docData(g[p]), mk = docData(g[mark]);
+    const no = check(d); if (no) return { writes: [], result: no };
+    if (mk && mk.st === 'done') return { writes: [], result: { dup: true } };
+    if (mk && mk.st === 'run' && Date.now() - Date.parse(mk.at) < TP.LEASE) return { writes: [], result: { wait: true } };
+    if (!(Date.now() - Date.parse(d.at) < TP.AGE)) return { writes: [], result: { old: true } };
+    const end = mk && Array.isArray(mk.end) ? mk.end : [], ok = live(g);
+    const devs = listOf(g[DEV]).list.filter(function (v) { return ok(v) && roleOf(v) === 'admin' && end.indexOf(v.id) < 0; });
+    if (!devs.length) return { writes: [], result: end.length ? { dup: true } : { none: true } };
+    const at = new Date().toISOString();
+    return { writes: [wSet(mark, { st: 'run', at: at, end: end }, mk ? { updateTime: mk._updateTime } : { mustNotExist: true })], result: { devs: devs, at: at, end: end, body: textOf(d) } };
+  });
+  if (!x.devs) return Object.assign({ sent: 0 }, x);
+  const r = await send(env, x.devs, { title: '📥 ข้อมูลใหม่จากแอดมิน', body: x.body, tag: 'inbox_' + id, id: 'inbox:' + id });
+  try { await withTx5(env, async function (tx) { const m = docData((await txGet(env, tx, [mark]))[mark]); return { writes: m && m.at === x.at ? [wPatch(mark, { st: r.fail ? 'part' : 'done', end: x.end.concat(r.end) }, { updateTime: m._updateTime })] : [], result: null }; }); } catch (e) {}
+  return { sent: r.sent, fail: r.fail, bad: r.bad };
+}
