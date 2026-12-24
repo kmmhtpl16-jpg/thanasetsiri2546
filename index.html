@@ -20753,7 +20753,7 @@ function frnApi(b){ var u=firebase.auth().currentUser; return (u?u.getIdToken():
 function frnKey(s){ s=s.replace(/-/g,'+').replace(/_/g,'/'); var b=atob(s+'==='.slice((s.length+3)%4)), a=new Uint8Array(b.length); for(var i=0;i<b.length;i++) a[i]=b.charCodeAt(i); return a; }
 function frnSame(sub, key){ try{ if(!sub.options || !sub.options.applicationServerKey) return true; var a=new Uint8Array(sub.options.applicationServerKey), b=frnKey(key); return a.length===b.length && a.every(function(x,i){ return x===b[i]; }); }catch(e){ return true; } }
 function frnBody(sub){ var j=sub.toJSON(); return {action:'on', endpoint:sub.endpoint, p256dh:j.keys.p256dh, auth:j.keys.auth}; }
-function frnDraw(){ var e=document.getElementById('frn-bar'), i=document.getElementById('frn-ic'); if(i) i.outerHTML=frnIcon(); if(e) e.outerHTML=frnHtml(); }
+function frnDraw(){ var e=document.getElementById('frn-bar'), i=document.getElementById('frn-ic'); if(i) i.outerHTML=frnIcon(); if(e) e.outerHTML=frnHtml(); if(typeof ibBell==='function') ibBell(); }
 /* ตอนเข้าระบบ: ดูสถานะเครื่องนี้ · เคยเปิดไว้แล้ว PIN เปลี่ยน/สลับเจ้าของ-พนักงาน = ลงทะเบียนต่อให้เองตามคนที่เข้าล่าสุด · ทำทีละรอบ (รอบเก่าไม่ทับรอบใหม่) */
 var frnQ=Promise.resolve();
 function frnInit(){
@@ -20810,7 +20810,8 @@ document.addEventListener('visibilitychange',function(){ if(document.visibilityS
 window.addEventListener('online',function(){ frnFlush(); });
 /* แตะแจ้งเตือน → (ใส่ PIN ก่อนถ้ายังไม่ได้เข้า) → หน้าจ่ายรถร่วม แท็ก/งวดของใบนั้น แท็บจ่ายแล้ว เลื่อนไปที่การ์ด */
 function frnOpen(){
-  var id=FRN.want; if(!id || !frnWho()) return; FRN.want=''; frnNavClear(id);
+  var id=FRN.want; if(!id || !frnWho()) return; if(id.indexOf('inbox:')===0 && typeof ibGo!=='function') return;   /* กล่องข้อมูลเข้ายังไม่โหลด = ibInit เปิดต่อให้ */
+  FRN.want=''; frnNavClear(id); if(id.indexOf('inbox:')===0){ ibGo(); return; }
   if(FRN.last && FRN.last.id===id && Date.now()-FRN.last.at<8000) return; FRN.last={id:id, at:Date.now()};   /* ข้อความ + ที่จดไว้ มาคู่กัน = เปิดครั้งเดียว */
   var vis=function(){ var e=document.getElementById('frx-pay'); return !!e && e.offsetParent!==null; }, go=function(){ if(!vis()){ goTab(5); frSetType('payment'); } };
   ['frx-slip-ov','frx-detail-ov'].forEach(function(x){ var o=document.getElementById(x); if(o) o.remove(); });
@@ -21728,6 +21729,14 @@ button.ib-th{cursor:pointer}
 .ib-flt{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .ib-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}.ib-tools span{font-size:15px;font-weight:600;margin-right:auto}
 .ib-edit{background:#fff7e3;border:1px solid #e6b65c;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:15px;color:#5b3d00}
+.ib-bell{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#f3f6fa;border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:14px;color:#3d4852}.ib-bell:empty{display:none}.ib-bell span{flex:1 1 180px}
+.ib-bell button,#ib-pop button{min-height:44px;border:1px solid #cfd6dc;background:#fff;border-radius:10px;padding:0 16px;font-family:inherit;font-size:15px;color:#1a1d1f;cursor:pointer}
+.ib-bell .p,#ib-pop .p{background:#0f7b3f;border-color:#0f7b3f;color:#fff;font-weight:700}
+#ib-pop{position:fixed;z-index:8990;top:76px;right:18px;width:min(380px,calc(100vw - 24px));box-sizing:border-box;background:#fff;border:2px solid #0f7b3f;border-radius:16px;box-shadow:0 10px 36px rgba(16,32,46,.28);padding:14px 16px;font-size:15px;color:#1a1d1f;animation:ibPop .25s ease-out}
+#ib-pop>b{font-size:17px;color:#0f5f2e}#ib-pop>div{margin-top:8px;word-break:break-word}#ib-pop small{display:block;font-size:13px;color:#5f6b76}
+#ib-pop .a{display:flex;gap:8px;margin-top:12px}#ib-pop .a button{flex:1}
+@keyframes ibPop{from{transform:translateY(-16px);opacity:0}}
+@media (max-width:700px){ #ib-pop{right:12px} } @media print{ #ib-pop{display:none} } @media (prefers-reduced-motion:reduce){ #ib-pop{animation:none} }
 #ibView{position:fixed;inset:0;z-index:9000;background:rgba(12,18,26,.94);display:flex;flex-direction:column;color:#fff}
 #ibView .t{display:flex;align-items:center;gap:8px;padding:max(8px,env(safe-area-inset-top)) 10px 8px;font-size:15px}
 #ibView .t span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -21910,13 +21919,23 @@ button.ib-th{cursor:pointer}
       .then(function(){ f.up=true; delete pg[i]; return save(r); },function(e){ delete pg[i]; if(e&&e.hard) throw e; console.warn('[ib] อัป',e&&e.code); throw Object.assign(new Error('เน็ตหลุดหรือช้า'),{net:true}); });
   }
   function again(id,n){ if(n>3) return; setTimeout(function(){ api({action:'finish',id:id}).then(function(x){ if(x.tg===false) again(id,n+1); },function(){ again(id,n+1); }); },35000*n); }   /* ข้อมูลเข้าแล้วแต่แจ้ง Telegram ไม่ผ่าน = ลองแจ้งใหม่ */
+  /* เด้งเครื่องเจ้าของ: จำไว้ในเครื่องจนเซิร์ฟเวอร์ตอบรับ ปิดจอ/เน็ตหลุด = สั่งต่อตอนกลับมา (ไม่เกิน 12 ชม.) · ไม่ผ่านไม่กระทบการส่ง */
+  var pMem={}, pFly=false, pT=0, pN=0, PK='ib_ping_';   /* แยกช่องละรายการ: เปิดหลายแท็บพร้อมกันไม่เขียนทับกัน */
+  function pDel(id){ delete pMem[id]; try{ localStorage.removeItem(PK+id); }catch(e){} }
+  function pMine(u){ var o={}; Object.keys(pMem).forEach(function(k){ o[k]=pMem[k]; }); try{ Object.keys(localStorage).forEach(function(k){ if(k.indexOf(PK)===0){ var v=null; try{ v=JSON.parse(localStorage.getItem(k)); }catch(e){} o[k.slice(PK.length)]=v; } }); }catch(e){}
+    return Object.keys(o).filter(function(k){ if(!o[k]||!(Date.now()-o[k].t<12*3600e3)){ pDel(k); return false; } return o[k].u===u; }); }
+  function ping(id){ var v={t:Date.now(),u:frxUid()}; try{ localStorage.setItem(PK+id,JSON.stringify(v)); }catch(e){ pMem[id]=v; } pN=0; pings(); }
+  function pings(){ var u=frxUid(), L=u?pMine(u):[]; if(pFly||!L.length) return; pFly=true; clearTimeout(pT);
+    L.reduce(function(p,id){ return p.then(function(){ if(frxUid()!==u) return;   /* สลับบัญชีกลางคัน = หยุด ไม่ลบของบัญชีเดิม */
+        return api({action:'ping',id:id}).then(function(x){ return !x.fail&&!x.wait; },function(e){ return !!e.hard; }).then(function(end){ if(end&&frxUid()===u) pDel(id); }); }); },Promise.resolve())
+      .then(function(){ pFly=false; var n=frxUid(), left=n?pMine(n):[]; if(left.length) pT=setTimeout(pings,left.some(function(x){ return L.indexOf(x)<0; })?0:[5000,65000,300000][Math.min(pN++,2)]); }).catch(function(e){ pFly=false; console.warn('[ib] เด้ง',e); }); }
   function one(r){
     return api(Object.assign({action:'create',id:r.id,files:r.files.map(function(f){ return {ext:f.ext,size:f.size,name:String(f.name||'').slice(-120)}; })},r.f)).then(function(c){
       if(c.done) return {done:true,tg:c.tg};
       return store().then(function(st){ var ix=[]; r.files.forEach(function(f,i){ if(!f.up) ix.push(i); });
         var er=null, work=function(){ var i=ix.shift(); return i===undefined?Promise.resolve():upFile(st,r,i).then(work,function(e){ if(!er||e.hard) er=e; ix.length=0; }); };   /* รูปหนึ่งล้ม = ไม่เริ่มรูปใหม่ และรอสายที่กำลังอัปจบก่อนค่อยแจ้ง */
         return Promise.all([work(),work()]).then(function(){ if(er) throw er; }); }).then(function(){ return api({action:'finish',id:r.id}); });
-    }).then(function(x){ if(x.done){ if(x.tg===false) again(r.id,1); return; } (x.missing||[]).forEach(function(n){ var f=r.files[+n.slice(0,2)-1]; if(f) f.up=false; }); return save(r).then(function(){ throw Object.assign(new Error('ไฟล์ยังไม่ครบ จะส่งใหม่'),{net:true}); }); });
+    }).then(function(x){ if(x.done){ if(!frxAdm()) try{ ping(r.id); }catch(e){ console.warn('[ib] เด้ง',e); } if(x.tg===false) again(r.id,1); return; } (x.missing||[]).forEach(function(n){ var f=r.files[+n.slice(0,2)-1]; if(f) f.up=false; }); return save(r).then(function(){ throw Object.assign(new Error('ไฟล์ยังไม่ครบ จะส่งใหม่'),{net:true}); }); });
   }
   function pump(){
     if(pumping) return; var run=function(){ pumping=true; clearTimeout(retryT); var fail=false, seen={};
@@ -21948,7 +21967,7 @@ button.ib-th{cursor:pointer}
 
   /* ── กล่องข้อมูลเข้า (เจ้าของ) ── */
   function listenIn(){ var t=frxToday(), a=FL.d1||(FL.d2?shift(FL.d2,-62):shift(t,-31)); if(a>t) a=t; inCut=a<shift(t,-840); if(inCut) a=shift(t,-840); var L=months(shift(a,-1),t), k=L.join(); if(k===inKey&&unIn) return; if(unIn) unIn(); inKey=k; inOk=false; IN=[];
-    unIn=snap(function(x){ inErr=''; inOk=true; IN=x; drawIn(); },function(m){ inErr=m; unIn=null; drawIn(); },db.collection('tha_inbox').where('m','in',L)); }
+    unIn=snap(function(x){ inErr=''; inOk=true; IN=x; drawIn(); mark(); },function(m){ inErr=m; unIn=null; drawIn(); },db.collection('tha_inbox').where('m','in',L)); }
   function shown(){ var q=FL.q.toLowerCase().replace(/[\s-]/g,''); return IN.filter(function(d){
       if(FL.st==='x'){ if(d.st!=='up'&&d.st!=='drop') return false; } else if(d.st==='up'||d.st==='drop') return false; else if(FL.st&&d.st!==FL.st) return false;
       if(FL.kind&&d.kind!==FL.kind) return false; if(FL.tag&&(d.tag||'-')!==FL.tag) return false;
@@ -21957,7 +21976,7 @@ button.ib-th{cursor:pointer}
   function frxDay(iso){ return new Date(Date.parse(iso)+7*3600e3).toISOString().slice(0,10); }
   function drawInbox(){
     var p=$('fr-inbox-panel'), opt=function(L,v){ return L.map(function(x){ return '<option value="'+E(x[0])+'"'+(x[0]===v?' selected':'')+'>'+E(x[1])+'</option>'; }).join(''); };
-    p.innerHTML='<div class="card vr-card"><div class="vr-head"><div><div class="vr-title">📥 กล่องข้อมูลเข้า</div><div class="vr-sub">รูปและไฟล์ที่แอดมินหน้างานส่งมา</div></div></div><div class="ib-flt">'
+    p.innerHTML='<div class="card vr-card"><div class="vr-head"><div><div class="vr-title">📥 กล่องข้อมูลเข้า</div><div class="vr-sub">รูปและไฟล์ที่แอดมินหน้างานส่งมา</div></div></div><div class="ib-bell" id="ib-bell"></div><div class="ib-flt">'
       +'<div><label class="vr-lb" for="ib-fst">สถานะ</label><select class="vr-in" id="ib-fst" data-fl="st">'+opt([['new','ใหม่'],['done','ถอดแล้ว'],['issue','มีปัญหา'],['','ทั้งหมด'],['x','ส่งไม่ครบ / ยกเลิก']],FL.st)+'</select></div>'
       +'<div><label class="vr-lb" for="ib-fk">ประเภท</label><select class="vr-in" id="ib-fk" data-fl="kind">'+opt([['','ทั้งหมด']].concat(Object.keys(KIND).map(function(k){ return [k,KIND[k][1]]; })),FL.kind)+'</select></div>'
       +'<div><label class="vr-lb" for="ib-ft">งาน</label><select class="vr-in" id="ib-ft" data-fl="tag">'+opt([['','ทั้งหมด'],['-','ยังไม่ระบุงาน']].concat(tags().map(function(t){ return [t.id,t.short||t.name]; })),FL.tag)+'</select></div>'
@@ -21965,7 +21984,7 @@ button.ib-th{cursor:pointer}
       +'<div><label class="vr-lb" for="ib-f1">ตั้งแต่วันที่</label><input type="date" class="vr-in" id="ib-f1" data-fl="d1" value="'+E(FL.d1)+'"></div>'
       +'<div><label class="vr-lb" for="ib-f2">ถึงวันที่</label><input type="date" class="vr-in" id="ib-f2" data-fl="d2" value="'+E(FL.d2)+'"></div></div>'
       +'<div class="vr-mut" style="margin-top:6px">นับตามวันที่ส่ง (ถ้าใส่วันที่วิ่งไว้ นับตามวันที่วิ่ง) · ไม่ใส่วันที่ = ที่ส่งเดือนนี้กับเดือนก่อน</div><div class="ib-tools" id="ib-tools"></div></div><div id="ib-in"></div>';
-    drawIn();
+    ibBell(); drawIn();
   }
   function drawIn(){
     var w=$('ib-in'), t=$('ib-tools'); if(!w||!t||!frxAdm()) return; var L=shown(), n=L.reduce(function(s,d){ return s+d.files.length; },0), can=FL.st!=='x'&&L.length;
@@ -22030,19 +22049,43 @@ button.ib-th{cursor:pointer}
     else if(a==='send') send(); else if(a==='edx') endEdit(); else if(a==='ed') startEdit(v);
     else if(a==='again'){ Q.forEach(function(r){ if(r.id===v){ r.bad=false; save(r).then(function(){ retryN=0; pump(); }); } }); } else if(a==='qx') qDrop(v); else if(a==='qe') qBack(v);
     else if(a==='open') view(v,+b.dataset.n||0); else if(a==='vx') shut(); else if(a==='vp'){ V.n--; vDraw(); } else if(a==='vn'){ V.n++; vDraw(); }
-    else if(a==='st') setSt([v],b.dataset.s); else if(a==='zip') doZip();
+    else if(a==='st') setSt([v],b.dataset.s); else if(a==='zip') doZip(); else if(a==='popgo') ibGo(); else if(a==='popno') see();
     else if(a==='alldone'){ var ids=shown().filter(function(d){ return d.st!=='done'; }).map(function(d){ return d._id; }); uiConfirm('ทำเครื่องหมาย "ถอดแล้ว" '+ids.length+' รายการที่กรองอยู่ ?\nหลังจากนี้แอดมินหน้างานจะแก้รายละเอียดไม่ได้').then(function(y){ if(y) setSt(ids,'done'); }); }
   });
   document.addEventListener('input',function(e){ var t=e.target; if(t.dataset&&t.dataset.f&&F&&t.closest('#fr-send-panel')){ F[t.dataset.f]=t.value; $('ib-msg').textContent=''; if(t.id==='ib-d1'&&F.d2<F.d1&&F.d1){ F.d2=F.d1; $('ib-d2').value=F.d1; } draft(); } else if(t.id==='ib-plq') drawSug(); else if(t.dataset&&t.dataset.fl&&/^(q|d1|d2)$/.test(t.dataset.fl)){ FL[t.dataset.fl]=t.value; if(t.dataset.fl!=='q') listenIn(); drawIn(); } });
   document.addEventListener('change',function(e){ var t=e.target; if(t.id==='ib-cam'||t.id==='ib-file'){ var L=[].slice.call(t.files||[]); t.value=''; pick(L); } else if(t.dataset&&t.dataset.fl&&FL[t.dataset.fl]!==t.value){ /* ค่าเดิม = ไม่วาดใหม่ (วาดกลางการแตะ ปุ่มจะไม่ติด) */ FL[t.dataset.fl]=t.value; listenIn(); drawIn(); } });
   window.addEventListener('beforeunload',function(e){ if(dBad||dPend||saving||busyPick||Q.some(function(r){ return r.mem; })){ e.preventDefault(); e.returnValue=''; } });
-  window.addEventListener('online',function(){ if(started){ retryN=0; pump(); } });
+  window.addEventListener('online',function(){ if(started){ retryN=0; pump(); pings(); } });
+  document.addEventListener('visibilitychange',function(){ if(started&&document.visibilityState==='visible') pings(); });
+
+  /* ── เด้งเตือนเจ้าของ (24 ธ.ค. 69) ── ฟังรายการ "ใหม่" ที่แอดมินส่ง · เครื่องนี้ยังไม่เคยเห็น = กล่องเด้ง · กดดู/ไว้ทีหลัง = จำว่าเห็นแล้ว (จำแยกแต่ละเครื่อง) */
+  var unW=null, wT=0, NEW=[];
+  function seen(){ try{ var a=JSON.parse(ls('ib_seen')||'[]'); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
+  function see(L){ L=(L||NEW).map(function(d){ return d._id; }); if(!L.length) return; ls('ib_seen',JSON.stringify(seen().concat(L).slice(-400))); NEW=NEW.filter(function(d){ return L.indexOf(d._id)<0; }); drawPop(); }
+  /* เข้าหน้ากล่องแล้ว: จดว่าเห็นเฉพาะรายการที่โหลดมาโชว์จริง (ตัวกรองซ่อน/เก่าเกินช่วงที่โหลด/โหลดไม่ผ่าน = ยังไม่นับว่าเห็น) */
+  function mark(){ if(!NEW.length||!inView()||!inOk||inErr) return; var S=shown().map(function(d){ return d._id; }), L=NEW.filter(function(d){ return S.indexOf(d._id)>=0; }); if(L.length){ if(!HID[L[0]._id]) toast('📥 มีข้อมูลใหม่เข้ามา '+L.length+' รายการ',3500); see(L); } }
+  var HID={};   /* กด "ดูเลย" แล้ว = ไม่บังจอซ้ำในรอบนี้ แม้ยังโหลดไม่เสร็จ */
+  function inView(){ var p=$('fr-inbox-panel'); return !!p&&p.offsetParent!==null&&document.visibilityState==='visible'; }
+  function watch(){ if(unW||!frxAdm()) return; clearTimeout(wT); unW=snap(function(L){ if(!frxAdm()) return unwatch(); var s=seen(); NEW=L.filter(function(d){ return d.role==='staff'&&s.indexOf(d._id)<0; }).sort(function(a,b){ return a.at<b.at?1:-1; });
+      mark(); drawPop(); },function(){ unW=null; if(frxAdm()) wT=setTimeout(watch,60000); },db.collection('tha_inbox').where('st','==','new')); }
+  function unwatch(){ if(unW){ unW(); unW=null; } clearTimeout(wT); NEW=[]; drawPop(); }
+  function drawPop(){ var w=$('ib-pop'), N=NEW.filter(function(d){ return !HID[d._id]; }), n=N.length; if(!n||!frxAdm()){ if(w) w.remove(); return; } if(!w){ w=document.createElement('div'); w.id='ib-pop'; w.setAttribute('role','alert'); document.body.appendChild(w); }
+    w.innerHTML='<b>📥 '+(n>1?'แอดมินส่งข้อมูลใหม่ '+n+' รายการ':'ข้อมูลใหม่จากแอดมิน')+'</b>'+N.slice(0,3).map(function(d){ return '<div>'+E(headTxt(d))+' · '+fileTxt(d.files)+'<small>'+E(d.sender)+' · '+E(when(d.at))+'</small></div>'; }).join('')+(n>3?'<div>และอีก '+(n-3)+' รายการ</div>':'')
+      +'<div class="a"><button type="button" class="p" data-ib="popgo">ดูเลย</button><button type="button" data-ib="popno">ไว้ทีหลัง</button></div>'; }
+  window.ibGo=function(){ if(!frxAdm()) return; ['kind','tag','q','d1','d2'].forEach(function(k){ FL[k]=''; }); FL.st='new'; var v=$('ibView'); if(v) v.remove(); NEW.forEach(function(d){ HID[d._id]=1; }); goTab(5); frSetType('inbox'); drawPop(); var tp=$('tp5'); if(tp) tp.scrollTop=0; window.scrollTo(0,0); };
+  /* ปุ่มเปิดแจ้งเตือนของเครื่อง (ใช้ตัวเดียวกับ 🔔 หน้าจ่ายรถร่วม) */
+  window.ibBell=function(){ var e=$('ib-bell'); if(!e) return; var s=FRN.st, d=FRN.busy?' disabled':'';
+    e.innerHTML=s==='on'?'<span>🔔 เครื่องนี้เปิดแจ้งเตือนอยู่ เด้งแม้ปิดโปรแกรม</span><button type="button" onclick="frnTest()"'+d+'>ส่งทดสอบ</button>'
+      :s==='off'?'<span>🔕 เครื่องนี้ยังไม่เด้งตอนปิดโปรแกรม</span><button type="button" class="p" onclick="frnOn()"'+d+'>'+(FRN.busy?'กำลังเปิด…':'เปิดแจ้งเตือน')+'</button>'
+      :s==='no'?'<span>🔕 เครื่องนี้เด้งได้เฉพาะตอนเปิดโปรแกรม'+(frnIosTab()?' — iPhone ให้เปิดจากไอคอนบนหน้าจอโฮม':'')+'</span>'
+      :s==='err'?'<span>🔕 เช็กแจ้งเตือนไม่ได้</span><button type="button" onclick="frnInit()">ลองใหม่</button>':''; };
+  firebase.auth().onAuthStateChanged(function(u){ if(!u) unwatch(); });
 
   /* ── ทางเข้า ── */
-  var who=''; window.ibInit=function(){ if(started){ if(who!==frxUid()) location.reload(); return; } started=true; who=frxUid(); reload().then(function(){ if(Q.length) pump(); }); };   /* เข้าระบบแล้วมีของค้าง = ส่งต่อเอง แม้ไม่เปิดหน้านี้ */
+  var who=''; window.ibInit=function(){ if(started&&who!==frxUid()){ location.reload(); return; } watch(); pings(); if(FRN.want) frnOpen(); if(started) return; started=true; who=frxUid(); reload().then(function(){ if(Q.length) pump(); }); };   /* เข้าระบบแล้วมีของค้าง = ส่งต่อเอง แม้ไม่เปิดหน้านี้ */
   window.ibOpen=function(type){
     if(typeof listenVeh==='function') listenVeh();
-    if(type==='inbox'){ if(!frxAdm()) return; if(unIn&&inErr){ unIn(); unIn=null; } drawInbox(); listenIn(); return; }
+    if(type==='inbox'){ if(!frxAdm()) return; if(unIn&&inErr){ unIn(); unIn=null; } drawInbox(); listenIn(); setTimeout(mark,0); return; }
     var go=function(){ if(!F) F=blank(); drawForm(); listenMy(); };
     if(F) return go();
     all().then(function(a){ var d=a.filter(function(x){ return x.id==='draft_'+frxUid(); })[0]; if(d&&d.f&&!F){ F=Object.assign(blank(),d.f,{files:deser(d.f.files)}); } },function(){}).then(go);
