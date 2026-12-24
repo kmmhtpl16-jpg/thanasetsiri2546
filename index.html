@@ -1034,6 +1034,8 @@ html.mb #mbpCyc .mb-p-fld{display:none;}
           <button class="btn btn-ghost" id="fr-type-rpt" onclick="frSetType('report')">📊 รายงานตามทะเบียน</button>
           <button class="btn btn-ghost ta-adm" id="fr-type-ptrip" onclick="frSetType('ptrips')">🚚 รายเที่ยวโครงการ</button>
           <button class="btn btn-ghost" id="fr-type-adv" onclick="frSetType('advance')">💵 เบิกล่วงหน้า</button>
+          <button class="btn btn-ghost" id="fr-type-send" onclick="frSetType('send')">📤 ส่งข้อมูล</button>
+          <button class="btn btn-ghost ta-adm" id="fr-type-inbox" onclick="frSetType('inbox')">📥 กล่องข้อมูลเข้า</button>
           <button class="btn btn-ghost" id="fr-type-rate" onclick="frSetType('rates')">💰 เรตค่าเที่ยว</button>
           <button class="btn btn-ghost" id="fr-type-veh" onclick="frSetType('vehicles')" style="margin-left:auto">⚙️ จัดการทะเบียนรถ</button>
         </div>
@@ -1303,6 +1305,10 @@ html.mb #mbpCyc .mb-p-fld{display:none;}
         </div>
         </div>
       </div>
+
+      <!-- ── ส่งข้อมูล (แอดมินหน้างาน) + กล่องข้อมูลเข้า (เจ้าของ) · 24 ธ.ค. 69 ── -->
+      <div id="fr-send-panel" style="display:none"></div>
+      <div id="fr-inbox-panel" style="display:none"></div>
 
       <!-- ── ส่วน C: จัดการทะเบียนรถ ── -->
       <div id="fr-vehicles-panel" style="display:none">
@@ -2396,6 +2402,7 @@ firebase.auth().onAuthStateChanged(function(user) {
     curEmail = user.email; curRole = r;
     document.getElementById('topbarRole').textContent = ROLE_LABEL[r];
     showApp();
+    try { if (typeof ibInit === 'function') ibInit(); } catch (e) { console.warn('[ib]', e); }   /* ส่งข้อมูล: มีของค้างในเครื่อง = ส่งต่อ */
     try { if (typeof frnInit === 'function') frnInit(); } catch (e) { console.warn('[frn]', e); }   /* แจ้งเตือนจ่ายรถร่วม */
   }).catch(function(){ showPin(); setErr('ตรวจสิทธิ์ไม่ได้ (เน็ต?) ลองใหม่'); });
 });
@@ -6883,6 +6890,8 @@ function lookupVeh(plate){
 
 /* ── Panel switching ── */
 function frSetType(type) {
+  if(type==='inbox' && curRole!=='admin') type='send';   /* กล่องข้อมูลเข้า = เจ้าของเท่านั้น */
+  ['send','inbox'].forEach(function(k){ var e=document.getElementById('fr-'+k+'-panel'); if(e) e.style.display = type===k ? '' : 'none'; });
   document.getElementById('fr-invoice-panel').style.display  = type==='invoice'  ? '' : 'none';
   document.getElementById('fr-payment-panel').style.display  = type==='payment'  ? '' : 'none';
   document.getElementById('fr-report-panel').style.display   = type==='report'   ? '' : 'none';
@@ -6891,10 +6900,10 @@ function frSetType(type) {
   var _ap=document.getElementById('fr-adv-panel'); if(_ap) _ap.style.display = type==='advance' ? '' : 'none';
   var _rc=document.getElementById('fr-rc-panel');    if(_rc) _rc.style.display    = type==='rclink' ? '' : 'none';
   var _pt=document.getElementById('fr-ptrip-panel'); if(_pt) _pt.style.display = type==='ptrips' ? '' : 'none';
-  [['fr-type-inv','invoice'],['fr-type-pay','payment'],['fr-type-rpt','report'],['fr-type-rate','rates'],['fr-type-adv','advance'],['fr-type-rc','rclink'],['fr-type-ptrip','ptrips'],['fr-type-veh','vehicles']].forEach(function(pair){
+  [['fr-type-inv','invoice'],['fr-type-pay','payment'],['fr-type-rpt','report'],['fr-type-rate','rates'],['fr-type-adv','advance'],['fr-type-rc','rclink'],['fr-type-ptrip','ptrips'],['fr-type-send','send'],['fr-type-inbox','inbox'],['fr-type-veh','vehicles']].forEach(function(pair){
     var btn=document.getElementById(pair[0]);
     if(!btn) return;
-    var keep=(pair[0]==='fr-type-rc' || pair[0]==='fr-type-ptrip') ? ' ta-adm' : '';
+    var keep=(pair[0]==='fr-type-rc' || pair[0]==='fr-type-ptrip' || pair[0]==='fr-type-inbox') ? ' ta-adm' : '';
     btn.className='btn '+(type===pair[1]?'btn-gold':'btn-ghost')+keep;
   });
   if(type==='invoice')  frBuildCustDropdown();
@@ -6905,6 +6914,7 @@ function frSetType(type) {
   if(type==='vehicles') { listenVeh(); drawVeh(); if(typeof frxPayeesDraw==='function') frxPayeesDraw(); }
   if(type==='rclink')   rcInit();
   if(type==='ptrips' && typeof frxPtripsOpen==='function') frxPtripsOpen();
+  if((type==='send' || type==='inbox') && typeof ibOpen==='function') ibOpen(type);
 }
 
 /* ================================================================
@@ -16394,6 +16404,8 @@ function tpBillXlsx(){
         ['ใบจ่ายรถร่วม',{t:5,f:'payment'},0],
         ['รายงานตามทะเบียน',{t:5,f:'report'},0],
         ['เบิกล่วงหน้ารถร่วม',{t:5,f:'advance'},0],
+        ['ส่งข้อมูล',{t:5,f:'send'},0,'ถ่ายรูปบิล / PDF จากหน้างาน'],
+        ['กล่องข้อมูลเข้า',{t:5,f:'inbox'},ADM,'รูปที่แอดมินหน้างานส่งมา'],
         ['เรตค่าเที่ยว',{t:5,f:'rates'},0],
         ['จัดการทะเบียนรถ',{t:5,f:'vehicles'},0]
       ]},
@@ -18382,19 +18394,19 @@ html.mb .mb-thint .mb-th-a em{font-style:normal;color:#a85f00;}
     t3:{go:{t:3},a:1,n:'ค่าทราย',h:'ใบแจ้งหนี้ลูกค้า'}, inv:{go:{t:5,f:'invoice'},n:'ค่าเที่ยว',h:'ใบแจ้งหนี้ลูกค้า'},
     jr:{go:{t:10,s:'jr'},a:1,n:'ซื้อทราย',h:'ซื้อทรายท่าอื่น'}, dep:{go:{t:10,s:'dep'},a:1,n:'มัดจำท่าทราย',h:'ซื้อทรายท่าอื่น'},
     fuel:{go:{t:7},h:'น้ำมัน'}, exp:{go:{t:8},a:1,h:'รายจ่ายอื่น'},
-    ptrips:{go:{t:5,f:'ptrips'},a:1,n:'ลงเที่ยว',h:'ลงเที่ยว / นำเข้า'}, payment:{go:{t:5,f:'payment'},n:'จ่าย',h:'จ่ายรถร่วม'}, advance:{go:{t:5,f:'advance'},n:'เบิกล่วงหน้า',h:'เบิกล่วงหน้ารถร่วม'}, report:{go:{t:5,f:'report'},n:'รายงาน',h:'รายงานรถร่วม'},
+    ptrips:{go:{t:5,f:'ptrips'},a:1,n:'ลงเที่ยว',h:'ลงเที่ยว / นำเข้า'}, payment:{go:{t:5,f:'payment'},n:'จ่าย',h:'จ่ายรถร่วม'}, advance:{go:{t:5,f:'advance'},n:'เบิกล่วงหน้า',h:'เบิกล่วงหน้ารถร่วม'}, send:{go:{t:5,f:'send'},n:'ส่งข้อมูล',h:'ส่งข้อมูล'}, inbox:{go:{t:5,f:'inbox'},a:1,n:'กล่องข้อมูลเข้า',h:'กล่องข้อมูลเข้า'}, report:{go:{t:5,f:'report'},n:'รายงาน',h:'รายงานรถร่วม'},
     att:{go:{t:6,p:'att'},n:'ลงเวลา',h:'ลงเวลาทำงาน'}, money:{go:{t:6,p:'wd'},n:'เบิกเงิน',h:'เบิก / จ่ายเงิน'}, salary:{go:{t:6,p:'salary'},n:'ปิดงวด / จ่าย',h:'ปิดงวด / จ่ายเงินเดือน'}, reg:{go:{t:6,p:'reg'},n:'พนักงาน',h:'ทะเบียนพนักงาน'},
     t4:{go:{t:4},a:1,h:'หน้าแรก'}, sum:{go:{t:10,s:'sum'},a:1,n:'สรุปทราย',h:'ทราย & สต็อก'}, rc:{go:{t:10,s:'rc'},a:1,n:'กองรุ่งชัย',h:'ทราย & สต็อก'},
     labor:{go:{t:6,p:'sum'},a:1,h:'ปิดงวด / จ่ายเงินเดือน'}, pt:{go:{t:10,s:'pt'},a:1,h:'โครงการ / หุ้นส่วน'},
     t9:{go:{t:9},a:1,n:'ราคา',h:'ลูกค้า + ราคา'}, book:{go:{t:10,s:'book'},a:1,n:'ชื่อบนใบแจ้งหนี้',h:'ลูกค้า + ราคา'},
     vehicles:{go:{t:5,f:'vehicles'},n:'ทะเบียนรถ / เจ้าของ',h:'รถ / เจ้าของ / เรต'}, rates:{go:{t:5,f:'rates'},n:'เรตค่าเที่ยว',h:'รถ / เจ้าของ / เรต'}
   };
-  var TWIN=[['t1','t2'],['t3','inv'],['jr','dep'],['sum','rc'],['t9','book'],['vehicles','rates'],['ptrips','payment','advance','report'],['att','money','salary','reg']];
+  var TWIN=[['t1','t2'],['t3','inv'],['jr','dep'],['sum','rc'],['t9','book'],['vehicles','rates'],['ptrips','payment','advance','report'],['inbox','send'],['att','money','salary','reg']];
   /* ปุ่มเมนู: [รหัส, ชื่อ, ไอคอน, หน้าที่เปิด (ตัวแรกที่มีสิทธิ์), คำค้นเพิ่ม] */
   var CAT=[
     {g:'รายรับ',h:'ขาย · เก็บเงิน',k:[['sand','ขายทราย\n(ใบชั่ง)','scale',['t1','t2'],'ตาชั่ง หักน้ำหนัก นำเข้าไฟล์ ใบชั่ง'],['dirt','ขาย\nดิน / หิน','bill',['sell'],'ออกบิล ขายอื่น'],['inv','ใบแจ้งหนี้\nลูกค้า','inv',['t3','inv'],'วางบิล ค่าเที่ยว'],['debt','ลูกหนี้\nดิน / หิน','coin',['debt'],'ยอดค้างชำระ ค้างรับ ลงบัญชี'],['hist','ประวัติ\nดิน / หิน','hist',['day'],'รายได้ บิลวันนี้ ประวัติการขาย']]},
     {g:'รายจ่าย',h:'ต้นทุน · ค่าใช้จ่าย',k:[['buy','ซื้อทราย\nท่าอื่น','down',['jr','dep'],'มัดจำท่าทราย'],['fuel','น้ำมัน','pump',['fuel'],'ดีเซล เรือ แม็กโคร รถ ถัง'],['exp','รายจ่าย\nอื่น','more',['exp'],'ค่าใช้จ่าย']]},
-    {g:'รถร่วม',h:'ท่าสังคม / น้ำก่ำ',k:[['trip','ลงเที่ยว /\nนำเข้า','truck',['ptrips'],'รายเที่ยวโครงการ'],['frpay','จ่าย\nรถร่วม','card',['payment'],'ใบจ่ายรถร่วม สลิป โอน ค่าเที่ยว'],['adv','เบิก\nล่วงหน้า','adv',['advance'],'เบิกล่วงหน้ารถร่วม สลิป']]},
+    {g:'รถร่วม',h:'ท่าสังคม / น้ำก่ำ',k:[['trip','ลงเที่ยว /\nนำเข้า','truck',['ptrips'],'รายเที่ยวโครงการ'],['frpay','จ่าย\nรถร่วม','card',['payment'],'ใบจ่ายรถร่วม สลิป โอน ค่าเที่ยว'],['adv','เบิก\nล่วงหน้า','adv',['advance'],'เบิกล่วงหน้ารถร่วม สลิป'],['send','ส่งข้อมูล','down',['send'],'อัปรูป บิล PDF ถ่ายรูป เลขบัญชี ใบชั่ง หน้างาน'],['inbox','กล่อง\nข้อมูลเข้า','box',['inbox'],'รูปที่แอดมินส่ง บิลหน้างาน']]},
     {g:'พนักงาน',h:'เงินเดือน',k:[['att','ลงเวลา\nทำงาน','clock',['att'],'บันทึกเวลาทำงาน'],['wd','เบิกเงิน','coin',['money'],'เบิก จ่ายเงิน ประวัติการจ่าย สลิป'],['sal','ปิดงวด /\nจ่าย','lock',['salary'],'สรุปเงินเดือน รอบ 1 รอบ 2']]},
     {g:'รายงาน',h:'ดูอย่างเดียว',k:[['pl','กำไร /\nขาดทุน','chart',['t4'],'สรุปผู้บริหาร รายได้'],['stock','ทราย &\nสต็อก','hill',['sum','rc'],'สรุปทราย กองรุ่งชัย น้ำโสม'],['frrep','รายงาน\nรถร่วม','rep',['report'],'รายงานตามทะเบียน'],['labor','ค่าแรง\nรายเดือน','ppl',['labor'],'ค่าแรงรวม เงินเดือน'],['pt','โครงการ /\nหุ้นส่วน','hand',['pt'],'ส่วนแบ่งกำไร น้ำก่ำ ตั้งค่าโครงการ']]},
     {g:'ข้อมูลหลัก',h:'ตั้งครั้งเดียว ใช้ทุกหน้า',k:[['cust','ลูกค้า\n+ ราคา','ppl',['t9','book'],'สมุดรายชื่อลูกค้า'],['prod','สินค้า','box',['prod'],'ดิน หิน'],['veh','รถ / เจ้าของ\n/ เรต','truck',['vehicles','rates'],'ทะเบียนรถ เรตค่าเที่ยว บัญชีธนาคาร'],['emp','พนักงาน','user',['reg'],'ทะเบียนพนักงาน'],['set','ตั้งค่า /\nตรวจสอบ','gear',['set'],'บัญชีรับเงิน สิทธิ์ ประวัติแก้บิล']]}
@@ -18431,7 +18443,7 @@ html.mb .mb-thint .mb-th-a em{font-style:normal;color:#a85f00;}
   function curTab(){ var tp=document.querySelector('.tab-pane.active'); return tp?+tp.id.replace('tp',''):0; }
   function curPage(){
     var n=curTab(), e;
-    if(n===5){ e=document.querySelector('#tp5 [id^="fr-type-"].btn-gold'); return e ? {'fr-type-inv':'inv','fr-type-pay':'payment','fr-type-rpt':'report','fr-type-ptrip':'ptrips','fr-type-adv':'advance','fr-type-rate':'rates','fr-type-veh':'vehicles'}[e.id]||'' : ''; }
+    if(n===5){ e=document.querySelector('#tp5 [id^="fr-type-"].btn-gold'); return e ? {'fr-type-inv':'inv','fr-type-pay':'payment','fr-type-rpt':'report','fr-type-ptrip':'ptrips','fr-type-adv':'advance','fr-type-send':'send','fr-type-inbox':'inbox','fr-type-rate':'rates','fr-type-veh':'vehicles'}[e.id]||'' : ''; }
     if(n===6){ e=document.querySelector('#tp6 .pr-subtab.active'); return e?e.dataset.pr:'att'; }
     if(n===10){ e=document.querySelector('#tp10 .xs-subtab.active'); e=e?e.dataset.xs:''; return e==='tp'?'ptrips':e; }
     if(n===11) return lastSo;
@@ -21662,6 +21674,375 @@ async function frxCapCommit(rec, ref, imgs){
     rec.slips=faSlipPut(tx, ref.id, imgs, 'fr_pslip'); tx.set(ref, rec); tx.set(tagRef, {advTok:frxTok(), lastAdv:ref.id}, {merge:true});
   }); });
 }
+</script>
+<style id="ib-css">
+/* ส่งข้อมูล / กล่องข้อมูลเข้า (24 ธ.ค. 69) — ปุ่มใหญ่สำหรับแท็บเล็ต/มือถือ */
+.ib-sec{margin-top:16px}
+.ib-kinds{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.ib-kinds button{min-height:76px;border:2px solid #dfe5e3;background:#fff;border-radius:14px;font-family:inherit;font-size:16px;font-weight:600;color:#1a1d1f;cursor:pointer;line-height:1.35;padding:8px 6px}
+.ib-kinds button b{display:block;font-size:24px;font-weight:400;line-height:1.2}
+.ib-kinds button.on{border-color:#0f7b3f;background:#e9f6ee;color:#0f5f2e}
+.ib-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.ib-segs{display:flex;flex-wrap:wrap;gap:8px}
+.ib-segs button{min-height:46px;padding:8px 16px;border:1px solid #cfd6dc;border-radius:10px;background:#fff;font-family:inherit;font-size:15px;color:#1a1d1f;cursor:pointer}
+.ib-segs button.on{border:2px solid #0f7b3f;background:#e9f6ee;color:#0f5f2e;font-weight:700;padding:7px 15px}
+.ib-days{display:flex;align-items:center;gap:8px}.ib-days .vr-in{min-width:0;flex:1 1 0;width:0}
+#fr-send-panel .vr-card+.vr-card{margin-top:14px}
+.ib-chips{display:flex;flex-wrap:wrap;gap:8px}
+.ib-chips:not(:empty){margin-top:8px}
+.ib-chip{display:inline-flex;align-items:center;min-height:44px;background:#e9f6ee;border:1px solid #9fd0b3;border-radius:10px;padding:0 4px 0 12px;font-weight:700;color:#0f5f2e;font-size:16px}
+.ib-chip button{border:0;background:none;width:40px;height:42px;font-size:20px;color:#5f6b76;cursor:pointer}
+.ib-sug{display:flex;flex-direction:column;border:1px solid #cfd6dc;border-radius:10px;margin-top:6px;overflow:hidden;background:#fff}
+.ib-sug:empty{display:none}
+.ib-sug button{min-height:46px;text-align:left;border:0;border-bottom:1px solid #eef1f3;background:#fff;padding:8px 14px;font-family:inherit;font-size:15px;color:#1a1d1f;cursor:pointer}
+.ib-sug button:last-child{border-bottom:0}.ib-sug small{color:#6b7680;font-size:13px}
+.ib-pick{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ib-pick label{display:flex;align-items:center;justify-content:center;gap:8px;min-height:64px;border:2px dashed #0f7b3f;border-radius:14px;background:#f5fbf7;color:#0f5f2e;font-size:16px;font-weight:700;cursor:pointer;text-align:center;position:relative}
+.ib-pick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;font-size:16px}
+.ib-pick label:focus-within{box-shadow:0 0 0 3px #d6eee0}
+.ib-ths{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
+.ib-ths:not(:empty){margin-top:12px}
+.ib-th{position:relative;aspect-ratio:3/4;border:1px solid #dfe5e3;border-radius:10px;overflow:hidden;background:#f3f6fa;display:flex;align-items:center;justify-content:center;font-size:13px;color:#5f6b76;text-align:center;word-break:break-word;padding:0;font-family:inherit}
+.ib-th span{padding:6px}
+button.ib-th{cursor:pointer}
+.ib-th img{width:100%;height:100%;object-fit:cover;display:block}
+.ib-th .ib-x{position:absolute;top:4px;right:4px;width:40px;height:40px;border:0;border-radius:20px;background:rgba(20,32,46,.72);color:#fff;font-size:20px;cursor:pointer}
+.ib-go{width:100%;min-height:58px;border:0;border-radius:14px;background:#0f7b3f;color:#fff;font-family:inherit;font-size:19px;font-weight:700;cursor:pointer}
+.ib-go:disabled{background:#a9b6ae;cursor:default}
+.ib-msg{margin-top:10px;font-size:15px;color:#b3261e;font-weight:600}.ib-msg:empty{display:none}
+.ib-row{border:1px solid #dfe5e3;border-radius:14px;padding:14px;margin-top:10px;background:#fff}
+.ib-row.w{border-color:#e6b65c;background:#fffaf0}
+.ib-r1{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.ib-r1 b{font-size:16px;color:#1a1d1f}
+.ib-st{white-space:nowrap;border-radius:8px;padding:3px 10px;font-size:13px;font-weight:700;background:#e3effa;color:#1c5c94}
+.ib-st.done{background:#e0f3e7;color:#0f5f2e}.ib-st.issue{background:#fdecea;color:#b3261e}.ib-st.up{background:#fdf1d8;color:#7a5200}.ib-st.drop{background:#eef1f3;color:#5f6b76}
+.ib-l{font-size:14px;color:#3d4852;margin-top:3px;word-break:break-word}
+.ib-why{margin-top:6px;color:#b3261e;font-weight:600;font-size:14px}
+.ib-bar{height:10px;background:#eef1f3;border-radius:5px;overflow:hidden;margin-top:10px}.ib-bar i{display:block;height:100%;background:#0f7b3f;transition:width .2s}
+.ib-act{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.ib-act button,.ib-act a,.ib-tools button{min-height:44px;border:1px solid #cfd6dc;background:#fff;border-radius:10px;padding:0 14px;font-family:inherit;font-size:15px;color:#1a1d1f;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+.ib-act .p,.ib-tools .p{background:#0f7b3f;border-color:#0f7b3f;color:#fff;font-weight:700}
+.ib-act .d{color:#b3261e}
+.ib-tools button:disabled{opacity:.5;cursor:default}
+.ib-hist{margin-top:8px;font-size:13px;color:#5f6b76}.ib-hist summary{cursor:pointer;min-height:32px;line-height:32px}.ib-hist div{padding:3px 0;border-top:1px dashed #e5eaee}
+.ib-flt{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.ib-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}.ib-tools span{font-size:15px;font-weight:600;margin-right:auto}
+.ib-edit{background:#fff7e3;border:1px solid #e6b65c;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:15px;color:#5b3d00}
+#ibView{position:fixed;inset:0;z-index:9000;background:rgba(12,18,26,.94);display:flex;flex-direction:column;color:#fff}
+#ibView .t{display:flex;align-items:center;gap:8px;padding:max(8px,env(safe-area-inset-top)) 10px 8px;font-size:15px}
+#ibView .t span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ibView button,#ibView a{min-width:48px;min-height:46px;border:1px solid rgba(255,255,255,.4);border-radius:10px;background:rgba(255,255,255,.12);color:#fff;font-size:17px;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;padding:0 12px}
+#ibView .m{flex:1;min-height:0;overflow:auto;display:flex;align-items:center;justify-content:center}
+#ibView .m img{max-width:100%;max-height:100%;margin:auto}#ibView .m img.z{max-width:none;max-height:none}
+#ibView .b{display:flex;justify-content:space-between;padding:8px 10px max(10px,env(safe-area-inset-bottom))}
+@media (max-width:700px){ .ib-days .vr-in{padding-left:8px;padding-right:4px;font-size:16px} .ib-kinds{grid-template-columns:1fr 1fr} .ib-grid{grid-template-columns:1fr} .ib-flt{grid-template-columns:1fr 1fr} .ib-ths{grid-template-columns:repeat(3,1fr)} .ib-tools span{flex:1 0 100%} }
+</style>
+<script id="ib-js">
+/* ══════════════════════════════════════════════════════════════════
+   ส่งข้อมูล (แอดมินหน้างานอัปรูป/PDF) + กล่องข้อมูลเข้า (เจ้าของ) · 24 ธ.ค. 69
+   ข้อมูลกำกับ = tha_inbox/{id} (อ่านอย่างเดียว เขียนผ่าน /api/tha-inbox) · ไฟล์ = Storage tha-in/{id}/
+   กดส่งแล้วเก็บเข้าคิวในเครื่อง (IndexedDB) ก่อนเสมอ → เน็ตหลุด/ปิดหน้า = เปิดใหม่ส่งต่อเอง · ที่กรอกค้างก็เก็บเหมือนกัน
+══════════════════════════════════════════════════════════════════ */
+(function(){
+  var KIND={truck:['🚛','ข้อมูลรถ'], trip:['🧾','ข้อมูลวิ่งงาน'], bank:['🏦','เลขบัญชี'], other:['📁','อื่นๆ']};
+  var SUPS=['จิราวัฒน์','ทองไพบูลย์','จักรกฤษณ์'];
+  var STN={up:'กำลังส่ง', new:'ใหม่', done:'ถอดแล้ว', issue:'มีปัญหา', drop:'ยกเลิกก่อนส่งครบ'};
+  var MAXF=60, SETF=20, MAXB=15*1024*1024, LONG=1600, CT={jpg:'image/jpeg', heic:'image/heic', pdf:'application/pdf'};
+  var F=null, stash=null, ED=null, Q=[], busyPick=0, sending=false, saving=false, pumping=false, retryT=0, retryN=0, started=false, prog={};
+  var MY=[], unMy=null, myErr='', IN=[], unIn=null, inKey='', inErr='', inOk=false, inCut=false, FL={kind:'',tag:'',st:'new',q:'',d1:'',d2:''}, urls={}, zipping=false;
+  var E=frxE, $=function(id){ return document.getElementById(id); };
+  function be(d){ return d?vrBE(d):''; }
+  function shift(iso,n){ var d=new Date(iso+'T12:00:00'); d.setDate(d.getDate()+n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+  function when(iso){ var d=new Date(iso); return isNaN(d)?'':d.toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'2-digit'})+' '+d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})+' น.'; }
+  function newId(){ var a=new Uint8Array(12); crypto.getRandomValues(a); return Array.prototype.map.call(a,function(x){ return ('0'+x.toString(16)).slice(-2); }).join(''); }
+  function ls(k,v){ try{ if(v===undefined) return localStorage.getItem(k)||''; localStorage.setItem(k,v); }catch(e){} return ''; }
+  function blank(){ return {kind:'', other:'', tag:'', plates:[], d1:'', d2:'', sup:'', supo:'', note:'', sender:ls('ib_sender'), files:[]}; }
+  function tags(){ var L=frxTagList().slice(); frxStaffTags().forEach(function(t){ if(!L.some(function(x){ return x.id===t.id; })) L.push(t); }); return L; }
+
+  /* ── ที่เก็บในเครื่อง ── */
+  var dbP=null;
+  function idb(){ return dbP=dbP||new Promise(function(res,rej){ var r; try{ r=indexedDB.open('tha_inbox_q',1); }catch(e){ return rej(e); } r.onupgradeneeded=function(){ r.result.createObjectStore('q',{keyPath:'id'}); }; r.onsuccess=function(){ res(r.result); }; r.onerror=function(){ dbP=null; rej(r.error); }; }); }
+  function tx(mode,fn){ return idb().then(function(d){ return new Promise(function(res,rej){ var t=d.transaction('q',mode), r=fn(t.objectStore('q')); t.oncomplete=function(){ res(r&&r.result); }; t.onerror=t.onabort=function(){ rej(t.error||new Error('เก็บในเครื่องไม่ได้')); }; }); }); }
+  function put(x){ return tx('readwrite',function(s){ return s.put(x); }); }
+  function del(id){ return tx('readwrite',function(s){ s.delete('st_'+id); return s.delete(id); }); }
+  /* Safari บางโหมดเก็บ Blob ไม่ได้ → เก็บเป็นไบต์ดิบ (ArrayBuffer) แล้วประกอบกลับตอนอ่าน */
+  function ser(L){ return Promise.all(L.map(function(x){ return x.blob.arrayBuffer().then(function(b){ return {ext:x.ext,name:x.name,size:x.size,buf:b}; }); })); }
+  function deser(L){ return (L||[]).map(function(x){ return {ext:x.ext,name:x.name,size:x.size,blob:new Blob([x.buf],{type:CT[x.ext]}),up:false}; }); }
+  function all(){ return tx('readonly',function(s){ return s.getAll(); }); }
+  var dT=0, dBad=false, dSeq=0, dPend=false;
+  function draft(){ if(ED) return; dPend=true; dSeq++; clearTimeout(dT); dT=setTimeout(function(){ if(ED||!F) return; var u=frxUid(), n=dSeq, f=pack(F); ser(F.files).then(function(L){ if(n!==dSeq) return; f.files=L; return put({id:'draft_'+u, uid:u, f:f}); }).then(function(){ if(n===dSeq) dBad=dPend=false; },function(){ dPend=false; if(!dBad) toast('⚠️ เครื่องนี้เก็บที่กรอกค้างไว้ไม่ได้ กดส่งก่อนออกจากหน้านี้',5000); dBad=true; }); },300); }
+  function pack(f){ var o={}; Object.keys(f).forEach(function(k){ o[k]=f[k]; }); o.files=[]; return o; }
+
+  /* ── เซิร์ฟเวอร์ ── */
+  function api(b){
+    var u=firebase.auth().currentUser; if(!u) return Promise.reject(Object.assign(new Error('ยังไม่ได้เข้าระบบ'),{net:true}));
+    return u.getIdToken().then(function(t){ var ac=new AbortController(), tm=setTimeout(function(){ ac.abort(); },45000);
+      return fetch('/api/tha-inbox',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+t},body:JSON.stringify(b),signal:ac.signal}).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ clearTimeout(tm); if(j && j.ok) return j; throw Object.assign(new Error((j&&j.error)||('เซิร์ฟเวอร์ตอบ '+r.status)),{code:(j&&j.code)||'', hard:r.status===400}); }); },function(){ clearTimeout(tm); throw Object.assign(new Error('เน็ตหลุดหรือช้า'),{net:true}); }); },
+      function(){ throw Object.assign(new Error('เน็ตหลุดหรือช้า'),{net:true}); });
+  }
+  var sdkP=null;
+  function store(){ return sdkP=sdkP||new Promise(function(res,rej){ if(firebase.storage) return res(); var s=document.createElement('script'); s.src='https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js'; s.onload=function(){ res(); }; s.onerror=function(){ sdkP=null; s.remove(); rej(Object.assign(new Error('เน็ตหลุดหรือช้า'),{net:true})); }; document.head.appendChild(s); }).then(function(){ var st=firebase.storage(); st.setMaxUploadRetryTime(90000); st.setMaxOperationRetryTime(20000); return st; }); }
+  function getFile(id,f){   /* อ่านด้วยบัตรผู้ใช้ทุกครั้ง ไม่สร้างลิงก์ถาวร */
+    return firebase.auth().currentUser.getIdToken().then(function(t){ return fetch('https://firebasestorage.googleapis.com/v0/b/'+encodeURIComponent(FB_CFG.storageBucket)+'/o/'+encodeURIComponent('tha-in/'+id+'/'+f.f)+'?alt=media',{headers:{Authorization:'Firebase '+t}}); }).then(function(r){ if(!r.ok) throw new Error('เปิดไฟล์ไม่ได้ ('+r.status+')'); return r.blob(); }).then(function(b){ return new Blob([b],{type:f.ct}); });
+  }
+
+  /* ── เลือก/ย่อรูป ── */
+  function shrink(file){
+    var nm=String(file.name||''), low=nm.toLowerCase(), pdf=file.type==='application/pdf'||/\.pdf$/.test(low), heic=/hei[cf]/.test(file.type)||/\.hei[cf]$/.test(low);
+    if(pdf){ if(file.size>MAXB) return Promise.reject(new Error(nm+' ใหญ่เกิน 15 MB')); return file.slice(0,1024).text().then(function(t){ if(t.indexOf('%PDF')<0) throw new Error(nm+' ไม่ใช่ไฟล์ PDF จริง'); return {ext:'pdf',name:nm,size:file.size,blob:new Blob([file],{type:CT.pdf})}; }); }
+    if(!heic && !/^image\//.test(file.type) && !/\.(jpe?g|png|webp|gif|bmp)$/.test(low)) return Promise.reject(new Error(nm+' ไม่ใช่รูปหรือ PDF'));
+    return new Promise(function(res,rej){ var u=URL.createObjectURL(file), im=new Image();
+      im.onload=function(){ try{ var w=im.naturalWidth,h=im.naturalHeight,k=Math.min(1,LONG/Math.max(w,h));
+        if(k===1 && file.type==='image/jpeg' && file.size<=500*1024){ URL.revokeObjectURL(u); return res({ext:'jpg',name:nm,size:file.size,blob:new Blob([file],{type:CT.jpg})}); }
+        var c=document.createElement('canvas'); c.width=Math.round(w*k); c.height=Math.round(h*k); var g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.imageSmoothingQuality='high'; g.drawImage(im,0,0,c.width,c.height); URL.revokeObjectURL(u);
+        c.toBlob(function(b){ c.width=c.height=0; if(!b) return rej(new Error('ย่อรูป '+nm+' ไม่ได้')); res({ext:'jpg',name:nm,size:b.size,blob:b}); },'image/jpeg',.82); }catch(e){ URL.revokeObjectURL(u); rej(new Error('ย่อรูป '+nm+' ไม่ได้ (รูปใหญ่หรือหน่วยความจำไม่พอ) ลองทีละรูป')); } };
+      im.onerror=function(){ URL.revokeObjectURL(u); if(!heic) return rej(new Error('เปิดรูป '+nm+' ไม่ได้ (ไฟล์เสีย?)')); if(file.size>MAXB) return rej(new Error(nm+' ใหญ่เกิน 15 MB')); res({ext:'heic',name:nm,size:file.size,blob:new Blob([file],{type:CT.heic})}); };
+      im.src=u; });
+  }
+  function pick(list){
+    var L=[].slice.call(list||[]), err=[], T=F; if(!L.length) return Promise.resolve();
+    busyPick++; drawSend();
+    return L.reduce(function(p,f){ return p.then(function(){ if(T.files.length>=MAXF){ if(err.indexOf('ส่งได้ครั้งละ '+MAXF+' ไฟล์ — ที่เหลือให้ส่งอีกรอบ')<0) err.push('ส่งได้ครั้งละ '+MAXF+' ไฟล์ — ที่เหลือให้ส่งอีกรอบ'); return; } return shrink(f).then(function(x){ if(T.files.length<MAXF){ T.files.push(x); drawThumbs(); draft(); } },function(e){ err.push(e.message); }); }); },Promise.resolve())
+      .then(function(){ busyPick--; draft(); drawSend(); if(err.length) uiAlert(err.join('\n')); });
+  }
+
+  /* ── หน้าส่งข้อมูล ── */
+  var LONGNUM=/[0-9๐-๙](?:[^0-9๐-๙A-Za-zก-ฮ]*[0-9๐-๙]){7,}/;   /* ตรงกับฝั่งเซิร์ฟเวอร์ */
+  function lack(){
+    if(!F.kind) return 'เลือกก่อนว่าส่งข้อมูลอะไร';
+    if(F.kind==='other' && !F.other.trim()) return 'พิมพ์ว่าเป็นข้อมูลอะไร';
+    if(F.kind==='trip'&&F.sup==='*'&&!F.supo.trim()) return 'พิมพ์ชื่อท่า';
+    if(F.kind==='trip'&&(F.d1||F.d2)){ if(!F.d1||!F.d2) return 'ใส่วันที่วิ่งให้ครบทั้งจากและถึง หรือเว้นว่างทั้งคู่'; if(F.d1>F.d2) return 'วันที่วิ่ง: วันเริ่มอยู่หลังวันสุดท้าย'; if(F.d2>frxToday()) return 'วันที่วิ่งยังมาไม่ถึง'; if(shift(F.d1,62)<F.d2) return 'ช่วงวันที่วิ่งยาวเกิน 2 เดือน แบ่งส่งทีละช่วง'; }
+    if(!ED && !F.files.length) return 'ถ่ายรูปหรือเลือกไฟล์ก่อน';
+    if(!F.sender.trim()) return 'ใส่ชื่อผู้ส่ง';
+    if(F.kind==='bank'&&[F.note,F.sender].concat(F.plates).some(function(s){ return LONGNUM.test(s); })) return 'ไม่ต้องพิมพ์เลขบัญชี ส่งเป็นรูปอย่างเดียว';
+    return '';
+  }
+  function body(f){ var t=f.tag?frxTag(f.tag):null; return {kind:f.kind, other:f.other.trim(), tag:f.tag, tag_name:t?String(t.short||t.name||'').slice(0,40):'', plates:f.plates.slice(), d1:f.d1, d2:f.d2, sup:f.sup==='*'?f.supo.trim():f.sup, note:f.note.trim(), sender:f.sender.trim()}; }
+  function drawForm(){
+    var p=$('fr-send-panel'); if(!p||!F) return;
+    p.innerHTML='<div class="card vr-card" id="ib-form">'
+      +'<div class="vr-head"><div><div class="vr-title">'+(ED?'✏️ แก้ข้อมูลที่ส่งแล้ว':'📤 ส่งข้อมูล')+'</div><div class="vr-sub">'+(ED?'':'เลือกประเภท ใส่รูป แล้วกดส่ง · รวมหลายงาน หลายท่า หลายคันในครั้งเดียวได้ ไม่ต้องแยก')+'</div></div></div>'
+      +(ED?'<div class="ib-edit">แก้ได้เฉพาะรายละเอียด รูปที่ส่งแล้วเปลี่ยนไม่ได้ (ถ้าขาดรูป ให้ส่งเพิ่มอีกรายการ) · ระบบเก็บประวัติว่าแก้อะไร</div>':'')
+      +'<label class="vr-lb">ส่งข้อมูลอะไร</label><div class="ib-kinds">'+Object.keys(KIND).map(function(k){ return '<button type="button" data-ib="kind" data-v="'+k+'"><b>'+KIND[k][0]+'</b>'+KIND[k][1]+'</button>'; }).join('')+'</div>'
+      +'<div class="ib-sec" data-w="other"><label class="vr-lb" for="ib-other">ระบุว่าเป็นข้อมูลอะไร</label><input class="vr-in" id="ib-other" data-f="other" maxlength="60" placeholder="เช่น ใบเสร็จค่าซ่อม"></div>'
+      +'<div data-w="any"><div class="ib-grid ib-sec" data-w="det"><div><label class="vr-lb">งาน <span class="vr-mut">(ไม่บังคับ)</span></label><div class="ib-segs" id="ib-tags"></div></div>'
+      +'<div><label class="vr-lb" for="ib-plq">ทะเบียนรถ <span class="vr-mut">(ไม่บังคับ · เลือกได้หลายคัน)</span></label><input class="vr-in" id="ib-plq" autocomplete="off" placeholder="พิมพ์ทะเบียนหรือชื่อเจ้าของรถ"><div class="ib-sug" id="ib-sug"></div><div class="ib-chips" id="ib-chips"></div></div></div>'
+      +'<div class="ib-grid ib-sec" data-w="dtrip"><div><label class="vr-lb" for="ib-d1">วันที่วิ่ง (จาก – ถึง) <span class="vr-mut">(ไม่บังคับ)</span></label><div class="ib-days"><input type="date" class="vr-in" id="ib-d1" data-f="d1"><span>–</span><input type="date" class="vr-in" id="ib-d2" data-f="d2" aria-label="วันที่วิ่ง ถึง"></div></div>'
+      +'<div><label class="vr-lb">ท่าทราย <span class="vr-mut">(ไม่บังคับ)</span></label><div class="ib-segs" id="ib-sups"></div><input class="vr-in" id="ib-supo" data-f="supo" maxlength="40" placeholder="ชื่อท่า" aria-label="ชื่อท่า" style="margin-top:8px"></div></div>'
+      +(ED?'':'<div class="ib-sec"><label class="vr-lb">รูป / ไฟล์ <span class="vr-mut" id="ib-cnt"></span></label><div class="ib-pick"><label>📷 ถ่ายรูป<input type="file" id="ib-cam" accept="image/*" capture="environment"></label><label>🖼️ เลือกรูป / PDF<input type="file" id="ib-file" multiple accept="image/*,application/pdf,.heic,.heif"></label></div><div class="ib-ths" id="ib-ths"></div></div>')
+      +'<div class="ib-grid ib-sec"><div><label class="vr-lb" for="ib-note">หมายเหตุ <span class="vr-mut">(ไม่บังคับ)</span></label><input class="vr-in" id="ib-note" data-f="note" maxlength="300" placeholder="มีอะไรอยากบอกเจ้าของ"></div>'
+      +'<div><label class="vr-lb" for="ib-sender">'+(ED?'ชื่อผู้แก้':'ชื่อผู้ส่ง')+' <span class="vr-mut">(เครื่องนี้จะจำไว้)</span></label><input class="vr-in" id="ib-sender" data-f="sender" maxlength="40" placeholder="ชื่อเล่น"></div></div>'
+      +'<div class="ib-l" data-w="bank" style="margin-top:10px">🔒 ส่งเลขบัญชีเป็นรูปอย่างเดียว ไม่ต้องพิมพ์เลข · ส่งแล้วเจ้าของเปิดดูได้คนเดียว</div>'
+      +'<div class="ib-sec"><button type="button" class="ib-go" data-ib="send" id="ib-go"></button><div class="ib-msg" id="ib-msg" role="alert"></div>'+(ED?'<div class="ib-act"><button type="button" data-ib="edx">ยกเลิกการแก้</button></div>':'')+'</div></div></div>'
+      +'<div class="card vr-card"><div class="vr-title">รายการที่ส่ง</div><div class="vr-sub">เดือนนี้กับเดือนก่อน · ลบไม่ได้ แต่แก้รายละเอียดได้จนกว่าเจ้าของจะถอดข้อมูล</div><div id="ib-q"></div><div id="ib-my"></div></div>';
+    [].forEach.call(p.querySelectorAll('[data-f]'),function(i){ i.value=F[i.dataset.f]||''; });
+    drawSend(); drawThumbs(); drawQ(); drawMy();
+  }
+  function drawSend(){
+    var p=$('fr-send-panel'); if(!p||!F||!$('ib-form')) return; $('ib-msg').textContent=''; $('ib-form').inert=saving;   /* กำลังบันทึก = ล็อกฟอร์ม */
+    [].forEach.call(p.querySelectorAll('[data-ib="kind"]'),function(b){ var on=b.dataset.v===F.kind; b.classList.toggle('on',on); b.setAttribute('aria-pressed',on); });
+    [].forEach.call(p.querySelectorAll('[data-w]'),function(d){ var w=d.dataset.w; var det=!!ED&&frxAdm(); d.style.display=(w==='any'?!!F.kind:w==='det'?det:w==='dtrip'?det&&F.kind==='trip':F.kind===w)?'':'none'; });
+    $('ib-tags').innerHTML=tags().map(function(t){ return '<button type="button" data-ib="tag" data-v="'+E(t.id)+'" class="'+(F.tag===t.id?'on':'')+'">'+E(t.short||t.name)+'</button>'; }).join('');
+    $('ib-sups').innerHTML=SUPS.concat('*').map(function(s){ return '<button type="button" data-ib="sup" data-v="'+s+'" class="'+(F.sup===s?'on':'')+'">'+(s==='*'?'อื่น':s)+'</button>'; }).join('');
+    $('ib-supo').style.display=F.sup==='*'?'':'none';
+    $('ib-chips').innerHTML=F.plates.map(function(x,i){ return '<span class="ib-chip">'+E(x)+'<button type="button" data-ib="plx" data-v="'+i+'" aria-label="เอา '+E(x)+' ออก">×</button></span>'; }).join('');
+    if($('ib-cnt')) $('ib-cnt').textContent=F.files.length?F.files.length+' ไฟล์ · '+(F.files.reduce(function(s,f){ return s+f.size; },0)/1048576).toFixed(1)+' MB':'(ครั้งละไม่เกิน '+MAXF+' ไฟล์)';
+    var g=$('ib-go'); g.disabled=busyPick>0||saving; g.textContent=busyPick?'กำลังเตรียมรูป…':saving?'กำลังบันทึก…':ED?'บันทึกการแก้':'ส่งข้อมูล'+(F.files.length?' '+F.files.length+' ไฟล์':'');
+  }
+  function drawThumbs(){
+    var w=$('ib-ths'); if(!w) return; [].forEach.call(w.querySelectorAll('img'),function(i){ URL.revokeObjectURL(i.src); });
+    w.innerHTML=''; F.files.forEach(function(f,i){ var d=document.createElement('div'); d.className='ib-th'; if(f.ext==='jpg'){ var m=new Image(); m.alt='รูปที่ '+(i+1); m.src=URL.createObjectURL(f.blob); d.appendChild(m); } else { var s=document.createElement('span'); s.textContent=(f.ext==='pdf'?'📄 ':'🖼️ ')+(f.name||f.ext); d.appendChild(s); }
+      var x=document.createElement('button'); x.type='button'; x.className='ib-x'; x.dataset.ib='fx'; x.dataset.v=i; x.textContent='×'; x.setAttribute('aria-label','เอาไฟล์ที่ '+(i+1)+' ออก'); d.appendChild(x); w.appendChild(d); });
+  }
+  function drawSug(){
+    var q=$('ib-plq').value.trim(), w=$('ib-sug'); if(!q){ w.innerHTML=''; return; }
+    var k=q.toLowerCase().replace(/[\s-]/g,''), hit=[], same=false;
+    Object.keys(vehData||{}).sort().forEach(function(p){ var v=vehData[p]||{}; if(v.active===false||vehKindOf(v)!=='truck') return; var o=String(v.canonical||v.ownerName||''), pk=p.toLowerCase().replace(/[\s-]/g,''); if(pk===k) same=true; if(F.plates.indexOf(p)<0 && (pk.indexOf(k)>=0||o.toLowerCase().replace(/\s/g,'').indexOf(k)>=0)) hit.push([p,o]); });
+    w.innerHTML=hit.slice(0,8).map(function(h){ return '<button type="button" data-ib="pl" data-v="'+E(h[0])+'"><b>'+E(h[0])+'</b> <small>'+E(h[1])+'</small></button>'; }).join('')
+      +(!same && /\d/.test(q)?'<button type="button" data-ib="pl" data-v="'+E(normPlate(q)||q)+'">➕ ใช้ทะเบียน <b>'+E(normPlate(q)||q)+'</b> <small>(ยังไม่มีในทะเบียนรถ)</small></button>':'')
+      +(!hit.length && !/\d/.test(q)?'<button type="button" disabled>ไม่พบ — พิมพ์เลขทะเบียนได้เลย</button>':'');
+  }
+  function fileTxt(fs){ var p=fs.filter(function(f){ return (f.ct||CT[f.ext])===CT.pdf; }).length, i=fs.length-p; return [i?'รูป '+i:'',p?'PDF '+p:''].filter(Boolean).join(' · ')+' ไฟล์'; }
+  function headTxt(d){ return KIND[d.kind][0]+' '+KIND[d.kind][1]+(d.other?' ('+d.other+')':''); }
+  function lines(d){ var a=[d.tag_name||'',(d.plates||[]).join(', ')].filter(Boolean).join(' · '), t=[d.d1?'วิ่ง '+be(d.d1)+(d.d1!==d.d2?' – '+be(d.d2):''):'',d.sup?'ท่า'+d.sup:''].filter(Boolean).join(' · '); return (a?'<div class="ib-l">'+E(a)+'</div>':'')+(t?'<div class="ib-l">'+E(t)+'</div>':'')+(d.note?'<div class="ib-l">📝 '+E(d.note)+'</div>':''); }
+  function hist(d){ var h=d.hist||[]; return h.length?'<details class="ib-hist"><summary>ประวัติ '+h.length+' ครั้ง</summary>'+h.map(function(x){ return '<div>'+E(when(x.at))+' · '+E(x.who)+(x.role==='admin'&&x.who!=='เจ้าของ'?' (เจ้าของ)':'')+' · '+(x.act==='drop'?'ยกเลิกก่อนส่งครบ':(x.ch||[]).map(function(c){ return E(c.k)+': '+E(c.a||'-')+' → '+E(c.b||'-'); }).join(' · '))+'</div>'; }).join('')+'</details>':''; }
+  function drawQ(){
+    var w=$('ib-q'); if(!w) return;
+    w.innerHTML=Q.map(function(r){ var n=r.files.length, up=r.files.filter(function(f){ return f.up; }).length, pg=prog[r.id]||{}, part=0; Object.keys(pg).forEach(function(k){ part+=pg[k]; }); var pc=Math.min(99,Math.round((up+part)/n*100));
+      return '<div class="ib-row w"><div class="ib-r1"><b>'+E(headTxt(r.f))+'</b><span class="ib-st up">'+(r.bad?'ส่งไม่ผ่าน':sending===r.id?'กำลังส่ง '+pc+'%':'รอส่ง')+'</span></div>'+lines(Object.assign({},r.f,{note:''}))+'<div class="ib-bar"><i style="width:'+pc+'%"></i></div><div class="ib-l">ส่งแล้ว '+up+'/'+n+' ไฟล์'+(r.err?' · '+E(r.err):'')+(r.mem?'':!r.bad&&sending!==r.id?' · เก็บไว้ในเครื่องแล้ว จะส่งต่อเองเมื่อเน็ตมา':'')+'</div>'+(r.mem?'<div class="ib-why">⚠️ เครื่องนี้เก็บคิวไม่ได้ (พื้นที่เต็ม?) อย่าปิดหน้านี้จนส่งเสร็จ</div>':'')
+        +(sending===r.id?'':'<div class="ib-act"><button type="button" class="p" data-ib="again" data-v="'+r.id+'">ลองส่งใหม่</button>'+(r.bad?'<button type="button" data-ib="qe" data-v="'+r.id+'">เอากลับมาแก้</button>':'')+'<button type="button" class="d" data-ib="qx" data-v="'+r.id+'">ยกเลิกรายการนี้</button></div>')+'</div>'; }).join('');
+  }
+  function drawMy(){
+    var w=$('ib-my'); if(!w) return; if(myErr){ w.innerHTML='<div class="ib-msg">'+E(myErr)+'</div>'; return; }
+    var L=MY.filter(function(d){ return !Q.some(function(q){ return q.id===d._id; }); }).sort(function(a,b){ return a.at<b.at?1:-1; });
+    w.innerHTML=L.length?L.slice(0,60).map(function(d){ var ed=d.st==='new'||d.st==='issue'||(frxAdm()&&d.st==='done');
+      return '<div class="ib-row"><div class="ib-r1"><b>'+E(headTxt(d))+'</b><span class="ib-st '+d.st+'">'+(d.st==='new'?'ส่งแล้ว':d.st==='up'?'ส่งไม่ครบ (จากเครื่องอื่น)':STN[d.st])+'</span></div>'+lines(d)+'<div class="ib-l">'+fileTxt(d.files)+' · '+E(d.sender)+' · '+E(when(d.at))+'</div>'+(d.st==='issue'?'<div class="ib-why">⚠️ '+E(d.why)+'</div>':'')
+        +'<div class="ib-act">'+(d.sec&&!frxAdm()?'<span class="ib-l">🔒 รูปเลขบัญชี เจ้าของเปิดดูได้เท่านั้น</span>':(d.st==='up'||d.st==='drop')?'':'<button type="button" data-ib="open" data-v="'+d._id+'">ดูรูป</button>')+(ed?'<button type="button" data-ib="ed" data-v="'+d._id+'">แก้รายละเอียด</button>':'')+'</div>'+hist(d)+'</div>'; }).join('')
+      :(Q.length?'':'<div class="ib-l" style="margin-top:10px">ยังไม่มีรายการ</div>');
+  }
+  function months(a,b){ var L=[], y=+a.slice(0,4), m=+a.slice(5,7); while(L.length<30){ var k=y+'-'+('0'+m).slice(-2); if(k>b.slice(0,7)) break; L.push(k); if(++m>12){ m=1; y++; } } return L; }
+  function snap(cb,er,q){ return q.onSnapshot(function(s){ var a=[]; s.forEach(function(d){ var v=d.data(); v._id=d.id; if(KIND[v.kind]&&Array.isArray(v.files)) a.push(v); }); cb(a); },function(e){ console.warn('[ib]',e); er(frxDenied(e)?'ยังไม่มีสิทธิ์อ่านรายการ (กฎฐานข้อมูลยังไม่อัปเดต หรือต้องเข้าระบบใหม่)':'โหลดรายการไม่ได้ (เน็ต?) ลองเปิดหน้านี้ใหม่'); }); }
+  function listenMy(){ if(unMy) return; var t=frxToday(); unMy=snap(function(a){ myErr=''; MY=a; drawMy(); },function(m){ myErr=m; unMy=null; drawMy(); },db.collection('tha_inbox').where('uid','==',frxUid()).where('m','in',months(shift(t,-31),t))); }
+
+  /* ── ส่ง ── */
+  function send(){
+    var m=lack(), el=$('ib-msg'); if(busyPick||saving) return; el.textContent=m?'⚠️ '+m:''; if(m) return;
+    ls('ib_sender',F.sender.trim());
+    saving=true; drawSend();
+    if(ED){ var id=ED; return api(Object.assign({action:'edit',id:id},body(F))).then(function(r){ saving=false; toast(r.same?'ไม่มีอะไรเปลี่ยน':'✅ บันทึกการแก้แล้ว',2500); endEdit(); },function(e){ saving=false; drawSend(); $('ib-msg').textContent='❌ '+e.message; }); }
+    var recs=[], at=Date.now(), u=frxUid(), dn=++dSeq;   /* เซิร์ฟเวอร์รับรายการละ 20 ไฟล์ → เลือกมาเยอะ แบ่งเป็นหลายรายการให้เอง */
+    for(var i=0;i<F.files.length;i+=SETF) recs.push({id:newId(), uid:u, f:body(F), files:F.files.slice(i,i+SETF).map(function(x){ return {ext:x.ext,name:x.name,size:x.size,blob:x.blob,up:false}; }), at:at+recs.length, err:'', bad:false, dn:dn});
+    clearTimeout(dT); dPend=false;   /* ร่างที่กำลังเขียนอยู่ = ทิ้ง */
+    Promise.all(recs.map(function(r){ return ser(r.files); })).then(function(A){ return tx('readwrite',function(s){ s.delete('draft_'+u); var q; recs.forEach(function(r,i){ q=s.put({id:r.id,uid:u,f:r.f,files:A[i],at:r.at}); }); return q; }); }).then(function(){ dBad=false; }).catch(function(e){ console.warn('[ib] เก็บคิวไม่ได้',e); recs.forEach(function(r){ r.mem=true; }); }).then(function(){
+      var keep=F; Q=Q.concat(recs); F=blank(); F.kind=keep.kind; saving=false;
+      drawForm(); if(recs[0].mem) toast('⚠️ เครื่องนี้เก็บคิวไม่ได้ อย่าปิดหน้านี้จนส่งเสร็จ',5000); retryN=0; pump(); });
+  }
+  function save(r){ return r.mem?Promise.resolve():put({id:'st_'+r.id, uid:r.uid, up:r.files.map(function(f){ return !!f.up; }), err:r.err, bad:r.bad}).catch(function(){}); }   /* เก็บเฉพาะความคืบหน้า ไม่เขียนรูปซ้ำ */
+  function upFile(st,r,i){
+    var f=r.files[i], name=('0'+(i+1)).slice(-2)+'.'+f.ext, ref=st.ref('tha-in/'+r.id+'/'+name), pg=prog[r.id]=prog[r.id]||{};
+    return new Promise(function(res,rej){ var t=ref.put(f.blob,{contentType:CT[f.ext]}); t.on('state_changed',function(s){ pg[i]=s.totalBytes?s.bytesTransferred/s.totalBytes:0; drawQ(); },rej,res); })
+      .catch(function(e){ if(e&&e.code==='storage/unauthorized') return; throw e; })   /* ไม่รับ = มักเพราะไฟล์นี้อัปถึงแล้ว (ห้ามทับ) → ให้ตอนกดจบเซิร์ฟเวอร์ตรวจจริง ถ้าไม่มีจะบอกให้อัปใหม่ */
+      .then(function(){ f.up=true; delete pg[i]; return save(r); },function(e){ delete pg[i]; throw Object.assign(new Error('เน็ตหลุดหรือช้า'),{net:true}); });
+  }
+  function again(id,n){ if(n>3) return; setTimeout(function(){ api({action:'finish',id:id}).then(function(x){ if(x.tg===false) again(id,n+1); },function(){ again(id,n+1); }); },35000*n); }   /* ข้อมูลเข้าแล้วแต่แจ้ง Telegram ไม่ผ่าน = ลองแจ้งใหม่ */
+  function one(r){
+    return api(Object.assign({action:'create',id:r.id,files:r.files.map(function(f){ return {ext:f.ext,size:f.size,name:String(f.name||'').slice(-120)}; })},r.f)).then(function(c){
+      if(c.done) return {done:true,tg:c.tg};
+      return store().then(function(st){ var ix=[]; r.files.forEach(function(f,i){ if(!f.up) ix.push(i); });
+        var work=function(){ var i=ix.shift(); return i===undefined?Promise.resolve():upFile(st,r,i).then(work); }; return Promise.all([work(),work()]); }).then(function(){ return api({action:'finish',id:r.id}); });
+    }).then(function(x){ if(x.done){ if(x.tg===false) again(r.id,1); return; } (x.missing||[]).forEach(function(n){ var f=r.files[+n.slice(0,2)-1]; if(f) f.up=false; }); return save(r).then(function(){ throw Object.assign(new Error('ไฟล์ยังไม่ครบ จะส่งใหม่'),{net:true}); }); });
+  }
+  function pump(){
+    if(pumping) return; var run=function(){ pumping=true; clearTimeout(retryT); var fail=false, seen={};
+      var next=function(){ var r=Q.filter(function(x){ return !x.bad&&!HOLD[x.id]&&!seen[x.id]&&x.uid===frxUid(); })[0]; if(!r) return Promise.resolve(); seen[r.id]=1; sending=r.id; r.err=''; drawQ();
+        return one(r).then(function(){ Q=Q.filter(function(x){ return x.id!==r.id; }); delete prog[r.id]; toast('✅ ส่งข้อมูลถึงเจ้าของแล้ว',3000); return r.mem?(r.dn===dSeq&&!Q.some(function(x){ return x.dn===r.dn; })?del('draft_'+r.uid).catch(function(){}):0):del(r.id).catch(function(){}); },function(e){ r.err=e.message; if(e.hard) r.bad=true; else fail=true; return save(r); }).then(function(){ sending=false; drawQ(); drawMy(); return next(); }); };
+      return next().then(function(){ pumping=false; if(fail){ retryN++; retryT=setTimeout(pump,Math.min(120000,10000*Math.pow(2,Math.min(retryN,4)))); } else retryN=0; },function(e){ pumping=false; sending=false; console.warn('[ib]',e); }); };
+    if(!Q.some(function(x){ return !x.bad&&!HOLD[x.id]&&x.uid===frxUid(); })) return;
+    /* เปิดหลายแท็บ = ส่งทีละแท็บ */
+    if(navigator.locks) navigator.locks.request('tha_inbox_pump',{ifAvailable:true},function(l){ if(!l){ clearTimeout(retryT); retryT=setTimeout(function(){ reload().then(pump); },20000); return; } return reload().then(run); }); else run();
+  }
+  function reload(){ var t0=Date.now(); return all().then(function(a){ var u=frxUid(), keep=Q.filter(function(x){ return (x.mem||x.at>=t0-1000) && !a.some(function(y){ return y.id===x.id; }); }); Q=a.filter(function(x){ return x.uid===u && x.files; }).map(function(x){ var s=a.filter(function(y){ return y.id==='st_'+x.id; })[0]||{}, L=deser(x.files); L.forEach(function(f,i){ f.up=!!(s.up&&s.up[i]); }); return {id:x.id,uid:x.uid,f:x.f,files:L,at:x.at,err:s.err||'',bad:!!s.bad}; }).concat(keep).sort(function(x,y){ return x.at-y.at; }); drawQ(); },function(){}); }
+  var HOLD={};   /* กำลังถามยกเลิก = ห้ามส่งรายการนี้ */
+  function qDrop(id){ var r=Q.filter(function(x){ return x.id===id; })[0]; if(!r||sending===id||HOLD[id]) return; HOLD[id]=1; var free=function(){ delete HOLD[id]; pump(); }; uiConfirm('ยกเลิกรายการนี้ ?\nรูปที่ยังส่งไม่ถึงจะถูกทิ้งจากเครื่องนี้').then(function(y){ if(!y) return free();
+    return api({action:'drop',id:id}).catch(function(e){ if(e.code==='sent'){ toast('รายการนี้ส่งถึงเจ้าของแล้ว',3500); return; } if(r.bad&&e.hard) return; throw e; }).then(function(){ Q=Q.filter(function(x){ return x.id!==id; }); if(!r.mem) del(id).catch(function(){}); drawQ(); drawMy(); },function(e){ free(); uiAlert('ยกเลิกไม่ได้: '+e.message); }); }); }
+
+  /* เซิร์ฟเวอร์ไม่รับ (กรอกผิด) → เอาข้อมูล+รูปกลับเข้าฟอร์ม แก้แล้วส่งเป็นรายการใหม่ */
+  function qBack(id){ var r=Q.filter(function(x){ return x.id===id; })[0]; if(!r||!r.bad||ED||saving||busyPick||sending===id||HOLD[id]) return ED?uiAlert('บันทึกหรือยกเลิกการแก้ที่ค้างอยู่ก่อน'):undefined; HOLD[id]=1; var free=function(){ delete HOLD[id]; };
+    uiConfirm('เอารายการนี้กลับมาแก้ ?\nถ้ากรอกอย่างอื่นค้างไว้ในฟอร์ม จะถูกแทนด้วยรายการนี้').then(function(y){ if(!y) return free(); if(saving||busyPick||ED) return free(); saving=true; drawSend();   /* ล็อกฟอร์มจนเสร็จ */
+      return api({action:'drop',id:id}).catch(function(e){ if(e.hard&&e.code!=='sent') return; throw e; }).then(function(){
+        var f=r.f; F=Object.assign(blank(),{kind:f.kind,other:f.other,tag:f.tag,plates:f.plates.slice(),d1:f.d1,d2:f.d2,sup:!f.sup||SUPS.indexOf(f.sup)>=0?f.sup:'*',supo:f.sup&&SUPS.indexOf(f.sup)<0?f.sup:'',note:f.note,sender:f.sender,files:r.files.map(function(x){ return {ext:x.ext,name:x.name,size:x.size,blob:x.blob}; })});
+        var n=++dSeq, u=frxUid(), d=pack(F); clearTimeout(dT); return ser(F.files).then(function(L){ if(n!==dSeq) return; d.files=L; return tx('readwrite',function(s){ s.delete(id); s.delete('st_'+id); return s.put({id:'draft_'+u,uid:u,f:d}); }); }).then(function(){ dBad=dPend=false; },function(){ dBad=true; toast('⚠️ เครื่องนี้เก็บที่กรอกค้างไว้ไม่ได้ แก้แล้วกดส่งเลย อย่าปิดหน้านี้',6000); }).then(function(){ saving=false; Q=Q.filter(function(x){ return x.id!==id; }); drawForm(); var tp=$('tp5'); if(tp) tp.scrollTop=0; });
+      }).catch(function(e){ saving=false; drawSend(); free(); if(e.code==='sent'){ Q=Q.filter(function(x){ return x.id!==id; }); del(id).catch(function(){}); drawQ(); drawMy(); return toast('รายการนี้ส่งถึงเจ้าของแล้ว',3500); } uiAlert('เอากลับมาแก้ไม่ได้: '+e.message); }); }); }
+
+  /* ── แก้รายละเอียด ── */
+  function startEdit(id){ if(saving) return; if(busyPick) return uiAlert('รอเตรียมรูปให้เสร็จก่อน'); var d=MY.concat(IN).filter(function(x){ return x._id===id; })[0]; if(!d) return; if(!ED) stash=F||blank(); ED=id;
+    F={kind:d.kind,other:d.other||'',tag:d.tag||'',plates:(d.plates||[]).slice(),d1:d.d1||'',d2:d.d2||'',sup:SUPS.indexOf(d.sup)>=0||!d.sup?d.sup:'*',supo:SUPS.indexOf(d.sup)<0?d.sup||'':'',note:d.note||'',sender:ls('ib_sender'),files:[]};
+    if($('fr-send-panel').style.display==='none') frSetType('send'); else drawForm(); var tp=$('tp5'); if(tp) tp.scrollTop=0; }
+  function endEdit(){ ED=null; F=stash||blank(); stash=null; drawForm(); draft(); }
+
+  /* ── กล่องข้อมูลเข้า (เจ้าของ) ── */
+  function listenIn(){ var t=frxToday(), a=FL.d1||(FL.d2?shift(FL.d2,-62):shift(t,-31)); if(a>t) a=t; inCut=a<shift(t,-840); if(inCut) a=shift(t,-840); var L=months(shift(a,-1),t), k=L.join(); if(k===inKey&&unIn) return; if(unIn) unIn(); inKey=k; inOk=false; IN=[];
+    unIn=snap(function(x){ inErr=''; inOk=true; IN=x; drawIn(); },function(m){ inErr=m; unIn=null; drawIn(); },db.collection('tha_inbox').where('m','in',L)); }
+  function shown(){ var q=FL.q.toLowerCase().replace(/[\s-]/g,''); return IN.filter(function(d){
+      if(FL.st==='x'){ if(d.st!=='up'&&d.st!=='drop') return false; } else if(d.st==='up'||d.st==='drop') return false; else if(FL.st&&d.st!==FL.st) return false;
+      if(FL.kind&&d.kind!==FL.kind) return false; if(FL.tag&&(d.tag||'-')!==FL.tag) return false;
+      if(q&&!(d.plates||[]).concat(d.note||'').some(function(p){ return p.toLowerCase().replace(/[\s-]/g,'').indexOf(q)>=0; })) return false;
+      var s=frxDay(d.at), a=d.d1||s, b=d.d2||s; if(FL.d1&&b<FL.d1) return false; if(FL.d2&&a>FL.d2) return false; return true; }).sort(function(a,b){ return a.at<b.at?1:-1; }); }
+  function frxDay(iso){ return new Date(Date.parse(iso)+7*3600e3).toISOString().slice(0,10); }
+  function drawInbox(){
+    var p=$('fr-inbox-panel'), opt=function(L,v){ return L.map(function(x){ return '<option value="'+E(x[0])+'"'+(x[0]===v?' selected':'')+'>'+E(x[1])+'</option>'; }).join(''); };
+    p.innerHTML='<div class="card vr-card"><div class="vr-head"><div><div class="vr-title">📥 กล่องข้อมูลเข้า</div><div class="vr-sub">รูปและไฟล์ที่แอดมินหน้างานส่งมา</div></div></div><div class="ib-flt">'
+      +'<div><label class="vr-lb" for="ib-fst">สถานะ</label><select class="vr-in" id="ib-fst" data-fl="st">'+opt([['new','ใหม่'],['done','ถอดแล้ว'],['issue','มีปัญหา'],['','ทั้งหมด'],['x','ส่งไม่ครบ / ยกเลิก']],FL.st)+'</select></div>'
+      +'<div><label class="vr-lb" for="ib-fk">ประเภท</label><select class="vr-in" id="ib-fk" data-fl="kind">'+opt([['','ทั้งหมด']].concat(Object.keys(KIND).map(function(k){ return [k,KIND[k][1]]; })),FL.kind)+'</select></div>'
+      +'<div><label class="vr-lb" for="ib-ft">งาน</label><select class="vr-in" id="ib-ft" data-fl="tag">'+opt([['','ทั้งหมด'],['-','ยังไม่ระบุงาน']].concat(tags().map(function(t){ return [t.id,t.short||t.name]; })),FL.tag)+'</select></div>'
+      +'<div><label class="vr-lb" for="ib-fq">ทะเบียน / หมายเหตุ</label><input class="vr-in" id="ib-fq" data-fl="q" value="'+E(FL.q)+'" placeholder="ทั้งหมด"></div>'
+      +'<div><label class="vr-lb" for="ib-f1">ตั้งแต่วันที่</label><input type="date" class="vr-in" id="ib-f1" data-fl="d1" value="'+E(FL.d1)+'"></div>'
+      +'<div><label class="vr-lb" for="ib-f2">ถึงวันที่</label><input type="date" class="vr-in" id="ib-f2" data-fl="d2" value="'+E(FL.d2)+'"></div></div>'
+      +'<div class="vr-mut" style="margin-top:6px">นับตามวันที่ส่ง (ถ้าใส่วันที่วิ่งไว้ นับตามวันที่วิ่ง) · ไม่ใส่วันที่ = ที่ส่งเดือนนี้กับเดือนก่อน</div><div class="ib-tools" id="ib-tools"></div></div><div id="ib-in"></div>';
+    drawIn();
+  }
+  function drawIn(){
+    var w=$('ib-in'), t=$('ib-tools'); if(!w||!t||!frxAdm()) return; var L=shown(), n=L.reduce(function(s,d){ return s+d.files.length; },0), can=FL.st!=='x'&&L.length;
+    if(inErr){ t.innerHTML=''; w.innerHTML='<div class="ib-msg">'+E(inErr)+'</div>'; return; }
+    t.innerHTML='<span>'+(inOk?L.length+' รายการ · '+n+' ไฟล์'+(inCut?' (ค้นได้ย้อนหลังไม่เกิน 27 เดือน)':''):'กำลังโหลด…')+'</span><button type="button" class="p" data-ib="zip"'+(can&&!zipping?'':' disabled')+'>'+(zipping||'⬇️ ดาวน์โหลดทั้งชุด')+'</button><button type="button" data-ib="alldone"'+(can&&L.some(function(d){ return d.st!=='done'; })?'':' disabled')+'>✅ ถอดแล้วทั้งชุด</button>';
+    w.innerHTML=!inOk?'':L.length?L.map(function(d){ var live=d.st!=='up'&&d.st!=='drop';
+      return '<div class="ib-row"><div class="ib-r1"><b>'+E(headTxt(d))+'</b><span class="ib-st '+d.st+'">'+STN[d.st]+'</span></div>'+lines(d)+'<div class="ib-l">'+fileTxt(d.files)+' · ส่งโดย '+E(d.sender)+' · '+E(when(d.at))+'</div>'+(d.st==='issue'?'<div class="ib-why">⚠️ '+E(d.why)+'</div>':'')
+        +(live?'<div class="ib-ths">'+d.files.slice(0,6).map(function(f,i){ return '<button type="button" class="ib-th" data-ib="open" data-v="'+d._id+'" data-n="'+i+'"'+(f.ct===CT.jpg&&!d.sec?' data-th="'+f.f+'"':'')+' aria-label="เปิดไฟล์ที่ '+(i+1)+'"><span>'+(f.ct===CT.pdf?'📄 PDF':d.sec?'🔒 กดเพื่อดู':'🖼️')+'</span></button>'; }).join('')+(d.files.length>6?'<button type="button" class="ib-th" data-ib="open" data-v="'+d._id+'" data-n="6"><span>ดูอีก '+(d.files.length-6)+' ไฟล์</span></button>':'')+'</div>'
+          +'<div class="ib-act">'+(d.st!=='done'?'<button type="button" class="p" data-ib="st" data-s="done" data-v="'+d._id+'">ถอดแล้ว</button>':'')+(d.st!=='issue'?'<button type="button" class="d" data-ib="st" data-s="issue" data-v="'+d._id+'">มีปัญหา</button>':'')+(d.st!=='new'?'<button type="button" data-ib="st" data-s="new" data-v="'+d._id+'">กลับเป็นใหม่</button>':'')+'<button type="button" data-ib="ed" data-v="'+d._id+'">แก้รายละเอียด</button></div>':'')+hist(d)+'</div>'; }).join('')
+      :'<div class="card vr-card"><div class="ib-l">ไม่มีรายการตามที่กรอง</div></div>';
+    thumbs(w);
+  }
+  var io=null, keepUrl=[];
+  function thumbs(w){ if(io) io.disconnect(); io=new IntersectionObserver(function(es){ es.forEach(function(e){ if(!e.isIntersecting) return; io.unobserve(e.target); var b=e.target, id=b.dataset.v, k=id+'/'+b.dataset.th;
+      var show=function(u){ var m=new Image(); m.alt=''; m.src=u; b.textContent=''; b.appendChild(m); }; if(urls[k]) return show(urls[k]);
+      getFile(id,{f:b.dataset.th,ct:CT.jpg}).then(function(x){ urls[k]=URL.createObjectURL(x); keepUrl.push(k); if(keepUrl.length>150){ var o=keepUrl.shift(); URL.revokeObjectURL(urls[o]); delete urls[o]; } show(urls[k]); }).catch(function(){ b.innerHTML='<span>⚠️ เปิดไม่ได้</span>'; }); }); },{rootMargin:'200px'});
+    [].forEach.call(w.querySelectorAll('[data-th]'),function(b){ io.observe(b); }); }
+  function setSt(ids,st){ var ask=st==='issue'?uiPrompt('มีปัญหาอะไร (แอดมินหน้างานจะเห็นข้อความนี้)',''):Promise.resolve(''); return ask.then(function(why){ if(why===null) return; if(st==='issue'&&!why.trim()) return uiAlert('ต้องบอกว่ามีปัญหาอะไร');
+    var ok=0; return ids.reduce(function(p,_,i){ return i%50?p:p.then(function(){ var g=ids.slice(i,i+50); return api({action:'status',ids:g,st:st,why:why}).then(function(){ ok+=g.length; }); }); },Promise.resolve()).catch(function(e){ throw new Error(e.message+(ids.length>1?'\nเปลี่ยนแล้ว '+ok+' จาก '+ids.length+' รายการ — กดซ้ำเพื่อทำที่เหลือ':'')); }).then(function(){ toast('✅ เปลี่ยนสถานะแล้ว',2000); }); }).catch(function(e){ uiAlert('เปลี่ยนสถานะไม่ได้: '+e.message); }); }
+
+  /* ── ดาวน์โหลดทั้งชุด (ZIP ไม่บีบ — รูปบีบมาแล้ว) ── */
+  var crcT=null;
+  function crc(u8){ if(!crcT){ crcT=new Uint32Array(256); for(var n=0;n<256;n++){ var c=n; for(var k=0;k<8;k++) c=c&1?0xEDB88320^(c>>>1):c>>>1; crcT[n]=c>>>0; } } var r=0xFFFFFFFF; for(var i=0;i<u8.length;i++) r=crcT[(r^u8[i])&255]^(r>>>8); return (r^0xFFFFFFFF)>>>0; }
+  function zip(L){ var parts=[], cen=[], off=0, te=new TextEncoder(), d=new Date(), tm=(d.getHours()<<11)|(d.getMinutes()<<5), dt=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+    L.forEach(function(f){ var nm=te.encode(f.name), h=new DataView(new ArrayBuffer(30)), c=new DataView(new ArrayBuffer(46));
+      h.setUint32(0,0x04034b50,true); h.setUint16(4,20,true); h.setUint16(6,0x800,true); h.setUint16(10,tm,true); h.setUint16(12,dt,true); h.setUint32(14,f.crc,true); h.setUint32(18,f.size,true); h.setUint32(22,f.size,true); h.setUint16(26,nm.length,true);
+      c.setUint32(0,0x02014b50,true); c.setUint16(4,20,true); c.setUint16(6,20,true); c.setUint16(8,0x800,true); c.setUint16(12,tm,true); c.setUint16(14,dt,true); c.setUint32(16,f.crc,true); c.setUint32(20,f.size,true); c.setUint32(24,f.size,true); c.setUint16(28,nm.length,true); c.setUint32(42,off,true);
+      parts.push(h.buffer,nm,f.data); cen.push(c.buffer,nm); off+=30+nm.length+f.size; });
+    var cs=cen.reduce(function(s,x){ return s+x.byteLength; },0), e=new DataView(new ArrayBuffer(22)); e.setUint32(0,0x06054b50,true); e.setUint16(8,L.length,true); e.setUint16(10,L.length,true); e.setUint32(12,cs,true); e.setUint32(16,off,true);
+    return new Blob(parts.concat(cen,[e.buffer]),{type:'application/zip'}); }
+  function csv(v){ v=String(v==null?'':v); if(/^[=+\-@\t\r]/.test(v)) v="'"+v; return '"'+v.replace(/"/g,'""')+'"'; }
+  function safe(s){ return String(s).replace(/[\\\/:*?"<>|\u0000-\u001f]+/g,'-').replace(/^\.+|[. ]+$/g,'').slice(0,60)||'-'; }
+  function doZip(){
+    var L=shown().filter(function(d){ return d.st!=='up'&&d.st!=='drop'; }), jobs=[], sz=0;
+    L.forEach(function(d){ var dir=safe(KIND[d.kind][1])+'/'+safe((d.d1?d.d1+(d.d1!==d.d2?'_'+d.d2:''):frxDay(d.at))+'_'+((d.plates||[]).join('+')||d.other||'ไม่ระบุ'))+'_'+d._id.slice(0,6); d.files.forEach(function(f){ sz+=f.size; jobs.push({d:d,f:f,name:dir+'/'+f.f}); }); });
+    var cap=navigator.maxTouchPoints>1?150:400; if(jobs.length>600||sz>cap*1048576) return uiAlert('ชุดนี้ใหญ่ไป ('+jobs.length+' ไฟล์ · '+Math.round(sz/1048576)+' MB)\nกรองวันที่ให้แคบลงแล้วโหลดทีละช่วง (ครั้งละไม่เกิน 600 ไฟล์ / '+cap+' MB'+(cap<400?' · ใช้คอมโหลดได้ 400 MB':'')+')');
+    var ix=0, done=0, bad=[]; zipping='กำลังโหลด 0/'+jobs.length; drawIn();
+    var work=function(){ var j=jobs[ix++]; if(!j) return Promise.resolve(); var go=function(){ return getFile(j.d._id,j.f).then(function(b){ return b.arrayBuffer(); }); };
+      return go().catch(go).then(function(a){ j.data=new Uint8Array(a); j.size=j.data.length; j.crc=crc(j.data); },function(e){ j.err=e.message; bad.push(j); }).then(function(){ done++; zipping='กำลังโหลด '+done+'/'+jobs.length; var b=document.querySelector('[data-ib="zip"]'); if(b) b.textContent=zipping; return work(); }); };
+    return Promise.all([work(),work(),work(),work()]).then(function(){
+      var rows=[['ไฟล์','ประเภท','ระบุ','งาน','ทะเบียน','วิ่งตั้งแต่','วิ่งถึง','ท่าทราย','หมายเหตุ','ผู้ส่ง','ส่งเมื่อ','สถานะ','ชื่อไฟล์เดิม','รหัสรายการ','ผลโหลด']].concat(jobs.map(function(j){ var d=j.d; return [j.name,KIND[d.kind][1],d.other,d.tag_name,(d.plates||[]).join(', '),d.d1,d.d2,d.sup,d.note,d.sender,when(d.at),STN[d.st],j.f.name,d._id,j.err||'ครบ']; }));
+      var t=new TextEncoder().encode('\ufeff'+rows.map(function(r){ return r.map(csv).join(','); }).join('\r\n')), ok=jobs.filter(function(j){ return !j.err; });
+      var u=URL.createObjectURL(zip([{name:'รายการ.csv',data:t,size:t.length,crc:crc(t)}].concat(ok))), a=document.createElement('a'); a.href=u; a.download='กล่องข้อมูลเข้า_'+frxToday()+'.zip'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(u); },60000);
+      if(bad.length) uiAlert('⚠️ โหลดไม่ได้ '+bad.length+' จาก '+jobs.length+' ไฟล์ — ชุดนี้ยังไม่ครบ\nดูช่อง "ผลโหลด" ใน รายการ.csv แล้วลองใหม่');
+    }).catch(function(e){ uiAlert('ทำไฟล์ชุดไม่ได้: '+e.message); }).then(function(){ zipping=false; drawIn(); });
+  }
+
+  /* ── เปิดดูไฟล์ ── */
+  var V=null;
+  function view(id,n){ var d=MY.concat(IN).filter(function(x){ return x._id===id; })[0]; if(!d) return; shut(); V={d:d,n:Math.min(n||0,d.files.length-1),url:'',seq:0}; var o=document.createElement('div'); o.id='ibView'; o.setAttribute('role','dialog'); o.setAttribute('aria-modal','true'); o.innerHTML='<div class="t"><span></span><button type="button" data-ib="vx" aria-label="ปิด">✕</button></div><div class="m"></div><div class="b"><button type="button" data-ib="vp">‹ ก่อนหน้า</button><button type="button" data-ib="vn">ถัดไป ›</button></div>'; document.body.appendChild(o); vDraw(); o.querySelector('[data-ib="vx"]').focus(); }
+  function vDraw(){ var o=$('ibView'), f=V.d.files[V.n], s=++V.seq, m=o.querySelector('.m'); if(V.url){ URL.revokeObjectURL(V.url); V.url=''; } o.querySelector('.t span').textContent=(V.n+1)+'/'+V.d.files.length+' · '+headTxt(V.d)+((V.d.plates||[]).length?' · '+V.d.plates.join(', '):''); o.querySelector('[data-ib="vp"]').disabled=V.n===0; o.querySelector('[data-ib="vn"]').disabled=V.n>=V.d.files.length-1; m.textContent='กำลังเปิด…';
+    getFile(V.d._id,f).then(function(b){ if(!V||s!==V.seq) return; V.url=URL.createObjectURL(b); m.textContent=''; if(f.ct===CT.jpg){ var i=new Image(); i.alt='ไฟล์ที่ '+(V.n+1); i.src=V.url; i.onclick=function(){ i.classList.toggle('z'); }; m.appendChild(i); } else { var a=document.createElement('a'); a.href=V.url; if(f.ct===CT.pdf){ a.target='_blank'; a.rel='noopener'; a.textContent='📄 เปิด PDF'; } else { a.download=f.name||f.f; a.textContent='⬇️ บันทึกรูป HEIC'; } m.appendChild(a); } },function(e){ if(V&&s===V.seq) m.textContent='⚠️ '+e.message; }); }
+  function shut(){ var o=$('ibView'); if(o) o.remove(); if(V&&V.url) URL.revokeObjectURL(V.url); V=null; }
+  document.addEventListener('keydown',function(e){ if(!V) return; if(e.key==='Escape') shut(); else if(e.key==='ArrowRight'&&V.n<V.d.files.length-1){ V.n++; vDraw(); } else if(e.key==='ArrowLeft'&&V.n>0){ V.n--; vDraw(); } });
+
+  /* ── ปุ่ม ── */
+  document.addEventListener('click',function(e){ var b=e.target.closest&&e.target.closest('[data-ib]'); if(!b||b.disabled) return; var a=b.dataset.ib, v=b.dataset.v;
+    if(a==='kind'){ F.kind=v; $('ib-msg').textContent=''; drawSend(); draft(); }
+    else if(a==='tag'){ F.tag=F.tag===v?'':v; drawSend(); draft(); } else if(a==='sup'){ F.sup=F.sup===v?'':v; drawSend(); draft(); }
+    else if(a==='pl'){ if(F.plates.length>=10) return uiAlert('เลือกได้ไม่เกิน 10 คันต่อครั้ง'); if(F.plates.indexOf(v)<0) F.plates.push(v); $('ib-plq').value=''; drawSug(); drawSend(); draft(); }
+    else if(a==='plx'){ F.plates.splice(+v,1); drawSend(); draft(); } else if(a==='fx'){ if(busyPick) return; F.files.splice(+v,1); drawThumbs(); drawSend(); draft(); }
+    else if(a==='send') send(); else if(a==='edx') endEdit(); else if(a==='ed') startEdit(v);
+    else if(a==='again'){ Q.forEach(function(r){ if(r.id===v){ r.bad=false; save(r).then(function(){ retryN=0; pump(); }); } }); } else if(a==='qx') qDrop(v); else if(a==='qe') qBack(v);
+    else if(a==='open') view(v,+b.dataset.n||0); else if(a==='vx') shut(); else if(a==='vp'){ V.n--; vDraw(); } else if(a==='vn'){ V.n++; vDraw(); }
+    else if(a==='st') setSt([v],b.dataset.s); else if(a==='zip') doZip();
+    else if(a==='alldone'){ var ids=shown().filter(function(d){ return d.st!=='done'; }).map(function(d){ return d._id; }); uiConfirm('ทำเครื่องหมาย "ถอดแล้ว" '+ids.length+' รายการที่กรองอยู่ ?\nหลังจากนี้แอดมินหน้างานจะแก้รายละเอียดไม่ได้').then(function(y){ if(y) setSt(ids,'done'); }); }
+  });
+  document.addEventListener('input',function(e){ var t=e.target; if(t.dataset&&t.dataset.f&&F&&t.closest('#fr-send-panel')){ F[t.dataset.f]=t.value; $('ib-msg').textContent=''; if(t.id==='ib-d1'&&F.d2<F.d1&&F.d1){ F.d2=F.d1; $('ib-d2').value=F.d1; } draft(); } else if(t.id==='ib-plq') drawSug(); else if(t.dataset&&t.dataset.fl&&/^(q|d1|d2)$/.test(t.dataset.fl)){ FL[t.dataset.fl]=t.value; if(t.dataset.fl!=='q') listenIn(); drawIn(); } });
+  document.addEventListener('change',function(e){ var t=e.target; if(t.id==='ib-cam'||t.id==='ib-file'){ var L=[].slice.call(t.files||[]); t.value=''; pick(L); } else if(t.dataset&&t.dataset.fl&&FL[t.dataset.fl]!==t.value){ /* ค่าเดิม = ไม่วาดใหม่ (วาดกลางการแตะ ปุ่มจะไม่ติด) */ FL[t.dataset.fl]=t.value; listenIn(); drawIn(); } });
+  window.addEventListener('beforeunload',function(e){ if(dBad||dPend||saving||busyPick||Q.some(function(r){ return r.mem; })){ e.preventDefault(); e.returnValue=''; } });
+  window.addEventListener('online',function(){ if(started){ retryN=0; pump(); } });
+
+  /* ── ทางเข้า ── */
+  var who=''; window.ibInit=function(){ if(started){ if(who!==frxUid()) location.reload(); return; } started=true; who=frxUid(); reload().then(function(){ if(Q.length) pump(); }); };   /* เข้าระบบแล้วมีของค้าง = ส่งต่อเอง แม้ไม่เปิดหน้านี้ */
+  window.ibOpen=function(type){
+    if(typeof listenVeh==='function') listenVeh();
+    if(type==='inbox'){ if(!frxAdm()) return; if(unIn&&inErr){ unIn(); unIn=null; } drawInbox(); listenIn(); return; }
+    var go=function(){ if(!F) F=blank(); drawForm(); listenMy(); };
+    if(F) return go();
+    all().then(function(a){ var d=a.filter(function(x){ return x.id==='draft_'+frxUid(); })[0]; if(d&&d.f&&!F){ F=Object.assign(blank(),d.f,{files:deser(d.f.files)}); } },function(){}).then(go);
+  };
+})();
 </script>
 </body>
 </html>
