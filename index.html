@@ -21766,7 +21766,7 @@ button.ib-th{cursor:pointer}
   function put(x){ return tx('readwrite',function(s){ return s.put(x); }); }
   function del(id){ return tx('readwrite',function(s){ s.delete('st_'+id); return s.delete(id); }); }
   /* Safari บางโหมดเก็บ Blob ไม่ได้ → เก็บเป็นไบต์ดิบ (ArrayBuffer) แล้วประกอบกลับตอนอ่าน */
-  function ser(L){ return Promise.all(L.map(function(x){ return x.blob.arrayBuffer().then(function(b){ return {ext:x.ext,name:x.name,size:x.size,buf:b}; }); })); }
+  function ser(L){ return Promise.all(L.map(function(x){ return bytes(x.blob).then(function(b){ return {ext:x.ext,name:x.name,size:x.size,buf:b}; }); })); }
   function deser(L){ return (L||[]).map(function(x){ return {ext:x.ext,name:x.name,size:x.size,blob:new Blob([x.buf],{type:CT[x.ext]}),up:false}; }); }
   function all(){ return tx('readonly',function(s){ return s.getAll(); }); }
   var dT=0, dBad=false, dSeq=0, dPend=false;
@@ -21787,17 +21787,20 @@ button.ib-th{cursor:pointer}
   }
 
   /* ── เลือก/ย่อรูป ── */
+  /* อ่านเนื้อไฟล์เข้าหน่วยความจำทันทีตอนเลือก: new Blob([file]) เฉย ๆ แค่จำที่อยู่ไฟล์ มือถือบางเครื่อง/แอป LINE เลิกให้อ่านทีหลัง = เก็บคิวไม่ได้และอัปไม่ได้ (24 ธ.ค. 69) */
+  function own(x){ if(!x.file) return x; return bytes(x.file).then(function(b){ if(b.byteLength!==x.size) throw 0; return {ext:x.ext,name:x.name,size:x.size,blob:new Blob([b],{type:x.t})}; }).catch(function(){ throw new Error('อ่านไฟล์ '+x.name+' จากเครื่องไม่ได้ ลองเลือกใหม่ หรือเปิดหน้านี้ใน Chrome'); }); }
+  function bytes(b){ return Promise.resolve().then(function(){ return b.arrayBuffer?b.arrayBuffer():new Promise(function(res,rej){ var r=new FileReader(); r.onload=function(){ res(r.result); }; r.onerror=function(){ rej(r.error); }; r.readAsArrayBuffer(b); }); }); }
   function shrink(file){
     var nm=String(file.name||''), low=nm.toLowerCase(), pdf=file.type==='application/pdf'||/\.pdf$/.test(low), heic=/hei[cf]/.test(file.type)||/\.hei[cf]$/.test(low);
-    if(pdf){ if(file.size>MAXB) return Promise.reject(new Error(nm+' ใหญ่เกิน 15 MB')); return file.slice(0,1024).text().then(function(t){ if(t.indexOf('%PDF')<0) throw new Error(nm+' ไม่ใช่ไฟล์ PDF จริง'); return {ext:'pdf',name:nm,size:file.size,blob:new Blob([file],{type:CT.pdf})}; }); }
+    if(pdf){ if(file.size>MAXB) return Promise.reject(new Error(nm+' ใหญ่เกิน 15 MB')); return file.slice(0,1024).text().then(function(t){ if(t.indexOf('%PDF')<0) throw new Error(nm+' ไม่ใช่ไฟล์ PDF จริง'); return {ext:'pdf',name:nm,size:file.size,file:file,t:CT.pdf}; }).then(own); }
     if(!heic && !/^image\//.test(file.type) && !/\.(jpe?g|png|webp|gif|bmp)$/.test(low)) return Promise.reject(new Error(nm+' ไม่ใช่รูปหรือ PDF'));
     return new Promise(function(res,rej){ var u=URL.createObjectURL(file), im=new Image();
       im.onload=function(){ try{ var w=im.naturalWidth,h=im.naturalHeight,k=Math.min(1,LONG/Math.max(w,h));
-        if(k===1 && file.type==='image/jpeg' && file.size<=500*1024){ URL.revokeObjectURL(u); return res({ext:'jpg',name:nm,size:file.size,blob:new Blob([file],{type:CT.jpg})}); }
+        if(k===1 && file.type==='image/jpeg' && file.size<=500*1024){ URL.revokeObjectURL(u); return res({ext:'jpg',name:nm,size:file.size,file:file,t:CT.jpg}); }
         var c=document.createElement('canvas'); c.width=Math.round(w*k); c.height=Math.round(h*k); var g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.imageSmoothingQuality='high'; g.drawImage(im,0,0,c.width,c.height); URL.revokeObjectURL(u);
         c.toBlob(function(b){ c.width=c.height=0; if(!b) return rej(new Error('ย่อรูป '+nm+' ไม่ได้')); res({ext:'jpg',name:nm,size:b.size,blob:b}); },'image/jpeg',.82); }catch(e){ URL.revokeObjectURL(u); rej(new Error('ย่อรูป '+nm+' ไม่ได้ (รูปใหญ่หรือหน่วยความจำไม่พอ) ลองทีละรูป')); } };
-      im.onerror=function(){ URL.revokeObjectURL(u); if(!heic) return rej(new Error('เปิดรูป '+nm+' ไม่ได้ (ไฟล์เสีย?)')); if(file.size>MAXB) return rej(new Error(nm+' ใหญ่เกิน 15 MB')); res({ext:'heic',name:nm,size:file.size,blob:new Blob([file],{type:CT.heic})}); };
-      im.src=u; });
+      im.onerror=function(){ URL.revokeObjectURL(u); if(!heic) return rej(new Error('เปิดรูป '+nm+' ไม่ได้ (ไฟล์เสีย?)')); if(file.size>MAXB) return rej(new Error(nm+' ใหญ่เกิน 15 MB')); res({ext:'heic',name:nm,size:file.size,file:file,t:CT.heic}); };
+      im.src=u; }).then(own);
   }
   function pick(list){
     var L=[].slice.call(list||[]), err=[], T=F; if(!L.length) return Promise.resolve();
@@ -21901,16 +21904,18 @@ button.ib-th{cursor:pointer}
   function save(r){ return r.mem?Promise.resolve():put({id:'st_'+r.id, uid:r.uid, up:r.files.map(function(f){ return !!f.up; }), err:r.err, bad:r.bad}).catch(function(){}); }   /* เก็บเฉพาะความคืบหน้า ไม่เขียนรูปซ้ำ */
   function upFile(st,r,i){
     var f=r.files[i], name=('0'+(i+1)).slice(-2)+'.'+f.ext, ref=st.ref('tha-in/'+r.id+'/'+name), pg=prog[r.id]=prog[r.id]||{};
-    return new Promise(function(res,rej){ var t=ref.put(f.blob,{contentType:CT[f.ext]}); t.on('state_changed',function(s){ pg[i]=s.totalBytes?s.bytesTransferred/s.totalBytes:0; drawQ(); },rej,res); })
+    return bytes(f.blob).then(function(b){ if(b.byteLength!==f.size) throw 0; return new Blob([b],{type:CT[f.ext]}); }).catch(function(){ throw Object.assign(new Error('เครื่องนี้อ่านรูปที่ '+(i+1)+' ไม่ได้แล้ว กด “ยกเลิกรายการนี้” แล้วเลือกรูปใหม่ หรือเปิดหน้านี้ใน Chrome'),{hard:true}); })
+     .then(function(bl){ return new Promise(function(res,rej){ var t=ref.put(bl,{contentType:CT[f.ext]}); t.on('state_changed',function(s){ pg[i]=s.totalBytes?s.bytesTransferred/s.totalBytes:0; drawQ(); },rej,res); }); })
       .catch(function(e){ if(e&&e.code==='storage/unauthorized') return; throw e; })   /* ไม่รับ = มักเพราะไฟล์นี้อัปถึงแล้ว (ห้ามทับ) → ให้ตอนกดจบเซิร์ฟเวอร์ตรวจจริง ถ้าไม่มีจะบอกให้อัปใหม่ */
-      .then(function(){ f.up=true; delete pg[i]; return save(r); },function(e){ delete pg[i]; throw Object.assign(new Error('เน็ตหลุดหรือช้า'),{net:true}); });
+      .then(function(){ f.up=true; delete pg[i]; return save(r); },function(e){ delete pg[i]; if(e&&e.hard) throw e; console.warn('[ib] อัป',e&&e.code); throw Object.assign(new Error('เน็ตหลุดหรือช้า'),{net:true}); });
   }
   function again(id,n){ if(n>3) return; setTimeout(function(){ api({action:'finish',id:id}).then(function(x){ if(x.tg===false) again(id,n+1); },function(){ again(id,n+1); }); },35000*n); }   /* ข้อมูลเข้าแล้วแต่แจ้ง Telegram ไม่ผ่าน = ลองแจ้งใหม่ */
   function one(r){
     return api(Object.assign({action:'create',id:r.id,files:r.files.map(function(f){ return {ext:f.ext,size:f.size,name:String(f.name||'').slice(-120)}; })},r.f)).then(function(c){
       if(c.done) return {done:true,tg:c.tg};
       return store().then(function(st){ var ix=[]; r.files.forEach(function(f,i){ if(!f.up) ix.push(i); });
-        var work=function(){ var i=ix.shift(); return i===undefined?Promise.resolve():upFile(st,r,i).then(work); }; return Promise.all([work(),work()]); }).then(function(){ return api({action:'finish',id:r.id}); });
+        var er=null, work=function(){ var i=ix.shift(); return i===undefined?Promise.resolve():upFile(st,r,i).then(work,function(e){ if(!er||e.hard) er=e; ix.length=0; }); };   /* รูปหนึ่งล้ม = ไม่เริ่มรูปใหม่ และรอสายที่กำลังอัปจบก่อนค่อยแจ้ง */
+        return Promise.all([work(),work()]).then(function(){ if(er) throw er; }); }).then(function(){ return api({action:'finish',id:r.id}); });
     }).then(function(x){ if(x.done){ if(x.tg===false) again(r.id,1); return; } (x.missing||[]).forEach(function(n){ var f=r.files[+n.slice(0,2)-1]; if(f) f.up=false; }); return save(r).then(function(){ throw Object.assign(new Error('ไฟล์ยังไม่ครบ จะส่งใหม่'),{net:true}); }); });
   }
   function pump(){
