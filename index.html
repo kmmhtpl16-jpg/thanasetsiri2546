@@ -1227,8 +1227,9 @@ html.mb #mbpCyc .mb-p-fld{display:none;}
           <div class="fa-grid">
             <div><label class="vr-lb" for="fa-date">วันที่เบิก</label><input type="date" class="vr-in" id="fa-date"></div>
             <div id="fa-tag-wrap" style="display:none"><label class="vr-lb" for="fa-tag">แท็กงาน</label><select class="vr-in" id="fa-tag" onchange="faTagChg()"></select></div>
-            <div id="fa-per-wrap" style="display:none"><label class="vr-lb" for="fa-per">งวด (หักจากงวดนี้เป็นต้นไป)</label><select class="vr-in" id="fa-per"></select></div>
+            <div id="fa-per-wrap" style="display:none"><label class="vr-lb" for="fa-per">งวด (หักจากงวดนี้เป็นต้นไป)</label><select class="vr-in" id="fa-per" onchange="if(typeof faAcctDraw==='function') faAcctDraw()"></select></div>
             <div class="fa-own"><label class="vr-lb" for="fa-owner">เจ้าของรถ</label><div id="fa-owner-combo"></div></div>
+            <div id="fa-acct" style="display:none"></div>
             <div><label class="vr-lb" for="fa-amt">จำนวนเงิน (บาท)</label><input type="number" inputmode="decimal" min="0" step="1" class="vr-in fa-amt" id="fa-amt" placeholder="0" oninput="if(typeof frxCapShow==='function') frxCapShow()"></div>
             <div id="fa-cap" class="frx-capbox" style="display:none"></div>
             <div><label class="vr-lb">จ่ายเป็น</label><div class="vr-seg" id="fa-method"><button type="button" data-v="cash" class="on" onclick="vrSeg('fa-method',this)">💵 เงินสด</button><button type="button" data-v="transfer" onclick="vrSeg('fa-method',this)">🏦 โอน</button></div></div>
@@ -8132,7 +8133,7 @@ function faSave(){
     var fi=document.getElementById('fa-slip'); if(fi) fi.value=''; faSlipLbl();
     setMsg('fa-msg','✅ บันทึกเบิก '+owner+' '+amt.toLocaleString('th-TH')+' บาท ('+(method==='cash'?'เงินสด':'โอน')+')'+((rec.slips||[]).length?' · สลิป '+rec.slips.length+' รูป':'')+' — จะหักในใบจ่ายรอบถัดไป','ok');
     document.getElementById('fa-amt').value=''; document.getElementById('fa-note').value='';
-    if(faCb) faCb.set(''); 
+    if(faCb) faCb.set(''); if(typeof faAcctClose==='function') faAcctClose(); if(typeof frxCapShow==='function') frxCapShow();
   }).catch(function(e){ var m=(e&&e.message)||String(e); setMsg('fa-msg','❌ ยังไม่ได้บันทึก: '+m+(m.indexOf('ermission')>=0?' (ต้องเพิ่มสิทธิ์ใน Firebase rules)':''),'err'); })
     .then(function(){ b.disabled=false; });
 }
@@ -19333,6 +19334,9 @@ html.mb #tp4.own-full #mbOwn{margin-bottom:14px;}
 button.frx-tk{cursor:pointer;min-height:36px}
 .frx-tst{font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px;background:#fff0d6;color:#8a5600}
 .frx-capbox{margin-top:8px;border:1px solid #dfe3df;border-radius:10px;padding:8px 10px;background:#fbfcfb}
+#fa-acct{grid-column:1/-1}
+#fa-acct .fa-acb{border:1px solid #cfd6dc;border-radius:10px;background:#fff;color:#1f5f33;font-family:inherit;font-size:14px;font-weight:700;padding:8px 14px;min-height:44px;cursor:pointer}
+#fa-acct .fa-acp{margin-top:8px;border:1px solid #dfe3df;border-radius:14px;background:#fff;padding:12px;max-width:560px}
 .frx-capbox .frx-r{display:flex;justify-content:space-between;padding:2px 0}
 .frx-capbox .frx-red{margin-top:6px;background:#fdecec;border:1px solid #e6a0a0;border-radius:8px;padding:6px 8px;color:#a52a2a;font-weight:700}
 /* r34: ป้ายงวด · ครั้งที่ (มุมขวาบนการ์ด) */
@@ -19583,7 +19587,7 @@ function frxRefresh(key){
   if(vis('frx-pay')) frxPayDraw(); else frxPubSoon();
   if(vis('frx-payees')) frxPayeesDraw();
   if(key==='padv' && typeof faDraw==='function'){ faDraw(); faTagOpts(); }
-  if(vis('fa-cap')) frxCapShow();
+  if(vis('fa-cap')) frxCapShow(); else if(vis('fa-acct')) faAcctDraw();
   if(key==='tags'){ if(vis('fa-tag')) faTagOpts(); if(vis('fr-ptrip-panel') && typeof tpDraw==='function') frxPtripsOpen(true); if(vis('frx-rpt-tag')) frxRptTagDraw(); }
   if(key==='tpsrc'){ if(vis('fr-ptrip-panel') && !FRX.busy){ if(typeof TP!=='undefined') TP.proj=''; frxPtripsOpen(true); } if(vis('xs-pt') && typeof xsDrawPt==='function') xsDrawPt(); }
   if(key==='pexp'){ if(vis('frx-pexp')) frxPexpDraw(); if(vis('xs-pt') && typeof xsDrawPt==='function') xsDrawPt(); }
@@ -21697,10 +21701,40 @@ function frxCapCur(){
   var oi=document.getElementById('fa-owner'), owner=(typeof faCb!=='undefined' && faCb && faCb.value) || (oi && oi.value) || '';
   return {tag:t, owner:String(owner||'').trim()};
 }
+/* ── บัญชีผู้รับในฟอร์มเบิก (คุณหลิง 25 ธ.ค. 69): ปุ่มเปิด/ปิด + คัดลอก เหมือนการ์ดจ่ายรถร่วม · แสดงผลอย่างเดียว ไม่บันทึกอะไร
+   ใช้เฉพาะชื่อที่เลือกจากรายการแล้ว (ช่องที่พิมพ์ค้างไม่นับ) กันได้บัญชีผิดคน ── */
+var FA_ACO=false;
+function faAcctClose(){ FA_ACO=false; faAcctDraw(); }
+function faAcctToggle(){ FA_ACO=!FA_ACO; if(FA_ACO) frxStart(); faAcctDraw(); }
+function faPartMemo(t, per){   /* "งวด 3 งานน้ำก่ำเบิกก่อนบางส่วน" · ยาวเกินช่องธนาคาร = ตัดชื่องานออก */
+  var max=(+t.memoMax>=20)?+t.memoMax:40, p=(t.kind==='project' && per)?per+' ':'', x=p+'งาน'+(t.short||'')+'เบิกก่อนบางส่วน';
+  return x.length<=max ? x : p+'เบิกก่อนบางส่วน';
+}
+function faAcctDraw(){
+  var box=document.getElementById('fa-acct'); if(!box) return;
+  var own=String((typeof faCb!=='undefined' && faCb && faCb.value) || '').trim();
+  if(!own){ FA_ACO=false; box.innerHTML=''; box.style.display='none'; return; }
+  box.style.display='';
+  var h='<button type="button" class="fa-acb" aria-expanded="'+(FA_ACO?'true':'false')+'" onclick="faAcctToggle()">🏦 ข้อมูลบัญชี '+(FA_ACO?'▲':'▼')+'</button>';
+  if(!FA_ACO){ box.innerHTML=h; return; }
+  if(FRX.err.payees){ box.innerHTML=h+'<div class="fa-acp frx-warn">โหลดข้อมูลบัญชีไม่ได้ — โหลดหน้าใหม่แล้วลองอีกครั้ง</div>'; return; }
+  if(!FRX.ok.payees){ box.innerHTML=h+'<div class="fa-acp vr-mut">กำลังโหลดข้อมูลบัญชี…</div>'; return; }
+  var p=FRX.payees[frxPayeeId(own)]||null;
+  if(frxAcctMiss(p)){ box.innerHTML=h+'<div class="fa-acp frx-warn">ยังไม่มีข้อมูลบัญชีครบของ '+frxE(own)+' — ใส่ที่เมนู จัดการทะเบียนรถ › ข้อมูลผู้รับเงิน</div>'; return; }
+  var sel=document.getElementById('fa-tag'), t=frxTag((frxAdm() && sel && sel.value) || FRX_PORT)||{}, memo=faPartMemo(t, (document.getElementById('fa-per')||{}).value||'');
+  var amt=frxR2(parseFloat((document.getElementById('fa-amt')||{}).value)||0), K=t.kind==='project' ? frxAdvCap(t.id, own) : null;
+  var bad=!(amt>0) ? 'ใส่จำนวนเงินก่อน' : t.kind!=='project' ? '' : (!K || K.wait) ? 'กำลังโหลดยอดที่เบิกได้…' : K.noRate ? 'ยังเบิกไม่ได้' : !(Math.round(amt*100)<=Math.round(K.left*100)) ? 'เกินยอดที่เบิกได้' : '';
+  box.innerHTML=h+'<div class="fa-acp">'+(frxAcctChk(p)?'<div class="frx-chk" style="display:inline-block;margin-bottom:8px">ตรวจบัญชีก่อนโอน</div>':'')
+    +'<div class="frx-acbox"><div class="frx-acl"><div class="frx-acbank">'+frxE(p.bank)+'</div><div class="vr-mut">เลขบัญชี</div><div class="frx-acno">'+frxE(p.acctNo)+'</div><div class="vr-mut">ชื่อบัญชี: '+frxE(p.acctName)+'</div></div>'
+      +frxCpBtn('คัดลอก', String(p.acctNo).replace(/\D/g,''), 'เลขบัญชี', false, 'frx-cp-ac')+'</div>'
+    +'<div class="frx-lbl">ยอดโอน</div><div class="frx-fld"><div class="frx-fv">'+(bad?'<span class="vr-mut">'+bad+'</span>':'<span class="frx-amt">'+frxM(amt)+'</span>')+'</div>'+frxCpBtn('', amt.toFixed(2), 'ยอด', !!bad, 'frx-cp-ic')+'</div>'
+    +'<div class="frx-lbl">บันทึกช่วยจำ</div><div class="frx-fld"><div class="frx-fv frx-fm">'+frxE(memo)+'</div>'+frxCpBtn('', memo, 'ข้อความ', false, 'frx-cp-ic')+'</div></div>';
+}
 function frxCapShow(){
+  faAcctDraw();
   var box=document.getElementById('fa-cap'); if(!box) return; var C=frxCapCur();
   if(!C || !C.owner){ box.innerHTML=''; box.style.display='none'; return; }
-  box.style.display=''; frxLoadTrips(C.tag.project).then(function(){ var e=document.getElementById('fa-cap'); if(e && e.dataset.w==='1') frxCapShow(); }).catch(function(){});
+  box.style.display=''; frxLoadTrips(C.tag.project).then(function(){ var e=document.getElementById('fa-cap'); var K2=frxAdvCap(C.tag.id, C.owner); if(e && e.dataset.w==='1' && K2 && !K2.wait) frxCapShow(); }).catch(function(){});
   var K=frxAdvCap(C.tag.id, C.owner), amt=parseFloat((document.getElementById('fa-amt')||{}).value)||0;
   if(!K || K.wait){ box.dataset.w='1'; box.innerHTML='<div class="vr-mut">กำลังโหลดยอดเที่ยวที่ข้อมูลครบ…</div>'; return; }
   box.dataset.w='';
