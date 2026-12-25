@@ -5086,7 +5086,7 @@ async function initPayrollTab() {
   setQuickType('full');
 
   if (!prLoaded) {
-    toast('⏳ กำลังโหลดข้อมูลพนักงาน...');
+    if (!document.documentElement.classList.contains('mb')) toast('⏳ กำลังโหลดข้อมูลพนักงาน...');   /* มือถือ: บอกในช่องรายชื่อแทน ไม่ลอยทับ */
     await prLoadEmployees();
     await prLoadAttendance(today.slice(0, 7));
     prLoaded = true;
@@ -16596,8 +16596,8 @@ html.mb .mb-shbtn.solidred{background:var(--m-red);border-color:var(--m-red);col
 html.mb .mb-p-btn+.mb-p-btn{margin-top:9px;}
 html.mb .mb-p-two{display:grid;grid-template-columns:1fr 1.3fr;gap:10px;margin-top:12px;}
 html.mb .mb-p-two .mb-p-btn+.mb-p-btn{margin-top:0;}
-html.mb .mb-p-fab{position:sticky;bottom:calc(var(--m-navh) + env(safe-area-inset-bottom) + 10px);z-index:8;margin-top:12px;}
-html.mb .mb-p-fab .mb-p-btn{box-shadow:0 6px 18px rgba(17,97,54,.22);}
+/* ปุ่มเพิ่มที่เลือก: อยู่ท้ายรายชื่อ ไม่ลอยบัง (คุณหลิง 25 ธ.ค. 69) */
+html.mb .mb-p-fab{margin-top:12px;}
 html.mb .mb-p-full{min-height:44px;border-radius:10px;border:1px solid #cfe6d8;background:var(--m-green-bg);
   color:var(--m-green-d);font-family:var(--font);font-size:13px;font-weight:800;padding:0 12px;white-space:nowrap;cursor:pointer;}
 
@@ -17035,7 +17035,7 @@ html.mb #empModalOverlay .type-toggle .type-btn{flex:1;}
         + '<div class="mb-p-nm">'+esc(e.nickname)+'</div>'
         + (done?'<span class="mb-p-tag">บันทึกแล้ว</span>':'')
         + '<span class="mb-p-mut">'+rateTxt(e)+'</span></div>'+chips;
-    }).join('') || '<div class="mb-p-empty">ยังไม่มีพนักงานในระบบ</div>';
+    }).join('') || '<div class="mb-p-empty">'+((typeof prLoaded!=='undefined' && !prLoaded)?'⏳ กำลังโหลดรายชื่อพนักงาน…':'ยังไม่มีพนักงานในระบบ')+'</div>';
     [].forEach.call(box.querySelectorAll('.mb-p-pr'), function(r){
       r.onclick=function(){
         if(r.classList.contains('done')){ if(typeof toast==='function') toast('บันทึกแล้ว — แตะชื่อในตารางลงงานด้านล่างเพื่อแก้ไข'); return; }
