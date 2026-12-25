@@ -21486,7 +21486,9 @@ async function frxTagSave(id){
   if(!(await uiConfirm('บันทึกแท็ก "'+short+'" ('+proj+')\nบุคคล '+rp+' · นิติบุคคล '+rc+' บาท/คิว · หัก '+wht+'%\n\nยืนยัน?'))) return;
   var rec={name:name, short:short, kind:'project', project:proj, rate:{person:rp, company:rc}, whtCompany:FRX_WHT, memoMax:mx, active:act, by:frxWho(), at:frxNow()}, tref=db.collection('fr_tags').doc(tid);
   (id ? Promise.resolve() : db.collection('fr_tags').where('project','==',proj).get().then(function(q){ if(q.size) throw new Error('โครงการนี้มีแท็กแล้ว (รวมแท็กที่ปิด) — แก้แท็กเดิมแทน'); }))
-    .then(function(){ return db.runTransaction(function(tx){ return tx.get(tref).then(function(d){ if(!id && d.exists) throw new Error('มีแท็กนี้แล้ว'); if(id && (!d.exists || d.data().project!==proj)) throw new Error('แท็กเปลี่ยนไปแล้ว — โหลดใหม่'); var d0=d.exists?d.data():{}; rec.advTok=d0.advTok||''; if(d0.payTok) rec.payTok=d0.payTok; if(d0.lastPay) rec.lastPay=d0.lastPay; if(d0.siteN) rec.siteN=d0.siteN; tx.set(tref, rec);   /* แก้แท็ก = คงตัวนับเบิก + ตัวล็อกการจ่ายไว้ */ }); }); })
+    .then(function(){ return db.runTransaction(function(tx){ return tx.get(tref).then(function(d){ if(!id && d.exists) throw new Error('มีแท็กนี้แล้ว'); if(id && (!d.exists || d.data().project!==proj)) throw new Error('แท็กเปลี่ยนไปแล้ว — โหลดใหม่'); var d0=d.exists?d.data():{}; var out=Object.assign({}, rec, {advTok:d0.advTok||''});
+      ['payTok','lastPay','siteN','lastAdv','coLast','coTok'].forEach(function(k){ if(d0[k]) out[k]=d0[k]; });   /* r56: คงตัวเช็กปิดยอดรถบริษัทล่าสุด (frxCoSeen) ด้วย · สร้างใหม่ทุกรอบ transaction (Codex) */
+      tx.set(tref, out);   /* แก้แท็ก = คงตัวนับเบิก + ตัวล็อกการจ่ายไว้ */ }); }); })
     .then(function(){ toast('✅ บันทึกแท็กแล้ว',2000); }).catch(function(e){ uiAlert('บันทึกไม่สำเร็จ: '+((e&&e.message)||e)); });
 }
 
