@@ -19191,6 +19191,14 @@ html.mb #tp4.own-full #mbOwn{margin-bottom:14px;}
 .frx-lb{display:block;font-size:12px;color:var(--muted);margin:8px 0 4px}
 .frx-chip{border:1px solid var(--border);background:var(--bg2);color:var(--text);border-radius:18px;padding:7px 14px;margin:0 6px 6px 0;font-family:inherit;font-size:14px;cursor:pointer}
 .frx-chip.on{background:#137a3a;border-color:#137a3a;color:#fff;font-weight:700}
+.frx-pg{margin:10px 0 12px}.frx-ph,.frx-pr{display:grid;grid-template-columns:1.1fr 1fr 1fr 1fr;align-items:center;padding:0 12px}.frx-ph{font-size:13px;color:#55635b;padding-bottom:4px}
+.frx-ph span:not(:first-child),.frx-pr span{text-align:right}.frx-pr{width:100%;min-height:48px;margin:0 0 6px;border:1px solid var(--border);border-radius:12px;background:var(--bg2,#fff);color:var(--text);font-family:inherit;font-size:17px;text-align:left;cursor:pointer;font-variant-numeric:tabular-nums}
+.frx-pr.on{border:2px solid #137a3a;background:#eaf5ee;color:#1f2a24}.frx-pr .g,.frx-pr .o{font-weight:800}.frx-pg .g,.frx-pt.g{color:#137a3a}.frx-pg .o,.frx-pt.o{color:#8a5600}.frx-pu{font-size:13px;padding:0 12px}
+.frx-pbox{border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin:0 0 10px}.frx-pt{font-size:20px;font-weight:800}.frx-pbar{display:flex;height:16px;border-radius:8px;overflow:hidden;background:#f3d9a4;margin:10px 0}.frx-pbar i{display:block}
+.frx-pl{display:flex;align-items:center;gap:9px;padding:2px 0;font-size:15px}.frx-pl i{width:14px;height:14px;border-radius:4px;flex:none}.frx-pl span{flex:1}
+.frx-ptg{width:100%;min-height:44px;margin-top:8px;border:0;border-top:1px solid var(--border);background:none;color:#137a3a;font-family:inherit;font-size:15px;font-weight:700;text-align:left;padding:6px 0 0;cursor:pointer}
+.frx-pnh{font-weight:800;margin:12px 0 4px}.frx-pn{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--border);font-size:15px}.frx-pn>b{white-space:nowrap}.frx-pn small{display:block;font-size:13px;color:#55635b}
+.frx-pn.o{background:#fff6e5;border:1px solid #e6bd6a;border-radius:10px;padding:9px 12px;margin:6px 0;color:#1f2a24}.frx-pn small.r{color:#9b1c1c;font-weight:700}
 .frx-sum{margin:10px 0 4px;font-size:14px}
 .frx-card{border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin:10px 0;background:var(--bg2,#fff);position:relative}
 .frx-card.frx-done{opacity:.85;border-style:dashed}
@@ -20049,6 +20057,7 @@ function frxCalcProj(tag, per){
     var nx=x.paid && mineP(x) ? {id:x.paid._id, seq:frxPoSeqOf(x.paid)} : frxPoNext(tag.id, per, x.pid), gk=x.key+'|'+nx.id;
     var G=g[gk]; if(!G){ G=g[gk]={owner:x.own, key:x.key, cid:nx.id, seq:nx.seq, kiu:0, n:0, plates:{}, rows:[], wait:[], carry:0, docs:{}}; order.push(gk); }
     if(x.paid && !mineP(x)){ if(!G.reown) G.reown=x.paid; return; }
+    if(!x.paid && x.tri.ok && !(+x.r.fk>0)){ G.zero=(G.zero||0)+1; G.zpl=G.zpl||{}; var zp=x.r.plate||'-'; G.zpl[zp]=(G.zpl[zp]||0)+1; }   /* r54: ข้อมูลครบแต่ยังไม่มีคิวค่าขนส่ง = จ่ายไปเที่ยวนั้นจะได้ 0 บาท */
     if(x.tri.ok || x.paid || (!x.dup && frxP1Pay(tag.id, per, x.r))){ G.kiu+=(+x.r.fk||0); G.n++; G.plates[normPlate(x.r.plate)]=1; G.rows.push(x.r); G.docs[tpDocId(tag.project, x.doc.per)]={id:tpDocId(tag.project, x.doc.per), at:x.doc.at||'', tok:x.doc.tok||''}; if(x.r.per!==per) G.carry++; }
     else { G.wait.push(x); if(x.dup) G.dup=(G.dup||0)+1; }   /* รวมคิวดิบ แล้วค่อยคูณราคา (ไม่ปัดก่อน) */
   });
@@ -20069,10 +20078,11 @@ function frxCalcProj(tag, per){
     var miss=!G.seq ? 'จ่ายในงวดนี้ครบ 999 ครั้งแล้ว — แจ้งห้อง Code' : !G.owner ? FRX_MISS_OWN : !rtype ? FRX_MISS_TYPE : !(rate>0) ? 'แท็กนี้ยังไม่ได้ตั้งราคา '+(rtype==='company'?'นิติบุคคล':'บุคคล') : (co || old1) ? '' : frxAcctMiss(p);
     if(G.reown) miss='มีเที่ยวในการ์ดนี้ที่จ่ายไปแล้ว ('+(G.reown.per||'')+' ชื่อ '+(G.reown.owner||'-')+') (แก้เจ้าของรถ/วันรับหลังจ่าย?) — ตรวจทะเบียนรถก่อน ห้ามโอนซ้ำ';
     else if(G.dup) miss='มีเที่ยวเลขบิล+ทะเบียนซ้ำกัน '+G.dup+' แถว (ดูตารางตรวจ 3 ทาง) — แก้ไฟล์แล้วนำเข้าใหม่ก่อน ห้ามโอน';
+    else if(!miss && G.zero) miss=frxZeroMiss(G.zero, G.zpl);   /* r54 (คุณหลิงเคาะ 25 ธ.ค. 69): ล็อกจ่าย/หักหนี้/ปิดยอด จนกว่าจะมีคิวครบ */
     else if(!miss && !G.n) miss=FRX_MISS_NONE;
     var docs=G.n ? frxAllDocs(tag.project) : [], absent=G.n ? frxAbsentIds(tag.project) : [];
     return {id:id, seq:G.seq, kind:'project', tag:tag.id, per:per, owner:G.owner||G.key, pid:pid, payee:p, type:type, rtype:rtype, p1:p1, co:co, kiu:kiu, n:G.n, rate:rate, gross:gross, wht:wht, whtRate:whtOn?FRX_WHT:0,
-            adv:adv, advSum:advSum, net:frxR2(avail-advSum), plates:plates, memo:memo, miss:miss, rows:G.rows, wait:G.wait, carry:G.carry, docs:docs, absent:absent, tids:G.rows.map(frxTid).sort(), range:rng, docId:tpDocId(tag.project, per), docAt:doc.at||'', docTok:doc.tok||'', vehKeys:vehKeys, vehSig:vehSig, vehPlates:vehPlates, src:T.src||'old', advTok:(FRX.tags[tag.id]||{}).advTok||'', payTok:(FRX.tags[tag.id]||{}).payTok||''};
+            adv:adv, advSum:advSum, net:frxR2(avail-advSum), plates:plates, memo:memo, miss:miss, zero:G.zero||0, rows:G.rows, wait:G.wait, carry:G.carry, docs:docs, absent:absent, tids:G.rows.map(frxTid).sort(), range:rng, docId:tpDocId(tag.project, per), docAt:doc.at||'', docTok:doc.tok||'', vehKeys:vehKeys, vehSig:vehSig, vehPlates:vehPlates, src:T.src||'old', advTok:(FRX.tags[tag.id]||{}).advTok||'', payTok:(FRX.tags[tag.id]||{}).payTok||''};
   });
   /* เที่ยวที่จ่ายแล้วหายจากตาราง (ทุกงวด) = ถูกแก้บิล/ทะเบียน/วันรับ หรือลบ → ห้ามจ่ายทั้งโครงการจนกว่าตรวจ */
   var docKey={}; T.docs.forEach(function(d){ (d.rows||[]).forEach(function(r){ if(r && r.per===d.per) docKey[frxRowKey(r)]=1; }); });
@@ -20111,6 +20121,49 @@ function frxCalcPort(){
             kiu:+p.totalNetKiu||0, n:+p.tripCount||0, gross:+p.totalAmount||0, wht:+p.whtAmount||0, advSum:+p.advDeducted||0, credit:+p.creditDeducted||0, net:frxR2(p.netPaid), plates:plates, memo:memo, miss:'', range:{a:p.dateFrom, b:p.dateTo}, src:p, fpId:p._id, payTok:(FRX.tags[FRX_PORT]||{}).payTok||''};
   }).map(function(c){ if(!FRX.payouts[c.id]) c.miss=frxPortOverlap(c) || frxAcctMiss(c.payee); return c; });
 }
+/* ── r54 (คุณหลิงเคาะแบบ 25 ธ.ค. 69): สรุปเที่ยวต่องวด — ทั้งหมด / จ่ายแล้ว / เหลือ นับเป็น "เที่ยว" ตามงวดของเที่ยวเอง (ไม่ใช่จำนวนรายหรือใบจ่าย) ── */
+function frxZeroMiss(n, pl){ var k=Object.keys(pl||{}).sort(); return 'มี '+n+' เที่ยวที่ยังไม่มีคิวค่าขนส่ง ('+k.slice(0,3).map(function(x){ return x+' '+pl[x]+' เที่ยว'; }).join(', ')+(k.length>3?' …':'')+') — เติมคิวในรายเที่ยวโครงการก่อน ห้ามโอน'; }
+function frxPerCount(tag, PL){
+  var out={}, keys={}, seen={}, slip={}, bad=PL.P.noKeys;
+  if(tag.id===FRX_P1_TAG) ((frxCalcProj(tag, 'งวด 1')||{}).cards||[]).forEach(function(c){ if(!FRX.payouts[c.id] && !c.miss && !(FRX.unsure||{})[c.id] && frxP1Hid(c)) c.rows.forEach(function(r){ slip[frxRowKey(r)]=1; }); });   /* r54c (Codex): รอแนบสลิป = เที่ยวในการ์ดเดียวกับที่ frxPayDraw ย้ายไปฝั่งจ่ายแล้ว */
+  PL.list.forEach(function(x){ var o=out[x.r.per]=out[x.r.per]||{all:0, tr:0, debt:0, co:0, slip:0, left:0, L:{}, D:{}}, po=x.paid, k; o.all++; keys[frxRowKey(x.r)]=1; if(po && x.dup) bad=true;   /* r54b (Codex): เที่ยวซ้ำในตารางที่จ่ายแล้ว = ไม่บอกว่าครบ */
+    if(po){ k=po.co?'co':frxDebtFull(po.calc||{})?'debt':'tr'; o[k]++; var dk=po.co?'co':(po.payeeId||po.owner||''), d=o.D[dk]=o.D[dk]||{name:po.co?'รถบริษัท ('+(po.owner||x.own||'')+')':((po.acct||{}).acctName||po.owner||''), n:0, kind:{}, dates:{}}; d.n++; d.kind[k]=1; if(po.paidDate) d.dates[po.paidDate]=1; return; }
+    var pe=x.pid?FRX.payees[x.pid]:null;
+    if(frxIsP1(tag.id, x.tgt) && slip[frxRowKey(x.r)]){ o.slip++; var s=o.D[x.pid]=o.D[x.pid]||{name:(pe&&pe.acctName)||x.own, n:0, kind:{}, dates:{}}; s.n++; s.kind.slip=1; return; }
+    o.left++; var l=o.L[x.key]=o.L[x.key]||{key:x.key, own:x.own, pid:x.pid, name:(pe&&pe.acctName)||x.own||x.key, n:0, zero:0, bad:0, to:{}}; l.n++; if(!x.tri.ok) l.bad++; else if(!(+x.r.fk>0)) l.zero++; l.to[x.tgt||'-']=1; });
+  if(!bad) bad=Object.keys(PL.P.paidKey).some(function(k){ return !keys[k]; });   /* r54b: เทียบแบบเดียวกับ blockAll (บิล/ทะเบียน/วันรับ) */
+  if(!bad) Object.keys(FRX.payouts).forEach(function(k){ var po=FRX.payouts[k]; if(!po || po.tag!==tag.id) return; (po.rowKeys||[]).forEach(function(x){ var i=PL.P.idOf(x); if(seen[i]) bad=true; seen[i]=1; }); });   /* r54b: เที่ยวเดียวอยู่ในใบจ่ายมากกว่าหนึ่งที่ */
+  return {per:out, bad:bad};
+}
+function frxSumTog(){ FRX.sel.names=!FRX.sel.names; frxPayDraw(); }
+function frxPerBoxHtml(tag, pers, per, cards){
+  var PL=frxPool(tag); if(!PL) return ''; var C=frxPerCount(tag, PL); FRX.perC=C.per[per]||null; var Z={all:0, tr:0, debt:0, co:0, slip:0, left:0, L:{}, D:{}};
+  var h='<div class="frx-pg"><div class="frx-ph"><span>เลือกงวด</span><span>ทั้งหมด</span><span>จ่ายแล้ว</span><span>เหลือ</span></div>'
+    +pers.map(function(p){ var o=C.per[p]||Z, on=p===per; return '<button type="button" class="frx-pr'+(on?' on':'')+'" aria-pressed="'+on+'" data-v="'+frxE(p)+'" onclick="frxSelPer(this.dataset.v)"><b>'+frxE(p)+'</b><span>'+(o.all||'-')+'</span><span class="g">'+(o.all?o.all-o.left:'-')+'</span><span class="'+(o.left?'o':'g')+'">'+(!o.all?'-':o.left||(C.bad?'0':'ครบ'))+'</span></button>'; }).join('')
+    +'<div class="vr-mut frx-pu">หน่วยเป็นเที่ยว · รวมรถบริษัท</div></div>';
+  if(C.bad) h+='<div class="frx-warn" style="margin:6px 0">⚠️ มีใบจ่ายที่จับคู่กับตารางเที่ยวไม่ได้ จำนวนจ่ายแล้ว/เหลืออาจไม่ตรง — ตรวจก่อนโอน</div>';
+  var o=C.per[per]; if(!o || !o.all) return h;
+  var paid=o.all-o.left, w=function(n, c){ return n?'<i style="width:'+(n/o.all*100)+'%;background:'+c+'"></i>':''; }, lg=function(n, c, l){ return n?'<div class="frx-pl"><i style="background:'+c+'"></i><span>'+l+'</span><b>'+n+' เที่ยว</b></div>':''; };
+  h+='<div class="frx-pbox"><div class="frx-pt '+(o.left?'o':'g')+'">'+frxE(per)+' '+(!o.left?(C.bad?'ไม่เหลือเที่ยวรอจ่าย':'จ่ายครบแล้ว'):paid?'เหลือ '+o.left+' เที่ยว':'ยังไม่ได้จ่าย')+'</div><div class="vr-mut">จ่ายแล้ว '+paid+' จากทั้งหมด '+o.all+' เที่ยว</div>'
+    +'<div class="frx-pbar" aria-hidden="true">'+w(o.tr,'#137a3a')+w(o.slip,'#a9c23f')+w(o.debt,'#7db892')+w(o.co,'#25446f')+'</div>'
+    +lg(o.tr,'#137a3a','โอนแล้ว')+lg(o.slip,'#a9c23f','โอนแล้ว รอแนบสลิป')+lg(o.debt,'#7db892','หักหนี้แล้ว')+lg(o.co,'#25446f','รถบริษัท ปิดยอดแล้ว')+lg(o.left,'#f3d9a4','ยังไม่ได้จ่าย')
+    +'<button type="button" class="frx-ptg" aria-expanded="'+!!FRX.sel.names+'" onclick="frxSumTog()">'+(FRX.sel.names?'▴ ซ่อนรายชื่อ':'▾ ดูรายชื่อทั้งงวด')+'</button>';
+  if(FRX.sel.names){
+    var byN=function(a,b){ return (b.n-a.n) || String(a.name).localeCompare(String(b.name),'th'); }, vals=function(m){ return Object.keys(m).map(function(k){ return m[k]; }).sort(byN); };
+    var L=vals(o.L), D=vals(o.D);
+    h+=(L.length?'<div class="frx-pnh">ยังไม่ได้จ่าย '+L.length+' ราย</div>':'')+L.map(function(l){
+      var c=(cards||[]).filter(function(c){ return !FRX.payouts[c.id] && (l.own ? c.owner===l.own : c.owner===l.key); })[0], to=Object.keys(l.to).filter(function(t){ return t!==per; }), t=[], red='';
+      if(l.zero) red=l.zero+' เที่ยวยังไม่มีคิวค่าขนส่ง ห้ามโอน';
+      if(!l.own) t.push(FRX_MISS_OWN);
+      if(l.bad) t.push('ข้อมูลไม่ครบ '+l.bad+' เที่ยว');
+      if(to.length) t.push(to[0]==='-'?'รอจ่ายงวดถัดไป':'ยกไปจ่าย '+to.join(', '));
+      if(c && l.own && !to.length && !l.zero){ if((FRX.unsure||{})[c.id]) t.push('ไม่แน่ใจว่าจ่ายแล้วหรือยัง ตรวจก่อน'); else if(c.miss) t.push(c.miss); else if(c.co) t.push('รถบริษัท ยังไม่ปิดยอด'); else t.push('ยอดโอน '+frxM(c.net-frxDebtAmt(c))+' บาท'+(c.carry?' (รวมที่ยกมา '+c.carry+' เที่ยว)':'')); }
+      return '<div class="frx-pn o"><div><span>'+frxE(l.name)+'</span>'+(t.length?'<small>'+frxE(t.join(' · '))+'</small>':'')+(red?'<small class="r">'+red+'</small>':'')+'</div><b>'+l.n+' เที่ยว</b></div>'; }).join('')
+      +(D.length?'<div class="frx-pnh">จ่ายแล้ว '+D.length+' ราย</div>':'')+D.map(function(d){ var dt=Object.keys(d.dates).sort().map(vrBE).join(' และ '), k=[d.kind.tr?'โอนแล้ว':'', d.kind.slip?'โอนแล้ว รอแนบสลิป':'', d.kind.debt?'หักหนี้แล้ว':'', d.kind.co?'ปิดยอดแล้ว':''].filter(Boolean).join(' / ');
+        return '<div class="frx-pn"><div><span>'+frxE(d.name)+'</span><small>'+frxE(k+(dt?' '+dt:''))+'</small></div><b>'+d.n+' เที่ยว</b></div>'; }).join('');
+  }
+  return h+'</div>';
+}
 function frxPayDraw(){
   var box=document.getElementById('frx-pay'); if(!box) return; frxStart();
   var need=frxAdm() ? ['payouts','payees','padv','tags','cos'] : ['payouts','payees'];
@@ -20139,9 +20192,9 @@ function frxPayDraw(){
     var pers=T.docs.map(function(d){ return d.per; }).filter(function(p){ return p!==TP_CUT; });
     Object.keys(FRX.payouts).forEach(function(k){ var po=FRX.payouts[k]; if(po && po.tag===tag.id && po.per && pers.indexOf(po.per)<0) pers.push(po.per); });   /* งวดที่จ่ายแล้วแต่ตารางต้นทางหาย */
     pers.sort(tpPerSort);
-    if(pers.indexOf(S.per)<0) S.per=pers[pers.length-1]||'';
-    head+='<div class="frx-lb">งวด</div><div>'+(pers.length?chips(pers.map(function(p){ return {v:p, l:p}; }), S.per, 'frxSelPer'):'<span class="vr-mut">ยังไม่มีรายเที่ยวของโครงการนี้</span>')+'</div>';
+    if(pers.indexOf(S.per)<0) S.per=pers[pers.length-1]||''; FRX.perC=null;
     var R=S.per ? frxCalcProj(tag, S.per) : {cards:[], trips:[]}; cards=R ? R.cards : []; tri=(R && !T.err) ? frxTriHtml(tag, S.per, R.trips||[]) : '';
+    head+=pers.length && !T.err ? frxPerBoxHtml(tag, pers, S.per, cards) : '<div class="frx-lb">งวด</div><div>'+(pers.length?chips(pers.map(function(p){ return {v:p, l:p}; }), S.per, 'frxSelPer'):'<span class="vr-mut">ยังไม่มีรายเที่ยวของโครงการนี้</span>')+'</div>';   /* r54 */
   } else {
     if(!FRX.portOk){ box.innerHTML=head+'<div class="vr-mut" style="padding:10px 0">กำลังโหลดใบจ่าย…</div>'+frxTagCfgBox(); frxLoadPort().then(frxPayDraw).catch(function(e){ if(e&&e.cancel) return; FRX.portOk=true; FRX.port=[]; FRX.portErr=(e&&e.message)||String(e); frxPayDraw(); }); return; }
     if(FRX.portStale || FRX.portErr){ box.innerHTML=head+(FRX.portErr?'<div class="smsg err" style="display:block">❌ โหลดใบจ่ายไม่ได้: '+frxE(FRX.portErr)+' <button type="button" class="vr-rb" onclick="frxPortReload()">🔄 ลองใหม่</button></div>':'')+'<div class="frx-warn" style="margin-top:8px">⛔ ใบจ่ายอาจไม่ล่าสุด (หลุดเน็ต/โหลดไม่ได้) — ห้ามโอนจนกว่าโหลดได้</div>'+frxTagCfgBox(); return; }
@@ -20158,7 +20211,11 @@ function frxPayDraw(){
   wait=frxWaitSort(wait);
   var allW=wait, p1W=adm ? wait.filter(function(c){ return !c.miss && frxP1Hid(c); }) : []; if(p1W.length) wait=wait.filter(function(c){ return p1W.indexOf(c)<0; });   /* r44 งวด 1 ที่โอนไปแล้ว = อยู่ฝั่งจ่ายแล้ว (ป้ายรอแนบสลิป) ไม่ค้างในรอจ่าย */
   var coL=adm && tag.kind==='project' ? frxCoList(tag.id) : [], coN=coL.filter(function(x){ return x.per===S.per; }).length; if(S.st==='co' && !coL.length) S.st='wait';   /* r42 */
-  head+='<div class="frx-lb">สถานะ</div><div>'+chips([{v:'wait', l:'รอจ่าย ('+wait.length+')'},{v:'paid', l:'จ่ายแล้ว ('+(paidList.length+p1W.length)+')'}], S.st, 'frxSelSt')+(coL.length?'<button type="button" class="frx-chip'+(S.st==='co'?' on':'')+'" onclick="frxSelSt(\'co\')">🔒 ปิดยอดแล้ว ('+coN+')</button>':'')+'</div>'+(coL.length && S.st!=='co'?frxCoBar(tag.id, S.per):'');
+  var prj=tag.kind==='project' && !tag.staff, nT=function(L){ return L.reduce(function(s,c){ return s+(+c.n||0)+((c.wait||[]).length); },0); }, nP=function(L){ return L.reduce(function(s,po){ return s+((po.rowKeys||[]).length); },0); };   /* r54: ปุ่มสถานะบอกทั้งรายและเที่ยว */
+  var pN={}; paidList.forEach(function(po){ pN[po.payeeId||po.owner||po._id]=1; }); p1W.forEach(function(c){ pN[c.pid||c.owner]=1; }); var paidN=Object.keys(pN).length;
+  var nO=function(L){ return L.reduce(function(s,c){ return s+(+c.n||0); },0); }, pc=prj ? FRX.perC : null, nW=nT(wait), nD=nP(paidList)+nO(p1W), nC=nP(coL.filter(function(x){ return x.per===S.per; }));
+  var pcNote=pc && (nW!==pc.left || nD+nC!==pc.all-pc.left) ? '<div class="vr-mut" style="margin:2px 0 8px">เลขบนปุ่มนับตามงวดที่จ่าย ส่วนตารางด้านบนนับตามงวดของเที่ยว จึงไม่เท่ากันเมื่อมีเที่ยวยกข้ามงวด</div>' : '';   /* r54b (Codex) */
+  head+='<div class="frx-lb">สถานะ</div><div>'+chips([{v:'wait', l:prj?'รอจ่าย '+wait.length+' ราย · '+nW+' เที่ยว':'รอจ่าย ('+wait.length+')'},{v:'paid', l:prj?'จ่ายแล้ว '+paidN+' ราย · '+nD+' เที่ยว':'จ่ายแล้ว ('+(paidList.length+p1W.length)+')'}], S.st, 'frxSelSt')+(coL.length?'<button type="button" class="frx-chip'+(S.st==='co'?' on':'')+'" onclick="frxSelSt(\'co\')">🔒 ปิดยอดแล้ว '+(prj?nC+' เที่ยว':'('+coN+')')+'</button>':'')+'</div>'+pcNote+(coL.length && S.st!=='co'?frxCoBar(tag.id, S.per):'');
   if(S.st==='co'){ box.innerHTML=head+note+frxCoPage(tag.id, S.per)+frxWhtBox()+frxTagCfgBox(); return; }
   var isPaid=S.st==='paid', n=isPaid?paidList.length:wait.filter(function(c){ return !c.co && !frxP1Hid(c); }).length, hid=isPaid?p1W.length:0;
   var tot=frxR2(isPaid ? paidList.reduce(function(s,po){ return s+frxRealOf(po.calc); },0) : wait.reduce(function(s,c){ return s+(c.miss || c.co || frxP1Hid(c) ? 0 : c.net-frxDebtAmt(c)); },0));   /* r47 */
@@ -20166,7 +20223,7 @@ function frxPayDraw(){
   if(FRX.addf && !FRX.addBusy && (isPaid || !wait.some(function(c){ return frxNeedInfo(c) && frxAddKey(c)===FRX.addf.key; }))) FRX.addf=null;   /* r29: การ์ดที่เปิดฟอร์มไว้ ครบแล้ว/หายไป = ปิดฟอร์ม */
   var guide=adm && !isPaid ? frxGuideHtml(wait) : '';
   var ae=document.activeElement, aid=(ae && ae.id && box.contains(ae) && /^frx-(af|wht)-/.test(ae.id)) ? ae.id : '', ass=null; try{ if(aid) ass=[ae.selectionStart, ae.selectionEnd]; }catch(x){}
-  box.innerHTML=head+(isPaid?(adm && frxIsP1(tag.id, S.per)?frxLastPaidHtml():''):frxLastPaidHtml()+tri)+guide+note+(hid?'<div class="frx-sum">🟡 โอนแล้ว รอแนบสลิป <b>'+hid+'</b> ราย</div>'+p1W.map(function(c){ return frxCardHtml(c, null); }).join('')+(n?'<div class="frx-sum" style="margin-top:14px">✅ จ่ายแล้ว มีสลิปครบ</div>':''):'')+(!n && (isPaid ? hid : wait.length)?'':n?'<div class="frx-sum">'+n+' ผู้รับ'+(hid?'ที่มีสลิปแล้ว':'')+' · รวมยอดโอน <b>'+frxM(tot)+'</b> บาท'+(hid?' (ยังไม่รวมที่รอแนบสลิป)':'')+'</div>':'<div class="vr-mut" style="padding:14px 0">'+(isPaid?'ยังไม่มีรายการที่จ่ายแล้ว':'ไม่มีรายการรอจ่าย')+'</div>')
+  box.innerHTML=head+(isPaid?(adm && frxIsP1(tag.id, S.per)?frxLastPaidHtml():''):frxLastPaidHtml()+tri)+guide+note+(hid?'<div class="frx-sum">🟡 โอนแล้ว รอแนบสลิป <b>'+hid+'</b> ราย</div>'+p1W.map(function(c){ return frxCardHtml(c, null); }).join('')+(n?'<div class="frx-sum" style="margin-top:14px">✅ จ่ายแล้ว มีสลิปครบ</div>':''):'')+(!n && (isPaid ? hid : wait.length)?'':n?'<div class="frx-sum">'+(isPaid && prj && !hid && paidN!==n ? paidN+' ผู้รับ ('+n+' ใบจ่าย)' : n+' ผู้รับ')+(hid?'ที่มีสลิปแล้ว':'')+(!isPaid && prj && wait.some(function(c){ return c.miss; }) ? ' · ยังโอนไม่ได้ '+wait.filter(function(c){ return c.miss; }).length+' ราย' : '')+' · รวมยอดโอน <b>'+frxM(tot)+'</b> บาท'+(hid?' (ยังไม่รวมที่รอแนบสลิป)':'')+'</div>':'<div class="vr-mut" style="padding:14px 0">'+(isPaid?'ยังไม่มีรายการที่จ่ายแล้ว':'ไม่มีรายการรอจ่าย')+'</div>')
     +(isPaid ? frxDiffBox(paidList)+paidList.map(function(po){ return frxPaidCardHtml(po, byId[po._id]); }).join('') : wait.map(function(c){ return frxCardHtml(c, null); }).join(''))+frxWhtBox()+frxTagCfgBox();
   if(aid){ var ne=document.getElementById(aid); if(ne && !ne.disabled){ try{ ne.focus({preventScroll:true}); if(ass && ass[0]!=null) ne.setSelectionRange(ass[0], ass[1]); }catch(x){} } }   /* r29: วาดใหม่ระหว่างพิมพ์ = ไม่หลุดช่อง */
 }
@@ -20989,7 +21046,8 @@ async function frxCoClose(id){
   var sn=frxSnap(c); FRX.coBusy=id;
   try{
     if(!(await uiConfirm('🔒 ปิดยอดรถบริษัท '+c.per+'?\n'+frxM(c.net)+' บาท · '+c.n+' เที่ยว\n\nไม่มีการโอนเงิน · เปิดกลับได้'))) return;
-    var c2=frxFindCard(id); if(!c2 || frxSnap(c2)!==sn) throw new Error('ยอดเปลี่ยนระหว่างยืนยัน — ดูยอดล่าสุดบนการ์ดแล้วกดใหม่');
+    var c2=frxFindCard(id); if(c2 && c2.miss) throw new Error(c2.miss);   /* r54d (Codex): ล็อกที่เกิดระหว่างรอยืนยัน (เช่น คิวกลายเป็น 0) */
+    if(!c2 || !c2.co || !(c2.n>0) || frxSnap(c2)!==sn) throw new Error('ยอดเปลี่ยนระหว่างยืนยัน — ดูยอดล่าสุดบนการ์ดแล้วกดใหม่');
     frxPayDraw(); var rec=await frxCoSure(c2, true); FRX.cos[id]=rec; FRX.payouts[id]=rec; toast('🔒 ปิดยอดแล้ว '+frxM(c2.net)+' บาท',2500);
   }catch(e){ uiAlert('ยังไม่ได้ปิดยอด: '+((e&&e.message)||e)); } finally{ FRX.coBusy=''; frxPayDraw(); }
 }
