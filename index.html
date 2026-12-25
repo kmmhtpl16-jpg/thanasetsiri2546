@@ -16290,7 +16290,7 @@ function tpBillXlsx(){
 </script>
 <style id="sb-css">
 /* ── เมนูซ้าย (25 ก.ย. 69) — เฉพาะจอกว้างกว่า 700px · มือถือไม่แตะ ── */
-#sbMenu,#sbBurger,#sbMask,#sbCrumb{display:none}
+#sbMenu,#sbBurger,#sbMask,#sbCrumb,#sbFav,#sbFavEd,.sb-st,.sb-fold,.sb-pco{display:none}
 @media(min-width:701px){
   html.sb .tab-bar{display:none!important}
   html.sb #appScreen .main-content{flex-direction:row}
@@ -16358,20 +16358,68 @@ function tpBillXlsx(){
   .pr-subtab,.xs-subtab{font-size:15px;padding:10px 16px}
   .sb-it{padding:11px 10px 11px 22px}
 }
+/* จอคอมเท่านั้น (ใช้เมาส์ + กว้าง ≥1100px) — เมนูลัด + หุบหมดตอนเปิด (25 ธ.ค. 69) · เงื่อนไขนี้ต้องตรงกับ PCQ ใน sb-js */
+@media(min-width:1100px) and (pointer:fine){
+  html.sb #sbMenu{padding-top:0;overflow-anchor:none}
+  #sbFav{display:block;padding:8px 0 10px;border-bottom:1px solid var(--border);margin-bottom:8px}
+  .sf-h{display:flex;align-items:center;justify-content:space-between;padding:0 6px 0 14px;font-size:16px;font-weight:800;color:var(--gold)}
+  .sf-lk{border:0;background:none;color:var(--gold2);font:700 15px var(--font);padding:8px;border-radius:6px;cursor:pointer}
+  .sf-lk:hover{background:var(--bg3)}
+  .sf-lk:disabled{opacity:.45;cursor:default;background:none}
+  .sf-r{display:flex;align-items:stretch}
+  .sf-r:hover{background:var(--bg3)}
+  .sf-go{flex:1 1 auto;min-width:0;min-height:40px;padding:5px 4px 5px 22px;border:0;background:none;text-align:left;font:400 17px/1.35 var(--font);color:var(--text);cursor:pointer}
+  .sf-r.on{background:rgba(21,128,61,.12);box-shadow:inset 3px 0 0 var(--gold)}
+  .sf-r.on .sf-go{color:var(--gold2);font-weight:800}
+  .sf-no{padding:4px 14px 2px;font-size:15px;color:var(--muted)}
+  .sf-msg{padding:4px 14px 0;font-size:15px;font-weight:600;color:#a33a00}
+  .sf-msg:empty{display:none}
+  .sb-st{display:flex;align-items:center;justify-content:center;flex:0 0 40px;align-self:stretch;min-height:30px;margin:-4px 0;padding:0;border:0;background:none;cursor:pointer;border-radius:6px}
+  .sf-r .sb-st{margin:0 10px 0 0}
+  .sb-st svg{width:21px;height:21px;fill:none;stroke:#7c8b9c;stroke-width:1.7;stroke-linejoin:round}
+  .sb-st:hover svg{stroke:#a87500}
+  .sb-st.f svg{fill:#e0a100;stroke:#a87500}
+  #sbMenu button:focus-visible,#sbFavEd button:focus-visible{outline:3px solid #2a7fc4;outline-offset:-2px}
+  .sb-it,.sb-pco{display:flex;align-items:center;padding-right:0}
+  .sb-it .sb-tx,.sb-gh .sb-tx{flex:1 1 auto;min-width:0}
+  .sb-lv2>.sb-gh.sb-page{padding-right:0;margin-right:10px}
+  .sb-fold{display:block;margin-left:auto}
+  .sb-fold+.sb-x{margin-left:0}
+  /* หน้าปรับเมนูลัด: แสดงแทนหน้าเดิมในพื้นที่ขวา */
+  html.sb.sb-fed .main-content>.tab-pane{display:none!important}
+  html.sb.sb-fed #sbFavEd{display:block;flex:1 1 auto;min-width:0;overflow-y:auto;padding:22px}
+  html.sb.sb-fed #sbMenu .sb-st{visibility:hidden}
+  .sfe{max-width:860px;display:flex;flex-direction:column;gap:16px}
+  .sfe-c{background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:18px}
+  .sfe-h{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-bottom:10px;font-size:20px;font-weight:800;color:var(--text)}
+  .sfe-h small{font-size:16px;font-weight:400;color:var(--muted)}
+  .sfe-h .sf-lk{margin-left:auto}
+  .sfe-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+  .sfe-b{display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg2);font:600 16px/1.35 var(--font);color:var(--text);text-align:left;cursor:pointer}
+  .sfe-b span{flex:1}
+  .sfe-b i{flex:none;width:26px;height:26px;border-radius:13px;background:var(--gold);color:#fff;font:400 20px/25px var(--font);text-align:center}
+  .sfe-b.m{border-color:#b9d9c5;background:#f2faf5}
+  .sfe-b.m i{background:#b3261e}
+  .sfe-b:disabled{opacity:.45;cursor:default}
+  .sfe-a{display:flex;gap:10px}
+  .sfe-a button{flex:1;min-height:50px;border:1px solid #b8c4d1;border-radius:12px;background:var(--bg2);font:700 17px var(--font);color:var(--text);cursor:pointer}
+  .sfe-a button.p{flex:2;border:0;background:var(--gold);color:#fff}
+}
 </style>
 <script id="sb-js">
 /* ══════════════════════════════════════════════════════════════════
    เมนูซ้ายแบบต้นไม้ (แบบ ACC-BILLING) — จอคอม/แท็บเล็ตเท่านั้น (กว้างกว่า 700px)
    25 ก.ย. 2569 · มือถือยังใช้เมนูล่างแบบ B2 เหมือนเดิม (ไม่แตะ)
    - แท็บเดิมทุกแท็บยังอยู่ครบ แค่เปลี่ยนทางเข้า → เมนูเรียกฟังก์ชันเดิม (goTab/prSwitch/frSetType/xsSub)
+   - จอคอม (เมาส์ + ≥1100px): เปิดมาหุบหมด + เมนูลัดตั้งเองสูงสุด 6 (25 ธ.ค. 69) · แท็บเล็ตทุกขนาดเหมือนเดิม
    - จอ ≥1100px เมนูกางค้าง (ซ่อนได้ด้วย «) · จอ 701–1099px เมนูหุบ แตะ ☰ แล้วเลื่อนออกมา
 ══════════════════════════════════════════════════════════════════ */
 (function(){
   var ADM=1;
-  /* [ชื่อ, ทำอะไร, เฉพาะเจ้าของ?, คำอธิบายเล็ก] · กลุ่ม = {g:ชื่อ, lv, open, kids:[...], go?:กดหัวข้อแล้วไปไหน} */
+  /* [ชื่อ, ทำอะไร, เฉพาะเจ้าของ?, คำอธิบายเล็ก, คลาสเพิ่ม] · กลุ่ม = {g:ชื่อ, lv, open, kids:[...], go?:กดหัวข้อแล้วไปไหน} */
   var T=[
     {g:'💰 รายได้จากขาย', lv:1, open:1, kids:[
-      {g:'ทราย', lv:2, open:1, go:{t:10,s:'sum'}, goAdm:ADM, hint:'สรุปรวมทุกแหล่ง', kids:[
+      {g:'ทราย', lv:2, open:1, go:{t:10,s:'sum'}, goAdm:ADM, fl:'สรุปทรายทุกแหล่ง', hint:'สรุปรวมทุกแหล่ง', kids:[
         ['ใบชั่ง ท่าทรายสังคม',{t:1},0,'นำเข้าไฟล์ตาชั่ง'],
         ['หักน้ำหนัก',{t:2},0],
         ['กองรุ่งชัย น้ำโสม',{t:10,s:'rc'},ADM]
@@ -16409,7 +16457,8 @@ function tpBillXlsx(){
         ['ส่งข้อมูล',{t:5,f:'send'},0,'ถ่ายรูปบิล / PDF จากหน้างาน'],
         ['กล่องข้อมูลเข้า',{t:5,f:'inbox'},ADM,'รูปที่แอดมินหน้างานส่งมา'],
         ['เรตค่าเที่ยว',{t:5,f:'rates'},0],
-        ['จัดการทะเบียนรถ',{t:5,f:'vehicles'},0]
+        ['จัดการทะเบียนรถ',{t:5,f:'vehicles'},0],
+        ['ลงเที่ยว / นำเข้า',{t:5,f:'ptrips'},ADM,'รายเที่ยวโครงการ','sb-pco']   /* โชว์เฉพาะจอคอม · ต้องอยู่ท้ายกลุ่ม: goTab(5) ไฮไลต์ตัวแรกของแท็บ */
       ]},
       ['รายจ่ายอื่น',{t:8},ADM]
     ]},
@@ -16421,21 +16470,26 @@ function tpBillXlsx(){
   ];
   var ITEMS=[], cur=null;
   window.SB_TREE=T; window.sbItems=ITEMS; window.sbRunIdx=function(i){ if(ITEMS[i]) run(ITEMS[i]); };
-  function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
+  function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'); }
   function isAdm(){ return typeof curRole!=='undefined' && curRole==='admin'; }
+  /* รหัสคงที่ของเมนู (ใช้จำเมนูลัด) = หน้าที่เปิด เช่น t6.wd — ห้ามใช้เลขลำดับ data-i เพราะเลื่อนเมื่อเพิ่มเมนู */
+  function keyOf(g){ return ['t'+g.t, g.s||g.f||g.p||g.sv||g.so].filter(Boolean).join('.'); }
+  var STAR='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1L3.2 9.6l6.1-.8z"/></svg>';
+  function star(it,on,cls){ var l=(on?'เอาออกจากเมนูลัด ':'เพิ่มในเมนูลัด ')+it.fl; return '<button type="button" class="sb-st'+(on?' f':'')+(cls||'')+'" data-st="'+it.key+'" title="'+esc(l)+'" aria-label="'+esc(l)+'">'+STAR+'</button>'; }
+  function add(o){ o.key=keyOf(o.go); o.fl=o.fl||o.label; ITEMS.push(o); return o; }
   function build(nodes){
     return nodes.map(function(n){
       if(Array.isArray(n)){
-        var i=ITEMS.length; ITEMS.push({label:n[0], go:n[1], adm:!!n[2]});
-        return '<div class="sb-it'+(n[2]?' sb-adm':'')+'" data-i="'+i+'"><span class="sb-tx">'+esc(n[0])+(n[3]?'<small>'+esc(n[3])+'</small>':'')+'</span></div>';
+        var i=ITEMS.length, it=add({label:n[0], go:n[1], adm:!!n[2]});
+        return '<div class="sb-it'+(n[2]?' sb-adm':'')+(n[4]?' '+n[4]:'')+'" data-i="'+i+'"><span class="sb-tx">'+esc(n[0])+(n[3]?'<small>'+esc(n[3])+'</small>':'')+'</span>'+star(it)+'</div>';
       }
-      var gi=-1; if(n.go){ gi=ITEMS.length; ITEMS.push({label:n.g, go:n.go, adm:!!(n.adm||n.goAdm), toggle:true}); }
+      var gi=-1, gt=null; if(n.go){ gi=ITEMS.length; gt=add({label:n.g, fl:n.fl, go:n.go, adm:!!(n.adm||n.goAdm), toggle:true}); }
       return '<div class="sb-g sb-lv'+n.lv+(n.open?' open':'')+(n.adm?' sb-adm':'')+'">'
-        +'<div class="sb-gh'+(gi>=0?' sb-page':'')+'"'+(gi>=0?' data-i="'+gi+'"':'')+'><span class="sb-pm"></span><span class="sb-tx">'+esc(n.g)+(n.hint?' <small class="sb-hint">'+esc(n.hint)+'</small>':'')+'</span></div>'
+        +'<div class="sb-gh'+(gi>=0?' sb-page':'')+'"'+(gi>=0?' data-i="'+gi+'"':'')+'><span class="sb-pm"></span><span class="sb-tx">'+esc(n.g)+(n.hint?' <small class="sb-hint">'+esc(n.hint)+'</small>':'')+'</span>'+(gt?star(gt,false,gt.adm?' sb-adm':''):'')+'</div>'
         +'<div class="sb-gb">'+build(n.kids)+'</div></div>';
     }).join('');
   }
-  function run(it){
+  function run(it, tree){   /* tree = กดจากเมนูต้นไม้เอง (กางกลุ่มได้) */
     var g=it.go;
     if(g.href){ location.href=g.href; return; }
     if(it.adm && !isAdm()){ if(it.toggle){ var el=document.querySelector('#sbMenu [data-i="'+ITEMS.indexOf(it)+'"]'); if(el) el.parentNode.classList.toggle('open'); } return; }
@@ -16444,7 +16498,7 @@ function tpBillXlsx(){
     if(g.f && typeof frSetType==='function') frSetType(g.f);
     if(g.s && typeof xsSub==='function') xsSub(g.s);
     if(g.so) soGo(g);
-    mark(it);
+    mark(it, tree);
     if(window.innerWidth<1100 || document.documentElement.classList.contains('sb-off')) close();
     var pane=document.querySelector('.tab-pane.active'); if(pane) pane.scrollTop=0;
   }
@@ -16458,12 +16512,75 @@ function tpBillXlsx(){
     if(!soWant) fr.addEventListener('load', function(){ setTimeout(function(){ if(soWant){ soWant(); soWant=null; } },300); }, {once:true});
     soWant=go;
   }
-  function mark(it){
+  function mark(it, tree){   /* จอคอม: เปิดหน้าจากที่อื่น/เมนูลัด = ไฮไลต์อย่างเดียว ไม่กางกลุ่ม */
     cur=it;
     document.querySelectorAll('#sbMenu .on').forEach(function(e){ e.classList.remove('on'); });
     var i=ITEMS.indexOf(it), el=document.querySelector('#sbMenu [data-i="'+i+'"]');
-    if(el){ el.classList.add('on'); var g=el.parentNode; while(g && g.id!=='sbMenu'){ if(g.classList&&g.classList.contains('sb-g')) g.classList.add('open'); g=g.parentNode; } }
-    var cr=document.getElementById('sbCrumb'); if(cr) cr.textContent=it.label;
+    if(el) el.classList.add('on');
+    if(el && (tree || !pc)){ var g=el.parentNode; while(g && g.id!=='sbMenu'){ if(g.classList&&g.classList.contains('sb-g')) g.classList.add('open'); g=g.parentNode; } }
+    favOn(); crumb();
+  }
+  function crumb(){ var cr=document.getElementById('sbCrumb'); if(cr) cr.textContent=(draft && pc) ? 'ปรับเมนูลัด' : (cur && !(pc && cur.adm && !isAdm()) ? cur.label : ''); }
+
+  /* ── จอคอม: หุบหมดตอนเปิด + เมนูลัดสูงสุด 6 (25 ธ.ค. 69) ──
+     จำในเครื่องนี้แยกตามสิทธิ์ (sb_fav_admin / sb_fav_staff) คนละชุดกับมือถือ (mb_fav_*) */
+  var PCQ=window.matchMedia('(min-width:1100px) and (pointer:fine)'), pc=false, keepOpen={}, role=null, draft=null, mem={}, modeCur=null, FMAX=6;   /* หน้าปรับที่เปิดค้าง (draft) ตั้งใจเก็บไว้ตอนจอแคบชั่วคราว เช่น สั่งพิมพ์ — ซ่อนด้วย CSS */
+  var FDEF=['t1','t7','t6.att','t6.wd','t5.payment','t6.salary'], FULL='เมนูลัดครบ 6 แล้ว เอาออกก่อน 1 อัน';
+  function groups(){ return [].slice.call(document.querySelectorAll('#sbMenu .sb-g')); }
+  function foldAll(){ groups().forEach(function(g){ g.classList.remove('open'); }); foldBtn(); }
+  function foldBtn(){ var b=document.querySelector('#sbMenu .sb-fold'); if(b) b.disabled=!document.querySelector('#sbMenu .sb-g.open'); }
+  /* ขยับขนาดจอข้ามเส้น (รวมตอนสั่งพิมพ์) → จำว่ากลุ่มไหนกางไว้ของแต่ละแบบจอ แล้วคืนให้ตอนกลับมา */
+  function setMode(){
+    keepOpen[pc]=groups().map(function(g){ return g.classList.contains('open'); });
+    pc=PCQ.matches; var k=keepOpen[pc];
+    groups().forEach(function(g,i){ g.classList.toggle('open', k?k[i]:false); });
+    if(cur){ var moved=cur!==modeCur; modeCur=cur; if(!pc && moved) mark(cur); else { favOn(); crumb(); } }   /* เปลี่ยนหน้าระหว่างอยู่จอคอม → กางให้เห็นหน้าปัจจุบันแบบเดิม · ไม่ได้เปลี่ยน → คืนตามที่จำไว้ */
+    foldBtn();
+  }
+  function who(){ return isAdm()?'admin':'staff'; }
+  function byKey(k){ for(var i=0;i<ITEMS.length;i++) if(ITEMS[i].key===k) return (!ITEMS[i].adm || isAdm()) ? ITEMS[i] : null; return null; }
+  function okFav(L){ var seen=[]; L.forEach(function(k){ if(typeof k==='string' && seen.indexOf(k)<0 && byKey(k)) seen.push(k); }); return seen.slice(0,FMAX); }
+  /* เลือกไว้ 0 อัน = 0 อัน (ไม่เด้งกลับค่าเริ่มต้น) · ยังไม่เคยตั้ง/ข้อมูลเสีย = ค่าเริ่มต้น */
+  function fav(){ var L=mem[who()]; if(!L){ try{ L=JSON.parse(localStorage.getItem('sb_fav_'+who())||'null'); }catch(e){} } return okFav(Array.isArray(L)?L:FDEF); }
+  function saveFav(L){
+    var w=who(); try{ localStorage.setItem('sb_fav_'+w,JSON.stringify(L)); delete mem[w]; }
+    catch(e){ mem[w]=L; if(typeof toast==='function') toast('เครื่องนี้จำเมนูลัดไม่ได้ ปิดหน้านี้แล้วจะกลับเป็นค่าเดิม'); }
+  }
+  function favDraw(msg){
+    var box=document.getElementById('sbFav'); if(!box) return; var L=fav();
+    box.innerHTML='<div class="sf-h">เมนูลัด<button type="button" class="sf-lk" data-sf="edit">ปรับเมนูลัด</button></div>'
+      +(L.length ? L.map(function(k){ var it=byKey(k); return '<div class="sf-r" data-k="'+k+'"><button type="button" class="sf-go" data-go="'+k+'">'+esc(it.fl)+'</button>'+star(it,true)+'</div>'; }).join('')
+        : '<div class="sf-no">ยังไม่มีเมนูลัด กดรูปดาวหลังชื่อเมนูเพื่อเพิ่ม</div>')
+      +'<div class="sf-msg" role="status">'+esc(msg||'')+'</div>';
+    document.querySelectorAll('#sbMenu .sb-tree .sb-st').forEach(function(b){
+      var on=L.indexOf(b.dataset.st)>=0, it=byKey(b.dataset.st), l=it?(on?'เอาออกจากเมนูลัด ':'เพิ่มในเมนูลัด ')+it.fl:'';
+      b.classList.toggle('f',on); b.title=l; b.setAttribute('aria-label',l); });
+    favOn();
+  }
+  function favOn(){ document.querySelectorAll('#sbFav .sf-r').forEach(function(r){ r.classList.toggle('on', !!cur && r.dataset.k===cur.key); }); }
+  function favToggle(k, btn){
+    if(draft || !byKey(k)) return;
+    var L=fav(), i=L.indexOf(k), menu=document.getElementById('sbMenu'), tree=btn.closest('.sb-tree'), y=btn.getBoundingClientRect().top;
+    if(i>=0) L.splice(i,1); else if(L.length>=FMAX){ favDraw(FULL); if(typeof toast==='function') toast(FULL); } else L.push(k);
+    if(i>=0 || L.indexOf(k)>=0){ saveFav(L); favDraw(); }
+    if(tree) menu.scrollTop+=btn.getBoundingClientRect().top-y;   /* กล่องเมนูลัดสูงขึ้น/เตี้ยลง → แถวที่กดอยู่ที่เดิม */
+  }
+  function edOpen(L){ draft=L; document.documentElement.classList.add('sb-fed'); edDraw(); crumb(); document.getElementById('sbFavEd').scrollTop=0; }
+  function edClose(){ if(!draft) return; draft=null; document.documentElement.classList.remove('sb-fed'); var e=document.getElementById('sbFavEd'); if(e) e.innerHTML=''; crumb(); }
+  function edDraw(){
+    var full=draft.length>=FMAX, chip=function(it,m){ return '<button type="button" class="sfe-b'+(m?' m':'')+'" data-ed="'+it.key+'"'+(!m&&full?' disabled':'')+' aria-label="'+(m?'เอาออก ':'เพิ่ม ')+esc(it.fl)+'"><span>'+esc(it.fl)+'</span><i aria-hidden="true">'+(m?'−':'+')+'</i></button>'; };
+    document.getElementById('sbFavEd').innerHTML='<div class="sfe"><div class="sfe-c"><div class="sfe-h">เมนูลัดของฉัน<small>'+draft.length+' / '+FMAX+'</small><button type="button" class="sf-lk" data-sf="def">คืนค่าเดิม</button></div><div class="sfe-g">'
+      +(draft.map(function(k){ return chip(byKey(k),1); }).join('')||'<div class="sf-no">ยังไม่ได้เลือกเมนูลัด</div>')
+      +'</div></div><div class="sfe-c"><div class="sfe-h">เพิ่มจากเมนูอื่น<small>'+(full?FULL:'กด + เพื่อเพิ่ม เลือกกี่อันก็ได้ ไม่เกิน '+FMAX)+'</small></div><div class="sfe-g">'
+      +ITEMS.filter(function(it){ return byKey(it.key) && draft.indexOf(it.key)<0; }).map(function(it){ return chip(it,0); }).join('')
+      +'</div></div><div class="sfe-a"><button type="button" data-sf="cancel">ยกเลิก</button><button type="button" class="p" data-sf="save">บันทึก</button></div></div>';
+  }
+  function edClick(e){
+    var b=e.target.closest('button'); if(!b || !draft) return; var k=b.dataset.ed, a=b.dataset.sf;
+    if(k){ var i=draft.indexOf(k); if(i>=0) draft.splice(i,1); else if(draft.length<FMAX && byKey(k)) draft.push(k); edDraw(); }
+    else if(a==='def'){ draft=okFav(FDEF); edDraw(); }
+    else if(a==='save'){ var L=okFav(draft); edClose(); saveFav(L); favDraw(); }
+    else if(a==='cancel') edClose();
   }
   function open(){ document.documentElement.classList.add('sb-show'); }
   function close(){ document.documentElement.classList.remove('sb-show'); }
@@ -16478,28 +16595,37 @@ function tpBillXlsx(){
     document.querySelectorAll('#sbMenu .sb-adm').forEach(function(e){ e.style.display=a?'':'none'; });
     /* กลุ่มที่ไม่เหลือเมนูให้กด → ซ่อนหัวข้อด้วย */
     [].slice.call(document.querySelectorAll('#sbMenu .sb-g')).reverse().forEach(function(g){ if(g.classList.contains('sb-adm')) return; var any=[].some.call(g.querySelectorAll('.sb-gb .sb-it'), function(e){ var x=e; while(x && x!==g){ if(x.style && x.style.display==='none') return false; x=x.parentNode; } return true; }); g.style.display=any?'':'none'; });
+    if(role!==who()+(typeof curRole!=='undefined'?curRole:'')){ role=who()+(typeof curRole!=='undefined'?curRole:''); edClose(); if(pc) foldAll(); }   /* สลับเจ้าของ/พนักงาน = เริ่มใหม่ */
+    favDraw(); if(pc) crumb();
   };
   function init(){
     var main=document.querySelector('#appScreen .main-content'); if(!main || document.getElementById('sbMenu')) return;
     var aside=document.createElement('aside'); aside.id='sbMenu';
-    aside.innerHTML='<div class="sb-head">☰ เมนูหลัก<button type="button" class="sb-x" title="ซ่อนเมนู" onclick="sbToggle()">«</button></div><div class="sb-tree">'+build(T)+'</div>';
+    aside.innerHTML='<div id="sbFav"></div><div class="sb-head">☰ เมนูหลัก<button type="button" class="sf-lk sb-fold" data-sf="fold">หุบทั้งหมด</button><button type="button" class="sb-x" title="ซ่อนเมนู" onclick="sbToggle()">«</button></div><div class="sb-tree">'+build(T)+'</div>';
     main.insertBefore(aside, main.firstChild);
+    var ed=document.createElement('div'); ed.id='sbFavEd'; ed.addEventListener('click',edClick); main.appendChild(ed);
     var mask=document.createElement('div'); mask.id='sbMask'; mask.onclick=close; document.body.appendChild(mask);
     var tb=document.querySelector('#appScreen .topbar');
     if(tb){ var b=document.createElement('button'); b.type='button'; b.id='sbBurger'; b.title='เมนู'; b.innerHTML='☰'; b.onclick=sbToggle; tb.insertBefore(b, tb.firstChild);
       var c=document.createElement('span'); c.id='sbCrumb'; var t=tb.querySelector('.topbar-title'); if(t) t.appendChild(c); }
     aside.addEventListener('click', function(e){
+      var st=e.target.closest('[data-st]'), fg=e.target.closest('[data-go]'), sf=e.target.closest('[data-sf]');
+      if(st){ favToggle(st.dataset.st, st); return; }
+      if(fg){ var fi=byKey(fg.dataset.go); if(fi) run(fi); return; }
+      if(sf){ if(sf.dataset.sf==='fold') foldAll(); else if(!draft) edOpen(fav()); return; }
+      setTimeout(foldBtn,0);
       var pm=e.target.closest('.sb-pm'); var gh=e.target.closest('.sb-gh'); var it=e.target.closest('[data-i]');
       if(pm && gh){ gh.parentNode.classList.toggle('open'); return; }
-      if(it){ run(ITEMS[+it.getAttribute('data-i')]); return; }
+      if(it){ run(ITEMS[+it.getAttribute('data-i')], true); return; }
       if(gh){ gh.parentNode.classList.toggle('open'); }
     });
     document.documentElement.classList.add('sb');
     try{ if(localStorage.getItem('sbOff')==='1') document.documentElement.classList.add('sb-off'); }catch(e){}
+    setMode(); if(PCQ.addEventListener) PCQ.addEventListener('change',setMode); else if(PCQ.addListener) PCQ.addListener(setMode);
     sbApplyRole();
     /* เปิดแท็บจากที่อื่น (ปุ่มเดิม/โค้ดเดิม) → ไฮไลต์เมนูให้ตรง */
     var _goTab=window.goTab;
-    window.goTab=function(n){ _goTab(n); if(!cur || cur.go.t!==n){ var f=ITEMS.filter(function(x){ return x.go.t===n && (!x.adm||isAdm()); })[0]; if(f) mark(f); } };
+    window.goTab=function(n){ edClose(); _goTab(n); if(!cur || cur.go.t!==n){ var f=ITEMS.filter(function(x){ return x.go.t===n && (!x.adm||isAdm()); })[0]; if(f) mark(f); } };
     var _ar=window.applyRole; if(typeof _ar==='function') window.applyRole=function(){ _ar(); sbApplyRole(); };
     /* หน้าเงินเดือน 4 หน้า (9 ธ.ค. 69): กดปุ่มหน้าย่อยบนจอ → ไฮไลต์เมนูซ้าย/ชื่อหน้าให้ตรงหน้ารวม */
     var _ps=window.prSwitch;
@@ -18428,7 +18554,7 @@ html.mb .mb-thint .mb-th-a em{font-style:normal;color:#a85f00;}
       var L=window.sbItems||[], j=JSON.stringify(g), i=-1;
       L.forEach(function(x,n){ if(i<0 && JSON.stringify(x.go)===j) i=n; });
       if(i>=0 && typeof sbRunIdx==='function'){ if(g.so) lastSo=pg; sbRunIdx(i); }   // ทางเดียวกับเมนูซ้าย (เช็กสิทธิ์ซ้ำในนั้น)
-      else if(pg==='ptrips'){ goTab(5); frSetType('ptrips'); }                        // หน้าเดียวที่ไม่มีในเมนูซ้าย (เจ้าของเท่านั้น: can() + frxPtripsOpen)
+      else if(pg==='ptrips'){ goTab(5); frSetType('ptrips'); }                        // สำรอง ถ้าเมนูซ้ายไม่มีหน้านี้ (เจ้าของเท่านั้น: can() + frxPtripsOpen)
       else return;
     }
     sync();
