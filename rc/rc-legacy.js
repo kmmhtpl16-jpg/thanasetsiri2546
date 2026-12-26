@@ -6305,37 +6305,38 @@ function slipSheet(e, m){
   var plates=slipPlates(mine);
   /* จุดแวะแยกบรรทัดของตัวเอง (เจ้าของขอ 7 ก.ย. 2569)
      Why: เดิมยอดจุดแวะถูกบวกซ่อนอยู่ในเงินของงานหลัก คนขับอ่านแล้วไม่รู้ว่ามาจากไหน
-     บรรทัดงาน = ค่างาน + ค่าค้างคืน · บรรทัด ↳ = ค่าจุดแวะจุดนั้น · บวกลงมาได้ตรงกับยอดรวม */
+     ช่อง "คืน" → "เลขที่งาน" (คุณหลิงขอ 26 ธ.ค. 69) · ค่านอนรอหน้างานแยกเป็นบรรทัด ↳ เฉพาะงานที่มี
+     บรรทัดงาน = ค่างาน · บรรทัด ↳ = ค่านอนรอหน้างาน/ค่าจุดแวะจุดนั้น · บวกลงมาได้ตรงกับยอดรวม */
   function slipRow(j){
     var h='<tr><td class="c num">'+fmtDate(j.date).slice(0,5)+'</td>' +
+      '<td class="c num" style="white-space:nowrap">'+esc(j.no||"–")+'</td>' +
       '<td class="num">'+esc(truck(j.truck).plate)+'</td>' +
       '<td>'+esc(jobTitle(j)) +
         (j.note?'<div class="sh-note">หมายเหตุ: '+esc(j.note)+'</div>':'')+'</td>' +
-      '<td class="c num">'+(j.nights?j.nights:"–")+'</td>' +
-      '<td class="r num">'+baht(payBase(j)+nightPay(j))+'</td><!--D--></tr>';
+      '<td class="r num">'+baht(payBase(j))+'</td><!--D--></tr>';
+    if(nightPay(j)>0) h+='<tr class="sh-stop"><td></td><td></td><td></td><td style="padding-left:14pt">↳ นอนรอที่หน้างาน '+j.nights+' คืน</td>'+
+         '<td class="r num">'+baht(nightPay(j))+'</td><!--D--></tr>';
     /* ค่าแวะแบบเหมาต่องาน (ตั้งแต่ ก.ย. 2569) → รวมเป็นบรรทัดเดียว ไม่แตกยอดรายจุด
        Why: เจ้าของติ 3 ต.ค. — บรรทัด 100 · 100 ทำให้ฝ่ายการเงินเข้าใจว่าจ่าย 200 ทั้งที่เหมาแค่ 100 */
     var SL=stopsOf(j);
     /* ค่ารอคิว (v42) บรรทัดของตัวเอง ให้บวกลงมาได้ตรงกับยอดรวม */
     if(waitPayOf(j)>0){
       var wpl=waitPlaceOf(j);
-      h+='<tr class="sh-stop"><td></td><td></td><td>↳ ค่ารอคิว'+(wpl?' '+esc(wpl.name):'')+' ('+hmTxt(waitMinsOf(j))+' ชม.)</td>'+
-         '<td class="c"></td><td class="r num">'+baht(waitPayOf(j))+'</td><!--D--></tr>';
+      h+='<tr class="sh-stop"><td></td><td></td><td></td><td style="padding-left:14pt">↳ ค่ารอคิว'+(wpl?' '+esc(wpl.name):'')+' ('+hmTxt(waitMinsOf(j))+' ชม.)</td>'+
+         '<td class="r num">'+baht(waitPayOf(j))+'</td><!--D--></tr>';
     }
     if(SL.length && stopFlat(j)){
-      h+='<tr class="sh-stop"><td></td><td></td>' +
-         '<td>↳ ค่าแวะรับสินค้า เหมา ('+SL.length+' จุด: '+SL.map(function(t,i){
+      h+='<tr class="sh-stop"><td></td><td></td><td></td>' +
+         '<td style="padding-left:14pt">↳ ค่าแวะรับสินค้า เหมา ('+SL.length+' จุด: '+SL.map(function(t,i){
              return (t.seq||i+1)+(t.mat?' · '+esc(t.mat):'');
            }).join(", ")+')</td>' +
-         '<td class="c"></td>' +
          '<td class="r num">'+baht(stopsPay(j))+'</td><!--D--></tr>';
       return h;
     }
     SL.forEach(function(t,i){
-      h+='<tr class="sh-stop"><td></td><td></td>' +
-         '<td>↳ แวะรับ จุดที่ '+(t.seq||i+1) +
+      h+='<tr class="sh-stop"><td></td><td></td><td></td>' +
+         '<td style="padding-left:14pt">↳ แวะรับ จุดที่ '+(t.seq||i+1) +
            (t.mat?' · '+esc(t.mat):'') + (t.note?' — '+esc(t.note):'') + '</td>' +
-         '<td class="c"></td>' +
          '<td class="r num">'+baht(stopPay(t))+'</td><!--D--></tr>';
     });
     return h;
@@ -6361,10 +6362,10 @@ function slipSheet(e, m){
       return {n:g.jobs.length, html:'<tbody class="sh-dg">'+h+'</tbody>'};
     });
   }
-  var HEAD='<thead><tr><th class="c">วันที่</th><th>ทะเบียน</th><th>รายการงาน</th>' +
-           '<th class="c">คืน</th><th class="r">เงิน</th><th class="r">รวมวัน</th></tr></thead>';
-  var CG1='<colgroup><col style="width:11%"><col style="width:14%"><col><col style="width:7%"><col style="width:13%"><col style="width:13%"></colgroup>';
-  var CG2='<colgroup><col style="width:13%"><col style="width:19%"><col><col style="width:8%"><col style="width:16%"><col style="width:16%"></colgroup>';
+  var HEAD='<thead><tr><th class="c">วันที่</th><th class="c">เลขที่งาน</th><th>ทะเบียน</th><th>รายการงาน</th>' +
+           '<th class="r">เงิน</th><th class="r">รวมวัน</th></tr></thead>';
+  var CG1='<colgroup><col style="width:9%"><col style="width:13%"><col style="width:12%"><col><col style="width:11%"><col style="width:12%"></colgroup>';
+  var CG2='<colgroup><col style="width:12%"><col style="width:18%"><col style="width:17%"><col><col style="width:14%"><col style="width:15%"></colgroup>';
   var TS=' style="font-size:'+fs+'; --pd:'+pd+'"';
   var table;
   if(!list.length){
@@ -6378,7 +6379,7 @@ function slipSheet(e, m){
     var dh=function(a){ return a.map(function(x){ return x.html; }).join(""); };
     table='<div class="sh-t1">' +
         '<table'+TS+'>'+CG1+HEAD+dh(DAYS) +
-        '<tfoot style="display:table-row-group"><tr><td colspan="3">รวมค่าเที่ยว</td><td class="c num">'+(nightsN||"–")+'</td>' +
+        '<tfoot style="display:table-row-group"><tr><td colspan="4">รวมค่าเที่ยว</td>' +
         '<td class="r num">'+baht(fee)+'</td><td class="r num">'+baht(fee)+'</td></tr></tfoot></table>' +
       '</div>' +
       '<div class="sh-t2 sh-off"><div class="sh-2col">' +
@@ -6402,7 +6403,7 @@ function slipSheet(e, m){
     '<div class="sh-sum">' +
       '<div class="sh-row"><span>ค่าเที่ยว ('+list.length+' งาน)</span><b class="num">'+baht(fee)+'</b></div>' +
       '<div class="sh-row sub"><span>ค่างาน</span><span class="num">'+baht(base)+'</span></div>' +
-      '<div class="sh-row sub"><span>ค่าค้างคืน '+nightsN+' คืน</span><span class="num">'+baht(nightTot)+'</span></div>' +
+      (nightTot>0 ? '<div class="sh-row sub"><span>นอนรอที่หน้างาน '+nightsN+' คืน</span><span class="num">'+baht(nightTot)+'</span></div>' : '') +
       (stopN ? '<div class="sh-row sub"><span>'+(stopOld ? 'ค่าแวะรับสินค้า '+stopN+' จุด' : 'ค่าแวะรับสินค้า เหมา '+stopJ+' งาน'+(stopTot===stopJ*stopRate()?' × '+baht(stopRate()):'')+' (แวะรวม '+stopN+' จุด)')+'</span><span class="num">'+baht(stopTot)+'</span></div>' : '') +
       (waitN ? '<div class="sh-row sub"><span>ค่ารอคิวโรงโม่ '+waitN+' ครั้ง</span><span class="num">'+baht(waitTot)+'</span></div>' : '') +
       '<div class="sh-row"><span>เบี้ยเลี้ยง</span><b class="num">'+baht(allow)+'</b></div>' +
