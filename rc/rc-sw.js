@@ -12,8 +12,8 @@ function enabledDev() {
   return caches.open(STATE_CACHE).then(function (c) { return c.match(STATE_URL); }).then(function (r) { return r ? r.text() : ''; })
     .then(function (s) { try { var o = JSON.parse(s); return o && typeof o.t === 'string' ? o.t : ''; } catch (x) { return ''; } }).catch(function () { return ''; });
 }
-// กดแล้วไปถึงเรื่องนั้น (คุณหลิงขอ 10 ธ.ค. 69): ปลายทางมาจาก tag เฉพาะ 3 แบบที่รู้จักเท่านั้น (ไม่รับ URL) · จดลง Cache ให้หน้าเว็บมาอ่านเอง (iPhone อาจเปิดแค่หน้าเดิมค้าง ไม่เปิดลิงก์ให้)
-var NAV_RE = /^(?:req_[A-Za-z0-9_-]{20}|job_[0-9a-f]{8}|new_[0-9a-f]{32})$/, NAV_URL = './__push_nav';
+// กดแล้วไปถึงเรื่องนั้น (คุณหลิงขอ 10 ธ.ค. 69): ปลายทางมาจาก tag เฉพาะ 4 แบบที่รู้จักเท่านั้น (ไม่รับ URL) · จดลง Cache ให้หน้าเว็บมาอ่านเอง (iPhone อาจเปิดแค่หน้าเดิมค้าง ไม่เปิดลิงก์ให้)
+var NAV_RE = /^(?:req_[A-Za-z0-9_-]{20}|job_[0-9a-f]{8}|(?:new|slp)_[0-9a-f]{32})$/, NAV_URL = './__push_nav';
 function navSave(tag) {
   return caches.open(STATE_CACHE).then(function (c) { return tag ? c.put(NAV_URL, new Response(JSON.stringify({ t: tag, at: Date.now() }))) : c.delete(NAV_URL); }).catch(function () {});
 }

@@ -35,7 +35,7 @@
 export const STOPS_MAX_FROM = '2026-09-01';   // stops_recalc: ตั้งแต่ 1 ก.ย. 69 = จุดแวะจ่าย max · ก่อนนั้น = sum
 export const ALLOW_NEW_FROM = '2026-10';      // tha_driver_earnings: สูตรเบี้ยเลี้ยงแบบใหม่ (หารตามจำนวนวันจริงของเดือน + นับวันลาจากงาน)
 export const DEFAULTS = Object.freeze({
-  general_day_rate: 300, general_trip_rate: 50, stop_rate: 100,
+  general_day_rate: 300, general_trip_rate: 50, stop_rate: 100, night_rate_default: 200,
   allowance_per_month: 0, deduct_per_absent_day: 0, tank_price: 36.30
 });
 

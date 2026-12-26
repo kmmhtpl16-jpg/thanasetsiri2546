@@ -306,6 +306,13 @@ export function waitIn(ctx, b) {
 
 // เด้งมือถือเจ้าของ + แอดมินเมื่อลงงานใหม่ (คุณหลิงขอ 10 ธ.ค. 69) · บนจอล็อก: ชื่อคนขับ · ประเภทงาน (จากรายการ) · ทะเบียน · ไม่มีเงิน ไม่มีข้อความที่พิมพ์เอง
 // อยู่ในธุรกรรมเดียวกับงาน (ส่งซ้ำ/งานไม่ผ่าน = ไม่เด้ง) · ส่งจริงหลัง commit (after: push_kick) · ล้ม = cron ส่งแทน
+// คนขับแจ้ง "นอนรอที่หน้างาน" → เด้งมือถือเจ้าของให้มากดยืนยัน (26 ธ.ค. 69) · ไม่มีเงิน/พิกัดบนจอล็อก · tag slp_<งาน> = กดแล้วเปิดไปที่งานนั้น
+function pushSleep(ctx, job, e) {
+  const h = job.id.replace(/-/g, ''), t = ctx.cfg.trucks.find(function (x) { return x && x.id === job.truck_id; });
+  const body = [oneLine(e ? (e.nickname || e.name) : '–', 40), 'นอนรอที่หน้างาน'].concat(t ? [oneLine(t.plate, 20)] : [], ['กดเพื่อยืนยัน']).join(' · ');
+  const id = 'slp_' + h + '_' + ctx.nowMs.toString(36);
+  return { id: id, w: pushEnq(id, { kind: 'sleep', aud: 'owner', title: '🌙 คนขับแจ้งว่า นอนรอที่หน้างาน', body: body, tag: 'slp_' + h }, ctx.now) };
+}
 function pushNewJob(ctx, job, today) {
   const id = 'new_' + job.id.replace(/-/g, ''), e = ctx.docs['rc_employees/' + job.emp_id], t = ctx.cfg.trucks.find(function (x) { return x && x.id === job.truck_id; });
   const d = job.job_date.split('-');
@@ -382,11 +389,11 @@ COMMANDS['job-open'] = {
       start_lat: coord(b.start_lat, -90, 90, 'lat') ?? null, start_lng: coord(b.start_lng, -180, 180, 'lng') ?? null, end_lat: null, end_lng: null,
       photos_start: photos(b.photos_start, a.emp, 'เริ่มงาน') || [], photos_end: [],
       ...wt,
-      status: status, km_t: 0, nights: nonNegInt(b.nights, 60, 'คืน') ?? 0, night_rate_st: null, qty_milli: null, stops_pay_st: 0, wait_pay_st: 0,
+      status: status, km_t: 0, nights: (isStaff(a) ? nonNegInt(b.nights, 60, 'คืน') : 0) ?? 0, night_rate_st: null, qty_milli: null, stops_pay_st: 0, wait_pay_st: 0,
       price_st: base.price_st, pay_mode: base.pay_mode, days: base.days, priced: false, priced_at: null, priced_by: null, flat_trip: false,
       rate_snap: null, void: null, cost_owner: null, created_at: ctx.now, created_by: a.emp,
       end_at: status === 'done' ? ctx.now : null, closed_at: status === 'done' ? ctx.now : null,
-      hold_at: null, hold_by: null
+      hold_at: null, hold_by: null, hold_lat: null, hold_lng: null, ...SLEEP0
     };
     const k = dayKey(job);
     if (days[k].length >= DAY_MAX) throw new Reject('limit', 'วันนี้มีงานครบ ' + DAY_MAX + ' ใบแล้ว (นับรวมที่ยกเลิก) ติดต่อเจ้าของ');
@@ -416,8 +423,9 @@ COMMANDS['job-close'] = {
       end_lat: coord(b.end_lat, -90, 90, 'lat') ?? j0.end_lat, end_lng: coord(b.end_lng, -180, 180, 'lng') ?? j0.end_lng,
       km_t: nonNegInt(b.km_t, 100000, 'กม.') ?? j0.km_t, photos_end: photos(b.photos_end, j0.emp_id, 'ปิดงาน') || j0.photos_end,
       note: str(b.note, 1000, 'หมายเหตุ') ?? j0.note, bill_no: str(b.bill_no, 60, 'เลขบิล') ?? j0.bill_no,
-      nights: nonNegInt(b.nights, 60, 'คืน') ?? j0.nights   // ค้างคืน: คนขับใส่เองตอนปิดงาน (แบบแอปเดิม · เจ้าของเคาะ 9 ธ.ค. 69)
     });
+    // คุณหลิงเคาะ 26 ธ.ค. 69: คนขับตั้งจำนวนคืนเองไม่ได้ (แจ้งได้ เจ้าของยืนยันจึงนับ) · เครื่องเก่า/คิวออฟไลน์ยังส่ง nights มา = รับงานแต่ไม่นับ ไม่ตีกลับ
+    if (isStaff(ctx.actor) && b.nights !== undefined) setNights(ctx, j, j0, b.nights);
     // ปุ่มปลายทางตอนปิดงาน (แบบแอปเดิม) · ไม่ส่งมา = ใช้ค่าเดิมถ้าอยู่ในหมวด (ค่าเก่านอกหมวด = ถือว่าว่าง) · รับสินค้าที่ว่าง = โรงงาน
     j.dest = destDefault(j.job_type, 'dest' in b ? destVal(b.dest) : (DESTS.indexOf(j0.dest) >= 0 ? j0.dest : null));
     // ระยะ: เจ้าของ/แอดมินส่งมา = ตั้งเอง · อื่น ๆ = ตัวกลางคิดเส้นตรงจากพิกัด ต้นทาง→ปลายทาง→จุดแวะ (แบบเดิม) · คนขับส่งมา = ใช้เฉพาะเมื่อพิกัดไม่พอให้คิด
@@ -438,6 +446,25 @@ COMMANDS['job-close'] = {
 // ขึ้นของตอนเย็น ลงหน้างานเช้าวันถัดไป: งานยัง "เปิดอยู่" (status active · เปิดงานอื่นซ้อนไม่ได้) แค่ติดเวลา hold_at · นับเที่ยววันขึ้นของ (job_date) ครั้งเดียว ไม่เพิ่มค่าเที่ยว
 //   ปิดงานแล้วยังเก็บ hold_at ไว้ → หน้าเจ้าของรู้ว่าเที่ยวนี้ขึ้น–ลงคนละวัน
 const HOLD_TYPES = ['ส่งสินค้า', 'รับสินค้า'];
+// ---------- นอนรอที่หน้างาน (คุณหลิงเคาะ 26 ธ.ค. 69) ----------
+// ค้างคืน = คนขับไม่ได้กลับบ้าน นอนรอหน้างาน · คนขับแค่แจ้ง (hold_sleep) · เจ้าของตอบ (hold_ok) จึงนับ: ยืนยัน 1 ครั้ง = 1 คืน เกินนั้นเจ้าของแก้จำนวนเอง
+//   hold_sleep: null (ไม่ได้ถาม/เครื่องเก่า) | 'home' กลับบ้าน | 'site' นอนรอหน้างาน · hold_ok: null รอเจ้าของ | 'yes' | 'no'
+const SLEEP0 = { hold_sleep: null, hold_ok: null, hold_ok_at: null, hold_ok_by: null };
+const SLEEPS = ['home', 'site'];
+const claimed = function (j) { return !!j.hold_at && j.hold_sleep === 'site'; };
+function nightAns(ctx, j, yes) { j.hold_ok = yes ? 'yes' : 'no'; j.hold_ok_at = ctx.now; j.hold_ok_by = ctx.actor.emp; }
+// มีคืนแต่ยังไม่มีราคาต่อคืน = ใช้ค่าตั้งต้น (ไม่งั้นยอดรวมคิดเป็น 0) · เรียกเฉพาะตอนมีคนยืนยัน/แก้คืน/ใส่ราคางานนั้น ไม่ไล่แก้งานเก่า
+function nightRateFill(ctx, j) { if (j.nights > 0 && j.night_rate_st == null) j.night_rate_st = settingSt(ctx.cfg.settings, 'night_rate_default'); }
+// เจ้าของ/แอดมินแก้จำนวนคืน · งานที่คนขับแจ้งไว้: เจ้าของเท่านั้น และถือเป็นการตอบคำแจ้งไปด้วย (มากกว่า 0 = ใช่ · จากมีเป็น 0 = ไม่นับ)
+function setNights(ctx, j, j0, v) {
+  const n = nonNegInt(v, 60, 'คืน');
+  if (n === undefined || n === (j0.nights || 0)) return;
+  if (claimed(j0)) {
+    if (!isOwner(ctx.actor)) throw new Reject('forbidden', 'คนขับแจ้งนอนรอที่หน้างานไว้ ให้เจ้าของเป็นคนยืนยันจำนวนคืน');
+    if ((j0.hold_ok === 'yes') !== (n > 0)) { nightAns(ctx, j, n > 0); if (n > 0 && j.wait_pay_st > 0) j.wait_pay_st = 0; }   // นับค้างคืน = ไม่มีค่ารอ เหมือน job-night (job-price ส่งค่ารอมาเอง = ใช้ตามที่เจ้าของพิมพ์)
+  }
+  j.nights = n; nightRateFill(ctx, j);
+}
 const REOPEN_MS = 30 * 60e3;   // คนขับย้อนปิดงานเองได้ 30 นาที
 async function holdSet(ctx, b, on) {
   const j0 = jobOrReject(ctx.docs['rc_jobs/' + b.job_id], b.job_id);
@@ -445,16 +472,24 @@ async function holdSet(ctx, b, on) {
   if (isVoid(j0)) throw new Reject('state', 'งานนี้ถูกยกเลิกแล้ว');
   if (j0.status !== 'active') throw new Reject('state', 'งานนี้ปิดไปแล้ว');
   if (HOLD_TYPES.indexOf(j0.job_type) < 0) throw new Reject('field', 'รอลงตอนเช้าใช้กับงานส่ง/รับสินค้าเท่านั้น');
+  if (b.sleep !== undefined && SLEEPS.indexOf(b.sleep) < 0) throw new Reject('field', 'คำตอบเลิกงานไม่ถูกต้อง');
   if (!!j0.hold_at === on) return { writes: [], result: { job_id: j0.id, hold_at: j0.hold_at || null } };   // กดซ้ำ = คงเวลาเดิม
+  if (!on && claimed(j0) && j0.nights > 0 && !isOwner(ctx.actor)) throw new Reject('forbidden', 'เจ้าของนับค้างคืนให้แล้ว ถ้ากดผิดจริง ๆ ให้บอกเจ้าของ');   // กันคืนที่ยืนยันแล้วหายเพราะกดย้อนพลาด
   const others = await activeLock(ctx, j0.emp_id, j0.id);   // ล็อกงานเปิดของคนนี้ (กดพร้อมปิดงาน/ยกเลิก = ทำทีละอัน)
-  const j = Object.assign({}, j0, { hold_at: on ? ctx.now : null, hold_by: on ? ctx.actor.emp : null });
+  // จุดที่กดรอลง (26 ธ.ค. 69) = รถจอดไหนคืนนั้น · ไม่ใช่พิกัดที่ลง · ต้องมาครบคู่ ไม่งั้นถือว่าไม่มี
+  const la = on ? coord(b.hold_lat, -90, 90, 'lat') : null, lo = on ? coord(b.hold_lng, -180, 180, 'lng') : null, okGeo = la != null && lo != null;
+  const j = Object.assign({}, j0, { hold_at: on ? ctx.now : null, hold_by: on ? ctx.actor.emp : null, hold_lat: okGeo ? la : null, hold_lng: okGeo ? lo : null }, SLEEP0, { hold_sleep: on ? (b.sleep || null) : null });
+  if (on ? b.sleep === 'site' : j0.hold_sleep === 'site') { j.nights = 0; j.night_rate_st = null; }   // แจ้งนอนหน้างาน = เริ่มที่ 0 รอเจ้าของยืนยัน (คืนที่ใครใส่ไว้ก่อนแจ้งไม่นับแทนการยืนยัน) · ย้อนกลับ = ล้าง · กลับบ้าน/เครื่องเก่า = ไม่แตะจำนวนคืน
   const k = dayKey(j); const days = await loadDays(ctx, [k]); replaceIn(days[k], j);
   const before = {}; before[j.id] = j0;
   const logs = []; logs.actionFor = {}; logs.actionFor[j.id] = on ? 'hold' : 'unhold';
-  return { writes: await settle(ctx, before, [k], days, [wActive(ctx, j0.emp_id, others[0] || j0.id)], logs), result: { job_id: j.id, hold_at: j.hold_at } };
+  const extra = [wActive(ctx, j0.emp_id, others[0] || j0.id)]; let pn = null;
+  if (claimed(j)) { const e = (await tGet(ctx.env, ctx.tx, ['rc_employees/' + j0.emp_id]))['rc_employees/' + j0.emp_id]; try { pn = pushSleep(ctx, j, e); extra.push(pn.w); } catch (x) { pn = null; } }   // สร้างข้อความเด้งไม่ได้ = ยังบันทึกได้ เจ้าของเห็นในแอป
+  return { writes: await settle(ctx, before, [k], days, extra, logs), result: { job_id: j.id, hold_at: j.hold_at, push_ids: pn ? [pn.id] : [] } };
 }
 COMMANDS['job-hold'] = {
-  allow: ['opId', 'job_id'],
+  allow: ['opId', 'job_id', 'hold_lat', 'hold_lng', 'sleep'],   // พิกัดตอนกด (หาไม่ได้ = ไม่ส่ง ยังกดรอลงได้) · sleep = home/site (เครื่องเก่าไม่ส่ง = ไม่มีคำแจ้ง)
+  after: 'push_kick',
   paths: function (b) { return CFG_PATHS.concat(['rc_jobs/' + reqId(b.job_id, 'งาน')]); },
   run: function (ctx, b) { return holdSet(ctx, b, true); }
 };
@@ -462,6 +497,28 @@ COMMANDS['job-unhold'] = {
   allow: ['opId', 'job_id'],
   paths: function (b) { return CFG_PATHS.concat(['rc_jobs/' + reqId(b.job_id, 'งาน')]); },
   run: function (ctx, b) { return holdSet(ctx, b, false); }
+};
+// เจ้าของตอบคำแจ้ง "นอนรอที่หน้างาน": ใช่ = นับ 1 คืน · ไม่ใช่ = 0 · ทำได้ทั้งก่อน/หลังปิดงาน และหลังใส่ราคาแล้ว (คิดยอดใหม่ให้) · กดซ้ำ = ไม่นับซ้ำ
+//   hold_at = คำแจ้งที่หน้าจอเห็น (คนขับย้อน/แจ้งใหม่ไปแล้ว = ไม่รับคำตอบเก่า) · ได้ค่าค้างคืน = ไม่มีค่ารอคิว (คุณหลิงสั่ง 2 พ.ย. 69)
+COMMANDS['job-night'] = {
+  allow: ['opId', 'job_id', 'hold_at', 'ok'],
+  paths: function (b) { return CFG_PATHS.concat(['rc_jobs/' + reqId(b.job_id, 'งาน')]); },
+  run: async function (ctx, b) {
+    if (!isOwner(ctx.actor)) throw new Reject('forbidden', 'ยืนยันค้างคืนได้เฉพาะเจ้าของ');
+    const j0 = jobOrReject(ctx.docs['rc_jobs/' + b.job_id], b.job_id);
+    if (typeof b.ok !== 'boolean') throw new Reject('field', 'ต้องเลือกว่านับหรือไม่นับ');
+    if (isVoid(j0)) throw new Reject('state', 'งานนี้ถูกยกเลิกแล้ว');
+    if (!claimed(j0) || b.hold_at !== j0.hold_at) throw new Reject('state', 'คนขับแก้คำแจ้งไปแล้ว — ดึงข้อมูลล่าสุดแล้วดูใหม่');
+    if (j0.hold_ok === (b.ok ? 'yes' : 'no')) return { writes: [], result: { job_id: j0.id, nights: j0.nights } };
+    const j = Object.assign({}, j0); nightAns(ctx, j, b.ok);
+    j.nights = b.ok ? Math.max(1, j0.nights || 0) : 0;
+    if (b.ok && j.wait_pay_st > 0) j.wait_pay_st = 0;
+    nightRateFill(ctx, j);
+    const k = dayKey(j); const days = await loadDays(ctx, [k]); replaceIn(days[k], j);
+    const before = {}; before[j.id] = j0;
+    const logs = []; logs.actionFor = {}; logs.actionFor[j.id] = b.ok ? 'night_yes' : 'night_no';
+    return { writes: await settle(ctx, before, [k], days, [], logs), result: { job_id: j.id, nights: j.nights } };
+  }
 };
 // ย้อน "ลงเสร็จ ปิดงาน" กลับเป็นรอลง (เฉพาะงานที่เคยกดรอลงตอนเช้า) · ล้างเวลา/พิกัด/ระยะที่ปิดผิด รูปและราคาของงานอื่นไม่แตะ
 //   คนขับ: งานตัวเอง ภายใน 30 นาทีหลังปิด และเจ้าของยังไม่ใส่ราคา · แอดมิน: ยังไม่มีราคาเจ้าของ · เจ้าของ: ได้ทุกใบ (ราคาที่ใส่ไว้ถูกล้าง ต้องใส่ใหม่หลังปิด)
@@ -488,7 +545,8 @@ COMMANDS['job-reopen'] = {
     }
     const j = Object.assign({}, j0, { status: 'active', end_at: null, closed_at: null, end_lat: null, end_lng: null });
     if (!j.km_manual) { j.km_t = 0; j.km_auto = false; }
-    if (owned) Object.assign(j, { rate_snap: null, priced: false, priced_at: null, priced_by: null, price_st: 0, flat_trip: false, pay_mode: 'เที่ยว', days: 1, qty_milli: null, night_rate_st: null, wait_pay_st: 0 });
+    if (owned) Object.assign(j, { rate_snap: null, priced: false, priced_at: null, priced_by: null, price_st: 0, flat_trip: false, pay_mode: 'เที่ยว', days: 1, qty_milli: null, night_rate_st: j0.hold_ok === 'yes' ? j0.night_rate_st : null, wait_pay_st: 0 });
+    if (j.hold_ok === 'yes') nightRateFill(ctx, j);   // คืนที่เจ้าของยืนยันแล้วยังอยู่ (ย้อนแค่การลงของ)
     ctx.roadDirty = Object.assign({}, ctx.roadDirty || {}); ctx.roadDirty[j.id] = true;   // ระยะถนนเดิมใช้ไม่ได้ (คิดใหม่ตอนปิดรอบหน้า)
     const k = dayKey(j); const days = await loadDays(ctx, [k]); replaceIn(days[k], j);
     const before = {}; before[j.id] = j0;
@@ -527,7 +585,7 @@ COMMANDS['job-edit'] = {
       if (isStaff(a)) j.km_manual = true;   // เจ้าของ/แอดมินตั้งเอง = ระบบไม่คิดทับ
       else { if (j0.km_manual || straightKmT(routePoints(j0, await stopsOf(ctx, j0.id))) !== null) throw new Reject('field', 'ระยะทางคิดจากพิกัดอัตโนมัติ คนขับแก้เองไม่ได้ (ให้เจ้าของแก้)'); j.km_auto = false; }
     }
-    if ('nights' in b) j.nights = nonNegInt(b.nights, 60, 'คืน');
+    if ('nights' in b) setNights(ctx, j, j0, b.nights);
     if ('cost_owner' in b) { if (b.cost_owner !== null && b.cost_owner !== 'rc' && b.cost_owner !== 'ts') throw new Reject('field', 'บริษัทที่ออกค่าแรงไม่ถูกต้อง'); j.cost_owner = b.cost_owner; }   // null = ตามค่าอัตโนมัติ
     ['start_lat', 'end_lat'].forEach(function (f) { if (f in b) j[f] = coord(b[f], -90, 90, f); });
     ['start_lng', 'end_lng'].forEach(function (f) { if (f in b) j[f] = coord(b[f], -180, 180, f); });
@@ -576,11 +634,12 @@ COMMANDS['job-price'] = {
     if ('pay_mode' in b) { if (['เที่ยว', 'วัน', 'คิว'].indexOf(b.pay_mode) < 0) throw new Reject('field', 'วิธีคิดเงินไม่ถูกต้อง'); j.pay_mode = b.pay_mode; }
     if ('days' in b) { j.days = nonNegInt(b.days, 60, 'วัน'); if (j.days < 1) throw new Reject('field', 'วันต้องอย่างน้อย 1'); }
     if ('qty_milli' in b) j.qty_milli = b.qty_milli === null ? null : nonNegInt(b.qty_milli, 1000000000, 'จำนวนคิว');
-    if ('nights' in b) j.nights = nonNegInt(b.nights, 60, 'คืน');
+    if ('nights' in b) setNights(ctx, j, j0, b.nights);
     if ('night_rate_st' in b) j.night_rate_st = b.night_rate_st === null ? null : nonNegInt(b.night_rate_st, 10000000, 'ค่าค้างคืน');
     if ('wait_pay_st' in b) j.wait_pay_st = nonNegInt(b.wait_pay_st, 10000000, 'ค่ารอ');
     if ('label' in b) j.label = str(b.label, 200, 'ชื่องาน') ?? '';   // ชื่องานตามสมุดราคา (ปุ่มยืนยันในแชท B5b)
     if (j.pay_mode === 'คิว' && j.qty_milli == null) throw new Reject('field', 'คิดเป็นคิวต้องใส่จำนวนคิว');
+    nightRateFill(ctx, j);
     j.priced = true; j.priced_at = ctx.now; j.priced_by = ctx.actor.emp; j.flat_trip = false;
     j.rate_snap = { source: 'เจ้าของ', price_st: j.price_st, by: ctx.actor.emp, at: ctx.now };
     const k = dayKey(j); const days = await loadDays(ctx, [k]); replaceIn(days[k], j);
@@ -601,7 +660,8 @@ COMMANDS['job-unprice'] = {
     if (!j0.rate_snap || OWNER_SOURCES.indexOf(j0.rate_snap.source) < 0) throw new Reject('state', 'งานนี้ไม่ได้ใช้ราคาเจ้าของ');
     // คืนสภาพช่องเงินให้เหมือนงานที่ระบบเพิ่งสร้าง (ตาม INSERT เดิม) แล้วให้ repriceDay ตั้งราคาตามกติกา
     const j = Object.assign({}, j0, { rate_snap: null, priced: false, priced_at: null, priced_by: null, price_st: 0, flat_trip: false,
-      pay_mode: j0.job_type === 'ทั่วไป' ? 'วัน' : 'เที่ยว', days: 1, qty_milli: null, nights: 0, night_rate_st: null, wait_pay_st: 0 });
+      pay_mode: j0.job_type === 'ทั่วไป' ? 'วัน' : 'เที่ยว', days: 1, qty_milli: null, nights: j0.hold_ok === 'yes' ? j0.nights : 0, night_rate_st: j0.hold_ok === 'yes' ? j0.night_rate_st : null, wait_pay_st: 0 });
+    nightRateFill(ctx, j);   // คืนที่เจ้าของยืนยันแล้วไม่หายไปกับราคา
     const k = dayKey(j); const days = await loadDays(ctx, [k]); replaceIn(days[k], j);
     const before = {}; before[j.id] = j0;
     return { writes: await settle(ctx, before, [k], days, [], []), result: { job_id: j.id } };

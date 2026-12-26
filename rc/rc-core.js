@@ -148,7 +148,7 @@
   };
   // ---------- กดแจ้งเตือนแล้วไปถึงเรื่องนั้น (10 ธ.ค. 69) ----------
   // rc-sw.js จด tag ที่กดไว้ใน Cache → หน้าเว็บอ่านที่นี่ · อายุ 2 นาที · รับเฉพาะ 3 แบบที่รู้จัก · แค่พาไปดู ไม่อนุมัติ/แก้อะไรให้
-  var NAV = RC.nav = {}, NAV_URL = './__push_nav', NAV_RE = /^(req|job|new)_([A-Za-z0-9_-]{8,32})$/;
+  var NAV = RC.nav = {}, NAV_URL = './__push_nav', NAV_RE = /^(req|job|new|slp)_([A-Za-z0-9_-]{8,32})$/;
   function navCache(fn) { try { return Promise.race([caches.open(PUSH_CACHE).then(fn).catch(function () { return null; }), new Promise(function (r) { setTimeout(function () { r(null); }, 1500); })]); } catch (e) { return Promise.resolve(null); } }   // อ่านค้าง = ไม่พาไปไหน แอปเปิดตามปกติ
   NAV.peek = function () {
     return navCache(function (c) { return c.match(NAV_URL).then(function (r) { return r ? r.text() : ''; }); }).then(function (s) {

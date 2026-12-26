@@ -93,7 +93,7 @@ function lgRows() {
       price: num2(j.price_st) || 0, pay_mode: j.pay_mode || 'เที่ยว', days: j.days || 1, priced: j.priced === true, priced_at: j.priced_at || null, priced_by: j.priced_by || null, flat_trip: j.flat_trip === true,
       cost_owner: j.cost_owner || null, created_at: j.created_at, updated_at: j.updated_at, start_at: lgStartAt(j), end_at: j.end_at || null,
       src: j.src || null, src_ref: j.src_ref || null, auto_recv: j.auto_recv === true, return_of: j.return_of || null, incomplete: j.incomplete === true, incomplete_reason: j.incomplete_reason || null,
-      wait_at: j.wait_at || null, wait_from: j.wait_from || null, wait_place: j.wait_place || null, wait_lat: j.wait_lat, wait_lng: j.wait_lng, wait_flag: j.wait_flag || null, hold_at: j.hold_at || null,
+      wait_at: j.wait_at || null, wait_from: j.wait_from || null, wait_place: j.wait_place || null, wait_lat: j.wait_lat, wait_lng: j.wait_lng, wait_flag: j.wait_flag || null, hold_at: j.hold_at || null, hold_lat: j.hold_lat, hold_lng: j.hold_lng, hold_sleep: j.hold_sleep || null, hold_ok: j.hold_ok || null,
       total_pay: j.total_u == null ? null : j.total_u / 100000 };
   }).sort(function (a, b) { return lgCmp(b.created_at || '', a.created_at || ''); });
   var fuel = (d.fuel || []).filter(live).map(function (f) {
@@ -188,8 +188,11 @@ function lgPlan() {
     if (Object.keys(e).length > 1) push('job-edit', e, 'แก้งาน' + tagJ(n, j.id));
     if (lgHas(k, priceK) || (pricing && k.label)) {
       if (!n.priced) { if (o.priced) push('job-unprice', { job_id: j.id }, 'ลบราคา' + tagJ(n, j.id)); }
-      else push('job-price', { job_id: j.id, price_st: lgSt(n.price), pay_mode: n.pay_mode, days: n.days || 1, qty_milli: n.qty == null ? null : Math.round(n.qty * 1000), nights: n.nights || 0,
-        night_rate_st: n.night_rate == null ? null : lgSt(n.night_rate), wait_pay_st: lgSt(n.wait_pay, true), label: n.label || '' }, 'ใส่ราคา ' + n.price + ' บาท' + tagJ(n, j.id));
+      else {   // คืน/ค่ารอที่จอนี้ไม่ได้แก้ = ไม่ส่ง (26 ธ.ค. 69: เครื่องอื่นเพิ่งยืนยันค้างคืน จอที่เปิดค้างไว้ต้องไม่ทับเป็น 0)
+        var pb = { job_id: j.id, price_st: lgSt(n.price), pay_mode: n.pay_mode, days: n.days || 1, qty_milli: n.qty == null ? null : Math.round(n.qty * 1000), label: n.label || '' };
+        if (k.nights) pb.nights = n.nights || 0; if (k.night_rate) pb.night_rate_st = n.night_rate == null ? null : lgSt(n.night_rate); if (k.wait_pay) pb.wait_pay_st = lgSt(n.wait_pay, true);
+        push('job-price', pb, 'ใส่ราคา ' + n.price + ' บาท' + tagJ(n, j.id));
+      }
     }
   });
   Object.keys(SNAP).forEach(function (key) { if (key.indexOf('job:') !== 0 || jobIds[key.slice(4)] || !lgLive('job', key.slice(4))) return; if (!LG_DEL[key]) { warn.push('รายการหายจากหน้าจอโดยไม่ได้กดลบ'); return; } push('job-void', { job_id: key.slice(4), reason: LG_DEL_WHY || 'เจ้าของ/แอดมินลบงาน' }, 'ลบงาน' + tagJ(lgOld('job', key.slice(4)), key.slice(4))); });
@@ -665,10 +668,10 @@ function lgNavJob(t, n, from, fresh) {
   if (!lgNavWho()) return;
   if (LG_LOCKED) { setTimeout(function () { lgNavJob(t, Math.max(n, 1), from); }, 400); return; }   /* จอถูกบังอยู่ (กำลังดึงข้อมูล/บันทึก) → รอให้เสร็จก่อน ไม่ดึงซ้อน (Codex NAV r3) */
   if (n && !fresh && (tab !== from || lgNavBusy())) return;   /* ระหว่างรอข้อมูล ผู้ใช้ไปทำอย่างอื่นแล้ว = ไม่กระโดด */
-  var L = DB.job.filter(function (j) { var id = String(j.id).replace(/-/g, ''); return t.k === 'new' ? id === t.id : id.slice(0, 8) === t.id; });
+  var L = DB.job.filter(function (j) { var id = String(j.id).replace(/-/g, ''); return (t.k === 'new' || t.k === 'slp') ? id === t.id : id.slice(0, 8) === t.id; });
   var W = isOwner(me) ? waiting() : [], j = L.filter(function (x) { return W.indexOf(x) >= 0; })[0], w = !!j;
   /* หาไม่เจอ หรืองานรอราคายังไม่ขึ้นคิว + มีข้อมูลใหม่จากระบบที่ยังไม่ขึ้นจอ → เอาเข้ามาก่อน (เจออยู่แล้ว = ไปเลย ไม่ต้องรอโหลดรูป) */
-  if ((!L.length || (t.k === 'job' && !w && !fresh)) && LG.dirty && !lgSaving()) {
+  if ((!L.length || (t.k === 'job' && !w && !fresh) || (t.k === 'slp' && !fresh && L[0] && !sleepWait(L[0]))) && LG.dirty && !lgSaving()) {
     LG.dirty = false;
     /* ข้อมูลชุดใหม่แทนชุดเดิมแล้ว ต้องวาดจอใหม่ทันทีเสมอ (ไม่งั้นปุ่มบนจอยังผูกกับงานชุดเก่า = กดบันทึกแล้วหาย) */
     lgLock('กำลังเปิดงานที่แจ้งเตือน…', [lgReloadBtn()]);   /* บังจอไว้: ดึงข้อมูลรวมลิงก์รูป (รอเน็ต) ถ้าปล่อยให้กรอกระหว่างนี้ ที่กรอกจะหาย (Codex NAV r2) */
@@ -862,7 +865,7 @@ function rowJob(r){
     incomplete:!!r.incomplete, incompleteReason:r.incomplete_reason||"", flatTrip:!!r.flat_trip,
     waitAt:ms(r.wait_at), waitFrom:ms(r.wait_from), waitLat:(r.wait_lat==null?null:num(r.wait_lat,0)),
     waitLng:(r.wait_lng==null?null:num(r.wait_lng,0)), waitPlace:r.wait_place||null, waitFlag:r.wait_flag||"",
-    waitPay:num(r.wait_pay,0), hold:ms(r.hold_at)||0,   /* รอลงตอนเช้า (19 ธ.ค. 69) อ่านอย่างเดียว ไม่อยู่ใน TOROW */
+    waitPay:num(r.wait_pay,0), hold:ms(r.hold_at)||0, holdPin:(r.hold_lat!=null && r.hold_lng!=null)?{lat:num(r.hold_lat,0),lng:num(r.hold_lng,0)}:null, holdKey:r.hold_at||null, sleep:r.hold_sleep||"", sleepOk:r.hold_ok||"",   /* รอลงตอนเช้า (19 ธ.ค. 69) อ่านอย่างเดียว ไม่อยู่ใน TOROW */
     costOwner:(r.cost_owner==="rc"||r.cost_owner==="ts")?r.cost_owner:null,
     start: r.start_at? {lat:r.start_lat, lng:r.start_lng, at:ms(r.start_at)} : null,
     end:   r.end_at?   {lat:r.end_lat,   lng:r.end_lng,   at:ms(r.end_at)}   : null,
@@ -1991,7 +1994,7 @@ function jobTitle(j){
    ขึ้นของตอนเย็น คนขับจอดรถที่โรงงาน แล้วลงหน้างานเช้าวันถัดไป · นับเที่ยววันขึ้นของครั้งเดียว ไม่มีค่าเที่ยวเพิ่ม
    งานที่รอลง = status active + hold · ลงแล้ว = done + hold (ยังรู้ว่าขึ้น–ลงคนละวัน) */
 var HOLD_F="";   /* ตัวกรองหน้างานทั้งหมด: "" | wait | cross */
-function holdWord(j){ return /^ทราย/.test(j.mat||"") ? "ทราย" : "ของ"; }
+function holdWord(){ return "สินค้า"; }   /* คุณหลิงเคาะ 26 ธ.ค. 69: ใช้คำว่า สินค้า คำเดียวทุกงาน */
 function holdDay(t){ return new Date(t+7*3600e3).toISOString().slice(0,10); }
 function holdDm(d){ var p=String(d||"").split("-"); return p.length===3 ? parseInt(p[2],10)+"/"+parseInt(p[1],10) : "–"; }
 function holdWait(j){ return !!j.hold && j.status==="active"; }
@@ -2009,6 +2012,8 @@ function holdLine(j){
   if(!holdWait(j) && !holdCross(j)) return "";
   var w=holdWord(j), h='<div class="hold-box"><span>ขึ้น'+w+' <b class="num">'+holdDm(j.date)+'</b></span><span>→</span>'+
     (holdWait(j) ? '<span><b>ยังไม่ได้ลง</b></span>' : '<span>ลง'+w+' <b class="num">'+holdDm(holdDay(j.end.at))+' '+clock(j.end.at)+' น.</b></span>')+'</div>';
+  if(j.holdPin && isStaff(me)) h+='<div class="hint" style="margin-top:6px">🌙 จอดรถไว้ที่ '+holdPinHtml(j)+'</div>';
+  if(j.sleep && isStaff(me)) h+='<div class="hint" style="margin-top:6px">คนขับ: <b>'+(j.sleep==="site" ? 'นอนรอที่หน้างาน' : 'เลิกงานกลับบ้าน')+'</b>'+(j.sleep!=="site" ? '' : j.sleepOk==="yes" ? ' · ✓ ยืนยันแล้ว นับค้างคืน' : j.sleepOk==="no" ? ' · ไม่นับค้างคืน' : ' · <b style="color:var(--warn)">รอเจ้าของยืนยัน</b>')+'</div>';
   if(holdWait(j)) h+='<div class="hint" style="margin-top:6px">'+w+'อยู่บนรถตั้งแต่ '+holdDm(j.date)+' '+clock((j.start&&j.start.at)||j.at)+' น.</div>';
   else if(isOwner(me) && !(PRV&&PRV.on)){
     var d=holdDetour(j);
@@ -2016,10 +2021,50 @@ function holdLine(j){
   }
   return h;
 }
-function holdCmd(cmd,j,label,ok){
+/* ---------- คนขับแจ้งว่า นอนรอที่หน้างาน → เจ้าของยืนยันก่อนจึงนับค้างคืน (คุณหลิงเคาะ 26 ธ.ค. 69) ---------- */
+function holdPinHtml(j){
+  var p=j.holdPin;
+  return '<b>'+esc(placeLabel(p)||(p.lat.toFixed(4)+", "+p.lng.toFixed(4)))+'</b> <a class="geo" style="white-space:nowrap" href="'+mapsPoint(p)+'" target="_blank" rel="noopener">🗺️ ดูแผนที่</a>';
+}
+function sleepWait(j){ return j.sleep==="site" && !j.sleepOk && !!j.holdKey; }
+/* จุดที่กดตรงกับหน้างานไหม: เทียบกับพิกัดที่ลงของงานนี้ · ยังไม่ลง = งานชื่อเดียวกันครั้งล่าสุดที่มีพิกัด · ไม่มีให้เทียบ = ไม่บอก */
+function sleepSite(j){
+  if(!j.holdPin) return "";
+  var ref=(j.status==="done" && j.end && j.end.lat!=null) ? j.end : null, best=0;
+  if(!ref && j.label) DB.job.forEach(function(o){ if(o.id!==j.id && o.label===j.label && o.type===j.type && o.status==="done" && o.end && o.end.lat!=null && (o.end.at||0)>best){ best=o.end.at||0; ref=o.end; } });
+  var d=haversine(j.holdPin, ref); if(d===null) return "";
+  return d<=1 ? '<div style="color:var(--ok); font-weight:600">✓ พิกัดตรงกับหน้างาน</div>' : '<div style="color:var(--accent); font-weight:600">ห่างจากหน้างานประมาณ '+(d<10?d.toFixed(1):Math.round(d))+' กม.</div>';
+}
+function sleepBox(j, done){
+  var c=document.createElement("div"); c.className="slp-own"; c.setAttribute("data-job", j.id);
+  c.innerHTML='<h4>🌙 คนขับแจ้งว่า นอนรอที่หน้างาน</h4>'+
+    '<div class="hold-ln"><span>คนขับ</span><b>'+esc(emp(j.emp).name)+' '+plateChip(j)+'</b></div>'+
+    '<div class="hold-ln"><span>งาน</span><b style="text-align:right">'+noTag(j)+esc(jobTitle(j))+'</b></div>'+
+    '<div class="hold-ln"><span>กดเมื่อ</span><b class="num">'+holdDm(holdDay(j.hold))+' เวลา '+clock(j.hold)+' น.</b></div>'+
+    (j.holdPin ? '<div class="hold-ln"><span>พิกัดตอนกด</span><div style="text-align:right">'+holdPinHtml(j)+sleepSite(j)+'</div></div>' : '')+
+    (j.waitPay>0 ? '<div class="hint" style="margin-top:8px">งานนี้มีค่ารอคิว '+baht(j.waitPay)+' บาท ถ้านับค้างคืน ค่ารอคิวจะถูกเอาออก (ได้อย่างเดียว)</div>' : '')+
+    '<div class="acts"><button type="button" class="btn primary" data-y>ใช่ นับว่าค้างคืน</button><button type="button" class="btn" data-n>ไม่ใช่ ไม่นับ</button></div>';
+  function send(ok){
+    if(PRV&&PRV.on){ prvWarn(); return; }
+    if(busyGuard()) return;
+    lgCmd("job-night",{job_id:j.id, hold_at:j.holdKey, ok:ok}, (ok?"ยืนยันค้างคืน ":"ไม่นับค้างคืน ")+emp(j.emp).name).then(function(){
+      c.remove(); if(done) done(ok); toast(ok?"นับค้างคืน 1 คืนแล้ว":"ไม่นับค้างคืนแล้ว",4500); lgChanged();
+    }, function(e){ toast((e&&e.message)||"ทำไม่สำเร็จ",5000); lgChanged(); });
+  }
+  c.querySelector("[data-y]").onclick=function(){ send(true); };
+  c.querySelector("[data-n]").onclick=function(){ send(false); };
+  return c;
+}
+/* skip = งานที่มีกล่องยืนยันอยู่ในการ์ดใส่ราคาแล้ว */
+function renderNightAsk(id, skip){
+  var h=$(id); if(!h) return; h.innerHTML="";
+  if(!isOwner(me) || (PRV&&PRV.on)) return;
+  DB.job.filter(function(j){ return sleepWait(j) && !(skip && skip.indexOf(j)>=0); }).sort(function(a,b){ return a.hold-b.hold; }).forEach(function(j){ h.appendChild(sleepBox(j)); });
+}
+function holdCmd(cmd,j,label,ok,more){
   if(PRV&&PRV.on){ prvWarn(); return; }
   if(busyGuard()) return;
-  lgCmd(cmd,{job_id:j.id},label).then(function(){ toast(ok,4500); lgChanged(); }, function(e){ toast((e&&e.message)||"ทำไม่สำเร็จ",5000); });
+  lgCmd(cmd,Object.assign({job_id:j.id}, more||{}),label).then(function(){ toast(ok,4500); lgChanged(); }, function(e){ toast((e&&e.message)||"ทำไม่สำเร็จ",5000); });
 }
 /* ปุ่มในแถวงาน (เจ้าของ/แอดมิน) */
 function holdBtns(j, side){
@@ -2600,7 +2645,6 @@ function paintNew(){
   $("shot1Label").textContent = draft.type==="รับสินค้า" ? "รูปใบชั่ง / บิลตอนรับของ"
                               : draft.type==="ส่งสินค้า" ? "รูปบิล / ใบส่งของ" : "รูปประกอบ (ถ้ามี)";
   if(draft.type==="อื่นๆ") $("fOther").value = draft.other||"";
-  $("nightBox1").classList.toggle("hidden", !!TWO_STEP[draft.type]);
   var need = !!TWO_STEP[draft.type];
   $("shot1Req").innerHTML = need
     ? (draft.shots.length ? '<span style="color:var(--ok); font-weight:600">✓ แนบรูปแล้ว</span>'
@@ -2653,7 +2697,7 @@ function openNew(t){
   /* แตะจาก 4 ปุ่มหน้าหลัก = เลือกงานไว้แล้ว ไม่ต้องกดเลือกซ้ำ (มีปุ่ม "เปลี่ยนงาน") */
   draft._picked=false;
   if(t && TYPE_LABEL[t]){ draft.type=t; draft._picked=true; }
-  $("fOther").value=""; $("night1Val").textContent="0";
+  $("fOther").value="";
   buildMatChips();
   $("fDate").value=today();
   refreshCar1();
@@ -2703,7 +2747,7 @@ function startJob(){
     mat: (draft.type==="รับสินค้า"||draft.type==="ส่งสินค้า") ? draft.mat : "",
     bill:"", price: r?r.price:0, priced: !!r,
     start:null, end:null, km:0, dest:"",
-    nights: two ? 0 : (parseInt($("night1Val").textContent,10)||0), nightRate:DB.set.night,
+    nights: 0, nightRate:DB.set.night,
     shots:draft.shots.slice(), shotsEnd:[], note:"",
     status: two?"active":"done", at:Date.now()
   };
@@ -2823,7 +2867,6 @@ function openFinish(j){
   $("shotDrop2").textContent = j.type==="รับสินค้า" ? "ถ่ายรูปใบชั่ง / บิลที่เซ็นรับ" : "ถ่ายรูปบิลที่ลูกค้าเซ็น";
   $("fBill").value=j.bill||""; $("finNote").value=j.note||"";
   $("moreBox").classList.add("hidden");
-  $("nightVal").textContent=j.nights||0;
   $("finHead").innerHTML=
     '<div class="jt">'+esc(jobTitle(j))+'</div>' +
     '<div class="meta"><span class="pill '+TYPE_PILL[j.type]+'">'+TYPE_LABEL[j.type]+'</span>' +
@@ -2909,7 +2952,6 @@ function doneJob(){
 function finishJobNow(j, gotGeo){
   j.bill=$("fBill").value.trim();
   j.note=$("finNote").value.trim();
-  j.nights=parseInt($("nightVal").textContent,10)||0;
   if(!j.end) j.end={lat:null,lng:null,at:Date.now()};
   j.end.at=Date.now();
   j.status="done";
@@ -3664,7 +3706,7 @@ function jobList(host,list,showEmp){
         (showEmp?'<span>'+emp(j.emp).name+'</span>':'') +
         '<span class="num">'+fmtDate(j.date)+'</span>' +
         (kmText(j)?'<span class="num"'+(roadOk(j)?' title="ระยะตามถนน"':' title="ระยะเส้นตรงระหว่างพิกัด — ระบบกำลังคำนวณระยะตามถนน"')+'>'+kmText(j)+'</span>':'') +
-        (j.nights?'<span>🌙 ค้าง '+j.nights+' คืน</span>':'') +
+        (j.nights?'<span>🌙 '+(isStaff(me)?'ค้าง ':'นอนหน้างาน ')+j.nights+' คืน</span>':'') +
       (j.flatTrip&&(j.price||0)>0?'<span class="pill t3">เหมาวันงานทั่วไป</span>':'') +
         (stopsOf(j).length?'<button type="button" class="pill t3" data-stopsbtn="1" style="border:0; cursor:pointer; font-family:inherit" title="กดดูรายละเอียดจุดแวะ">🛑 แวะรับ '+stopsOf(j).length+' จุด +'+baht(stopsPay(j))+' ▾</button>':'') + geo +
         (holdWait(j)?'<span class="pill hold-pill">🌙 รอลงตอนเช้า</span>':j.status==="active"?'<span class="pill live"><i class="dot"></i> กำลังทำงาน</span>':'') +
@@ -4608,7 +4650,7 @@ function buildSwapPhoto(kind, o, pan){
 }
 
 /* ---------- ประวัติการแก้ไข (ตาราง edit_log) ---------- */
-var LOGACT={add:"➕ บันทึกใหม่", edit:"✏️ แก้ไข", del:"🗑️ ลบ", restore:"♻️ กู้คืน", hold:"🌙 รอลงตอนเช้า", unhold:"↩ ย้อนกลับ ไม่รอลงแล้ว", reopen:"↩ ย้อนกลับ ยังไม่ได้ลง"};
+var LOGACT={add:"➕ บันทึกใหม่", edit:"✏️ แก้ไข", del:"🗑️ ลบ", restore:"♻️ กู้คืน", hold:"🌙 รอลงตอนเช้า", unhold:"↩ ย้อนกลับ ไม่รอลงแล้ว", reopen:"↩ ย้อนกลับ ยังไม่ได้ลง", night_yes:"🌙 ยืนยัน นับค้างคืน", night_no:"🌙 ไม่นับค้างคืน"};
 var LOGF={ job_date:"วันที่งาน", emp_id:"คนขับ", truck_id:"รถ", job_type:"ประเภทงาน",
   label:"ชื่องาน", material:"สินค้า", dest:"ปลายทาง", bill_no:"เลขบิล", km:"ระยะทาง (กม.)",
   nights:"ค้างคืน", night_rate:"ค่าค้างคืน/คืน", price:"ค่าเที่ยว", priced:"ใส่ราคาแล้ว",
@@ -4618,16 +4660,18 @@ var LOGF={ job_date:"วันที่งาน", emp_id:"คนขับ", tru
   fuel_date:"วันที่เติม", amount:"จำนวนเงิน", price_per_l:"ราคาต่อลิตร", odo:"เลขไมล์",
   photos_receipt:"รูปใบเสร็จ", photos_odo:"รูปเลขไมล์", src:"มาจาก", src_ref:"อ้างอิง",
   wait_pay:"ค่ารอคิว", wait_at:"เวลาถึงโรงโม่", wait_flag:"ธงค่ารอ",
-  hold_at:"เวลาที่กดรอลงตอนเช้า", hold_by:"คนกดรอลง", closed_at:"เวลาที่บันทึกปิดงาน", end_lat:"พิกัดที่ลง (lat)", end_lng:"พิกัดที่ลง (lng)" };
+  hold_at:"เวลาที่กดรอลงตอนเช้า", hold_by:"คนกดรอลง", hold_lat:"พิกัดตอนกดรอลง (lat)", hold_lng:"พิกัดตอนกดรอลง (lng)", hold_sleep:"คนขับตอบว่า", hold_ok:"เจ้าของยืนยันค้างคืน", hold_ok_at:"เวลาที่ยืนยัน", hold_ok_by:"คนยืนยัน", closed_at:"เวลาที่บันทึกปิดงาน", end_lat:"พิกัดที่ลง (lat)", end_lng:"พิกัดที่ลง (lng)" };
 function logVal(k,v){
   if(v===null || v===undefined || v==="") return "–";
-  if(k==="emp_id" || k==="priced_by" || k==="hold_by") return emp(v).name || "ไม่ทราบชื่อ";
+  if(k==="emp_id" || k==="priced_by" || k==="hold_by" || k==="hold_ok_by") return emp(v).name || "ไม่ทราบชื่อ";
   if(k==="truck_id") return truck(v).plate || "–";
+  if(k==="hold_sleep") return v==="site" ? "นอนรอที่หน้างาน" : "เลิกงานกลับบ้าน";
+  if(k==="hold_ok") return v==="yes" ? "นับค้างคืน" : "ไม่นับ";
   if(Array.isArray(v)) return v.length ? (v.length+" รูป") : "ไม่มีรูป";
   if(v===true) return "ใช่";
   if(v===false) return "ไม่";
   if(k==="job_date" || k==="fuel_date") return fmtDate(String(v));
-  if(k==="start_at" || k==="end_at" || k==="priced_at" || k==="hold_at" || k==="closed_at") return logWhen(v);
+  if(k==="start_at" || k==="end_at" || k==="priced_at" || k==="hold_at" || k==="hold_ok_at" || k==="closed_at") return logWhen(v);
   return String(v);
 }
 /* เวลาในฐานข้อมูลเป็น UTC ต้องแปลงเป็นเวลาบ้านเราก่อนโชว์
@@ -5124,6 +5168,32 @@ function buildJobEdit(j, pan){
     save(); toast("แก้เป็น "+baht(payOf(j))+" บาทแล้ว"); render();
   };
 }
+/* ถาม "วันนี้เลิกงาน?" — ต้องเหมือน renderSleepAsk ใน rc-driver.js · โหมดลองดู = ดูหน้าจอได้ กดบันทึกไม่ได้ (holdCmd กันไว้) */
+var SLP_ASK=null;
+function sleepRows(j){
+  var p=j.holdPin, pl=p ? placeOf(p) : null;
+  return (p ? '<div class="hold-ln"><span>จอดรถไว้ที่</span><b><a class="geo" target="_blank" rel="noopener" href="'+mapsPoint(p)+'">'+(pl?esc(pl.name):p.lat.toFixed(4)+", "+p.lng.toFixed(4))+'</a></b></div>' : '')+
+    (j.sleep ? '<div class="hold-ln"><span>คนขับ</span><b>'+(j.sleep==="site"?'นอนรอที่หน้างาน':'เลิกงานกลับบ้าน')+'</b></div>' : '')+
+    (j.sleep==="site" ? '<div class="slp-wait">'+(j.sleepOk==="yes"?'✓ เจ้าของยืนยันแล้ว':j.sleepOk==="no"?'เจ้าของดูแล้ว ไม่นับเป็นนอนหน้างาน':'แจ้งเจ้าของแล้ว รอยืนยัน')+'</div>' : '');
+}
+function renderSleepAsk(box, j){
+  var d=document.createElement("div"); d.className="live-card hold-card";
+  d.innerHTML='<div class="slp-geo">✓ เก็บพิกัดแล้ว '+clock(Date.now())+' น.</div>'+
+    '<div class="slp-q">วันนี้เลิกงาน?</div><div class="hint">ถามถึงตัวคนขับ ไม่ใช่สินค้าบนรถ</div>'+
+    '<button type="button" class="slp-opt" data-a="home"><svg viewBox="0 0 38 38" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 18 19 6l14 12"/><path d="M9 16v16h20V16"/><path d="M16 32v-9h6v9"/></svg><div><b>เลิกงานกลับบ้าน</b><span>จอดรถไว้ พรุ่งนี้ค่อยไปลง</span></div></button>'+
+    '<button type="button" class="slp-opt" data-a="site"><svg viewBox="0 0 38 38" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10h19v17H3z"/><path d="M22 16h7l6 6v5H22"/><circle cx="10" cy="28" r="3.2"/><circle cx="28" cy="28" r="3.2"/></svg><div><b>นอนรอที่หน้างาน</b><span>ไม่ได้กลับบ้าน รอลงตอนเช้า</span></div></button>'+
+    '<button type="button" class="btn block" data-x style="margin-top:12px">↩ กดผิด ย้อนกลับ</button>';
+  Array.prototype.forEach.call(d.querySelectorAll("[data-a]"), function(b){
+    b.onclick=function(){
+      var a=b.getAttribute("data-a");
+      if(PRV&&PRV.on){ prvWarn(); return; }
+      SLP_ASK=null;
+      getGeo(function(p){ holdCmd("job-hold",j,"สินค้ายังอยู่บนรถ","บันทึกแล้ว",Object.assign({sleep:a}, p?{hold_lat:p.lat, hold_lng:p.lng}:{})); });
+    };
+  });
+  d.querySelector("[data-x]").onclick=function(){ SLP_ASK=null; renderLive(); };
+  box.appendChild(d);
+}
 function renderLive(){
   var box=$("liveBox"); box.innerHTML="";
   var j=activeJob(me.id);
@@ -5132,40 +5202,42 @@ function renderLive(){
     if(w){ renderWaitCard(box, w); return; }
     box.innerHTML='<p class="hint" style="margin:0">ยังไม่มีงานที่กำลังทำอยู่ · แตะงานที่จะเริ่ม</p>'; return;
   }
-  var hw=holdWord(j);
+  var two=!!TWO_STEP[j.type];
   if(j.hold){   /* ต้องเหมือน renderHoldCard ใน rc-driver.js (โหมดลองดูหน้าจอ) */
     var hc=document.createElement("div"); hc.className="live-card hold-card";
     var late=j.date<today();
-    hc.innerHTML='<div class="meta" style="margin:0 0 6px"><span class="pill hold-pill">🌙 '+hw+'อยู่บนรถ รอลง</span><span class="pill '+TYPE_PILL[j.type]+'">'+TYPE_LABEL[j.type]+'</span></div>'+
+    hc.innerHTML='<div class="meta" style="margin:0 0 6px"><span class="pill hold-pill">🌙 สินค้าอยู่บนรถ รอลง'+(late?'':'พรุ่งนี้')+'</span><span class="pill '+TYPE_PILL[j.type]+'">'+TYPE_LABEL[j.type]+'</span></div>'+
       '<div class="jt" style="font-size:19px">'+esc(jobTitle(j))+'</div><div class="meta">'+(j.mat&&j.label?'<span>'+esc(j.mat)+'</span>':'')+plateChip(j)+'</div>'+
-      '<div class="hold-ln"><span>ขึ้น'+hw+'</span><b class="num">'+holdDm(j.date)+' เวลา '+clock(j.start&&j.start.at)+' น.</b></div>'+
-      '<div class="hold-ln"><span>ลง'+hw+'</span><b>ยังไม่ได้ลง</b></div>'+
-      (late?'<div class="hold-ask">งานนี้ขึ้น'+hw+'ไว้ตั้งแต่วันก่อน ลงแล้วหรือยัง? ลงเสร็จแล้วกดปุ่มสีดำ</div>':'')+
-      '<button type="button" class="btn dark big block" data-hc style="margin-top:14px">✓ ลง'+hw+'เสร็จ — ปิดงาน</button>'+
-      '<button type="button" class="btn block" data-hu style="margin-top:10px">↩ กดผิด ย้อนกลับ</button>'+
-      '<p class="hint" style="margin:8px 0 0; text-align:center">'+(late?'':'พรุ่งนี้ลง'+hw+'เสร็จแล้ว ค่อยกดปุ่มสีดำ<br>')+'ใช้รูปใบชั่งใบเดิมได้ ไม่ต้องถ่ายใหม่</p>';
+      '<div class="hold-ln"><span>ขึ้นสินค้า</span><b class="num">'+holdDm(j.date)+' เวลา '+clock(j.start&&j.start.at)+' น.</b></div>'+
+      sleepRows(j)+
+      (late?'<div class="hold-ask">งานนี้ขึ้นสินค้าไว้ตั้งแต่วันก่อน ลงแล้วหรือยัง? ลงเสร็จแล้วกดปุ่มข้างล่าง</div>':'<div class="hint" style="margin-top:14px; text-align:center">พรุ่งนี้ลงสินค้าเสร็จ'+(j.sleep==="site"?'ที่หน้างาน':'')+'แล้ว ค่อยกดปุ่มนี้</div>')+
+      '<button type="button" class="btn dark big block two" data-hc style="margin-top:14px">✓ ลงสินค้าเสร็จแล้ว<small>ปิดงาน</small></button>'+
+      (j.sleep==="site" && j.nights>0 ? '' : '<button type="button" class="btn block" data-hu style="margin-top:10px">↩ กดผิด ย้อนกลับ</button>')+
+      '<p class="hint" style="margin:8px 0 0; text-align:center">ใช้รูปใบชั่งใบเดิมได้ ไม่ต้องถ่ายใหม่</p>';
     hc.querySelector("[data-hc]").onclick=function(){ holdCmd("job-close",j,"ปิดงาน","ปิดงานแล้ว"); };
-    hc.querySelector("[data-hu]").onclick=function(){ holdCmd("job-unhold",j,"ย้อนกลับ","ย้อนกลับแล้ว"); };
+    var hu=hc.querySelector("[data-hu]"); if(hu) hu.onclick=function(){ holdCmd("job-unhold",j,"ย้อนกลับ","ย้อนกลับแล้ว"); };
     box.appendChild(hc); return;
   }
+  if(SLP_ASK===j.id && two){ renderSleepAsk(box, j); return; }
   var d=document.createElement("div"); d.className="live-card";
   d.innerHTML=
     '<div class="meta" style="margin:0 0 4px"><span class="pill live"><i class="dot"></i> กำลังทำงาน</span>' +
     '<span class="pill '+TYPE_PILL[j.type]+'">'+TYPE_LABEL[j.type]+'</span></div>' +
     '<div class="jt" style="font-size:19px">'+esc(jobTitle(j))+'</div>' +
     '<div class="meta">'+(j.mat&&j.label?'<span>'+j.mat+'</span>':'') +
-      plateChip(j)+'<span>เริ่ม '+clock(j.start&&j.start.at)+' น.</span>' +
+      plateChip(j)+'<span>'+(two?'ขึ้นสินค้า '+holdDm(j.date)+' เวลา ':'เริ่ม ')+clock(j.start&&j.start.at)+' น.</span>' +
       (j.start&&j.start.lat!=null?'<a class="geo" target="_blank" rel="noopener" href="'+mapsPoint(j.start)+'">📍 จุดเริ่มต้น</a>':'') +
-    '</div>';
+    '</div>'+(two?'<div class="slp-q">ลงสินค้าหรือยัง?</div>':'');
   var b=document.createElement("button");
   b.className="btn dark big block"; b.style.marginTop="14px";
   b.textContent="✓ ถึงปลายทางแล้ว — ปิดงาน";
+  if(two){ b.classList.add("two"); b.innerHTML='✓ ลงสินค้าเสร็จแล้ว<small>ปิดงาน</small>'; }
   b.onclick=function(){ openFinish(j); };
   d.appendChild(b);
   if(TWO_STEP[j.type]){
-    var hb=document.createElement("button"); hb.type="button"; hb.className="btn big block hold-btn"; hb.style.marginTop="10px"; hb.textContent="🌙 รอลงตอนเช้า";
-    hb.onclick=function(){ holdCmd("job-hold",j,"รอลงตอนเช้า","🌙 บันทึกแล้ว รอลงตอนเช้า"); };
-    var hh=document.createElement("p"); hh.className="hint"; hh.style.cssText="margin:8px 0 0; text-align:center"; hh.textContent="ขึ้น"+hw+"แล้ว แต่จะไปลงพรุ่งนี้ ให้กดปุ่มนี้";
+    var hb=document.createElement("button"); hb.type="button"; hb.className="btn big block hold-btn two"; hb.style.marginTop="10px"; hb.innerHTML='🌙 สินค้ายังอยู่บนรถ<small>พรุ่งนี้ค่อยลง</small>';
+    hb.onclick=function(){ SLP_ASK=j.id; renderLive(); };
+    var hh=document.createElement("p"); hh.className="hint"; hh.style.cssText="margin:8px 0 0; text-align:center"; hh.textContent="กดปุ่มไหนก็ตาม ระบบเก็บพิกัดตรงที่ยืนอยู่ให้เอง";
     d.appendChild(hb); d.appendChild(hh);
   }
   box.appendChild(d);
@@ -5859,6 +5931,7 @@ function rvPaintMonth(m, drivers, list){
 function renderWait(){
   renderPendBanner();
   var list=sorted(waiting());
+  renderNightAsk("nightAsk2", list);   /* งานที่ยังไม่ปิด แต่คนขับแจ้งนอนหน้างานไว้ */
   var host=$("waitList"); host.innerHTML="";
   if(!list.length){ host.innerHTML='<div class="card pad hint">ไม่มีงานค้าง — ทุกงานมีค่าเที่ยวครบแล้ว</div>'; return; }
   var SUS=suspectAll();
@@ -5871,12 +5944,14 @@ function renderWait(){
       '<span>'+emp(j.emp).name+'</span>'+plateChip(j) +
       '<span class="num">'+fmtDate(j.date)+'</span>' +
       (kmText(j)?'<span class="num">'+kmText(j)+'</span>':'') +
-      (j.nights?'<span>🌙 คนขับแจ้งค้าง '+j.nights+' คืน</span>':'') +
+      (j.nights?'<span>🌙 '+(j.sleepOk==="yes"?'ยืนยันค้างคืนแล้ว ':'คนขับแจ้งค้าง ')+j.nights+' คืน</span>':'') +
       (j.bill?'<span>บิล '+esc(j.bill)+'</span>':'') +
       (j.start&&j.start.lat!=null&&j.end&&j.end.lat!=null?'<a class="geo" target="_blank" rel="noopener" href="'+mapsRoute(j.start,j.end)+'">🗺️ เส้นทาง</a>':'') +
       '</div>';
     var isSus=fixBadges(j, head, c, SUS);
     c.appendChild(head);
+    /* มีคำแจ้งนอนหน้างานค้างอยู่ = เห็นก่อนใส่ราคา · ตอบแล้วเติมจำนวนคืนในช่องให้ตรงกันทันที */
+    if(isOwner(me) && sleepWait(j)) c.appendChild(sleepBox(j, function(ok){ var ni=c.querySelector("[data-nin]"); if(ni){ ni.value=ok?Math.max(1, parseInt(ni.value,10)||0):0; if(ni.oninput) ni.oninput(); } }));
     var pics=coverShots(j);
     if(pics.length){ var cc=document.createElement("div"); cc.className="car"; c.appendChild(cc); carousel(cc,pics,null,null); }
     /* ระยะทางผิดตั้งแต่ตรงนี้ = เดาราคางานเดิมไม่ได้ จึงให้แก้พิกัดได้จากหน้านี้เลย (v23) */
@@ -5940,7 +6015,7 @@ function renderWait(){
     qin.value = (j.payMode==="วัน") ? (j.days||1) : (j.qty!=null ? j.qty : "");
 
     var labN=document.createElement("label"); labN.className="f"; labN.style.width="110px";
-    labN.innerHTML='ค้างคืน (คืน)<input type="number" min="0" max="30" step="1" value="'+(j.nights||0)+'">';
+    labN.innerHTML='ค้างคืน (คืน)<input type="number" data-nin="1" min="0" max="30" step="1" value="'+(j.nights||0)+'">';
     var nin=labN.querySelector("input");
     var labR=document.createElement("label"); labR.className="f"; labR.style.width="140px";
     labR.innerHTML='คืนละ (บาท)<input type="number" min="0" step="50" value="'+nightRate(j)+'">';
@@ -6133,6 +6208,7 @@ function renderWait(){
 function renderDay(){
   var d=$("dayPick").value||today();
   $("dayLabel").textContent=fmtDate(d);
+  renderNightAsk("nightAsk");
   var all=DB.job.filter(function(j){ return j.date===d; });
   var done=all.filter(function(j){ return j.status==="done"; });
   var live=all.filter(function(j){ return j.status==="active"; });
@@ -8286,8 +8362,6 @@ $("cam1").onchange=function(){ addShots(this.files, draft.shots, refreshCar1); t
 $("file1").onchange=function(){ addShots(this.files, draft.shots, refreshCar1); this.value=""; };
 $("cam2").onchange=function(){ addShots(this.files, fin.shotsEnd, refreshCar2); this.value=""; };
 $("file2").onchange=function(){ addShots(this.files, fin.shotsEnd, refreshCar2); this.value=""; };
-$("nMinus").onclick=function(){ var v=parseInt($("nightVal").textContent,10)||0; $("nightVal").textContent=Math.max(0,v-1); };
-$("nPlus").onclick=function(){ var v=parseInt($("nightVal").textContent,10)||0; $("nightVal").textContent=Math.min(30,v+1); };
 $("cam5").onchange=function(){ if(sDraft) addShots(this.files, sDraft.shots, refreshCar5); this.value=""; };
 $("file5").onchange=function(){ if(sDraft) addShots(this.files, sDraft.shots, refreshCar5); this.value=""; };
 $("btnAddStop").onclick=openStop;
@@ -8325,8 +8399,6 @@ $("ofuelNow").onclick=function(){ $("ofuelPick").value=ym(today()); renderOwnerF
 (function(){ var c=$("ofuelByChips").children;
   for(var i=0;i<c.length;i++) c[i].onclick=function(){ ofuelBy=this.dataset.by; renderOwnerFuel(); };
 })();
-$("n1Minus").onclick=function(){ var v=parseInt($("night1Val").textContent,10)||0; $("night1Val").textContent=Math.max(0,v-1); };
-$("n1Plus").onclick=function(){ var v=parseInt($("night1Val").textContent,10)||0; $("night1Val").textContent=Math.min(30,v+1); };
 $("moreToggle").onclick=function(){ $("moreBox").classList.toggle("hidden"); };
 $("btnDone").onclick=doneJob;
 $("btnCancelJob").onclick=function(){

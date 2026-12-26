@@ -191,7 +191,7 @@
 
   // ================= รอใส่ราคา =================
   function priceForm(j) {
-    var d = O.drafts[j.id] || (O.drafts[j.id] = { price: j.price_st ? String(j.price_st / 100) : '', pay_mode: j.pay_mode || 'เที่ยว', days: String(j.days || 1), qty: j.qty_milli != null ? String(j.qty_milli / 1000) : '', nights: String(j.nights || 0), night_rate: j.night_rate_st != null ? String(j.night_rate_st / 100) : '', wait: j.wait_pay_st ? String(j.wait_pay_st / 100) : '' });   // ร่างต่องาน — วาดใหม่ไม่ทำให้ค่าที่กรอกหาย
+    var d = O.drafts[j.id] || (O.drafts[j.id] = { price: j.price_st ? String(j.price_st / 100) : '', pay_mode: j.pay_mode || 'เที่ยว', days: String(j.days || 1), qty: j.qty_milli != null ? String(j.qty_milli / 1000) : '', nights: String(j.nights || 0), night_rate: j.night_rate_st != null ? String(j.night_rate_st / 100) : '', wait: j.wait_pay_st ? String(j.wait_pay_st / 100) : '', was: { night_rate: j.night_rate_st != null ? String(j.night_rate_st / 100) : '', nights: String(j.nights || 0), wait: j.wait_pay_st ? String(j.wait_pay_st / 100) : '' } });   // ร่างต่องาน — วาดใหม่ไม่ทำให้ค่าที่กรอกหาย
     var c = el('div', { cls: 'stack', style: 'margin-top:8px' });
     function inp(key, label, mode) { var i = el('input', { type: 'text', cls: 'rc-in', inputmode: mode || 'decimal', maxlength: '12' }); i.value = d[key]; i.addEventListener('input', function () { d[key] = i.value.trim(); }); return el('label', { cls: 'rc-field' }, [el('span', { cls: 'hint', text: label }), i]); }
     var pm = el('select', { cls: 'rc-sel' }); ['เที่ยว', 'วัน', 'คิว'].forEach(function (m) { pm.appendChild(el('option', { value: m, text: 'คิดเป็น' + m })); }); pm.value = d.pay_mode;
@@ -216,9 +216,9 @@
       var b = { job_id: j.id, price_st: Math.round(parseFloat(d.price) * 100), pay_mode: d.pay_mode };
       if (d.pay_mode === 'วัน') { if (!/^\d{1,2}$/.test(d.days) || +d.days < 1 || +d.days > 60) return O.toast('จำนวนวัน 1–60'); b.days = +d.days; }
       if (d.pay_mode === 'คิว') { if (!/^\d+(\.\d{1,3})?$/.test(d.qty) || !(parseFloat(d.qty) > 0) || parseFloat(d.qty) > 100000) return O.toast('จำนวนคิวต้องมากกว่า 0 ไม่เกิน 100,000 ทศนิยมไม่เกิน 3 ตำแหน่ง'); b.qty_milli = Math.round(parseFloat(d.qty) * 1000); }
-      if (!/^\d{1,2}$/.test(d.nights || '0') || +(d.nights || 0) > 60) return O.toast('จำนวนคืน 0–60'); b.nights = +(d.nights || 0);
-      if (d.night_rate !== '') { if (!dec(d.night_rate, 100000)) return O.toast('ค่าค้างคืนผิดรูป'); b.night_rate_st = Math.round(parseFloat(d.night_rate) * 100); }
-      if (d.wait !== '') { if (!dec(d.wait, 100000)) return O.toast('ค่ารอคิวผิดรูป'); b.wait_pay_st = Math.round(parseFloat(d.wait) * 100); }
+      if (!/^\d{1,2}$/.test(d.nights || '0') || +(d.nights || 0) > 60) return O.toast('จำนวนคืน 0–60'); if ((d.nights || '0') !== d.was.nights) b.nights = +(d.nights || 0);   // ไม่ได้แก้ = ไม่ส่ง (กันทับคืนที่เครื่องอื่นเพิ่งยืนยัน)
+      if (d.night_rate !== d.was.night_rate && d.night_rate === '') b.night_rate_st = null; else if (d.night_rate !== d.was.night_rate) { if (!dec(d.night_rate, 100000)) return O.toast('ค่าค้างคืนผิดรูป'); b.night_rate_st = Math.round(parseFloat(d.night_rate) * 100); }
+      if (d.wait !== d.was.wait && d.wait === '') b.wait_pay_st = 0; else if (d.wait !== d.was.wait) { if (!dec(d.wait, 100000)) return O.toast('ค่ารอคิวผิดรูป'); b.wait_pay_st = Math.round(parseFloat(d.wait) * 100); }
       if (pricePending(j.id)) return O.toast('งานนี้ส่งราคาไปแล้ว รอระบบยืนยัน');
       try { RC.send('job-price', b, 'ใส่ราคา ' + empName(j.emp_id) + ' ' + thDate(j.job_date)); } catch (e) { return O.toast(e.message || 'บันทึกไม่ได้'); }
       delete O.drafts[j.id]; O.open = null; O.formOpen = false; if (window.RCOwnerJobs) window.RCOwnerJobs.closed(j.id); O.toast('เข้าคิวส่งราคาแล้ว — รอระบบยืนยัน (ดูจุดสถานะมุมขวาบน)'); rerender();
