@@ -2535,9 +2535,15 @@ async function prWdUpdateAmount(id, newAmt, skipConfirm){
   } catch (e) { toast('❌ แก้ไม่สำเร็จ: ' + e.message); return false; }
   w.amount = newAmt; w.isOverdrawn = over; w.editLog = log;
   const diff = newAmt - old;
-  let overTxt = '';
-  if (over && R) overTxt = '\n🚨 หลังแก้ ' + nm + ' เบิกรวม ' + fmtBaht(R.taken - old + newAmt) + ' ฿ เกิน' + (R.trip && R.rc ? 'กติกา 50% (รายได้ถึงวันนี้ ' + fmtBaht(R.earnX) + ' ฿)' : (R.trip ? 'วงเงิน ' : 'ค่าแรงงวด ') + fmtBaht(R.ref) + ' ฿');
-  tgNotify('✏️ <b>แก้ยอดเบิกเงินเดือน</b>\n• ' + nm + ' วันที่ ' + dTxt + ': ' + fmtBaht(old) + ' → <b>' + fmtBaht(newAmt) + ' ฿</b> (' + (diff > 0 ? 'เพิ่ม ' : 'ลด ') + fmtBaht(Math.abs(diff)) + ' ฿)' + overTxt + '\nแก้โดย ' + by.replace('@sand.local',''));
+  let overTxt = '', chkMsg = '';
+  if (prChk50Use(emp, R)) {
+    const c = await prChk50(w.month, [id]), s = c.rows[w.empId];
+    if (s === 'over' || s === 'ok') { over = w.isOverdrawn = s === 'over'; if (over) { overTxt = '\n🚨 หลังแก้ ' + escHtml(nm) + ' เบิกรวม ' + fmtBaht(R.taken - old + newAmt) + ' ฿ ยังเกินกติกา 50%'; chkMsg = '🚨 ' + nm + ' เบิกเกินกติกา 50%\n' + (c.tg ? 'แก้แล้วและแจ้งเจ้าของแล้ว — ถ้ายังไม่ได้โอน ถามเจ้าของก่อน' : 'แก้แล้ว แต่ยืนยันไม่ได้ว่า Telegram ถึงเจ้าของ — โทรบอกเจ้าของก่อนโอน'); } }
+    else { overTxt = '\n⚠️ ระบบเช็ก 50% ไม่ได้ ใช้วงเงินเดิม' + (over ? ' — เกินวงเงิน ' + fmtBaht(R.ref) + ' ฿' : ''); chkMsg = '⚠️ แก้ยอดแล้ว แต่เช็ก 50% ของ ' + nm + ' ไม่ได้' + (c.error ? ' (' + c.error + ')' : '') + '\nถามเจ้าของก่อนโอน'; }
+    if (chkMsg) setTimeout(() => uiAlert(chkMsg), 0);
+  } else if (over && R) overTxt = '\n🚨 หลังแก้ ' + escHtml(nm) + ' เบิกรวม ' + fmtBaht(R.taken - old + newAmt) + ' ฿ เกิน' + (R.trip && R.rc ? 'กติกา 50% (รายได้ถึงวันนี้ ' + fmtBaht(R.earnX) + ' ฿)' : (R.trip ? 'วงเงิน ' : 'ค่าแรงงวด ') + fmtBaht(R.ref) + ' ฿');
+  if (emp && R && R.trip && !emp.rcEmpId) overTxt += '\n⚠️ ยังไม่จับคู่รุ่งชัย ระบบเช็ก 50% ไม่ได้';
+  tgNotify('✏️ <b>แก้ยอดเบิกเงินเดือน</b>\n• ' + escHtml(nm) + ' วันที่ ' + dTxt + ': ' + fmtBaht(old) + ' → <b>' + fmtBaht(newAmt) + ' ฿</b> (' + (diff > 0 ? 'เพิ่ม ' : 'ลด ') + fmtBaht(Math.abs(diff)) + ' ฿)' + overTxt + '\nแก้โดย ' + by.replace('@sand.local',''));
   toast('✅ แก้ยอดเบิก ' + nm + ' เป็น ' + fmtBaht(newAmt) + ' ฿ แล้ว');
   try { await renderWdPanel(); } catch (e) { console.warn(e); }
   return true;
@@ -3169,9 +3175,10 @@ function rcEarnBar(ym){
   if (!prEmployees.some(e => e.active && prIsTrip(e) && e.rcEmpId)) return '';
   if (!/^\d{4}-\d{2}$/.test(String(ym))) return '';
   const up = rcUpToFor(ym); if (!up) return '';
+  if (typeof curRole !== 'undefined' && curRole !== 'admin') return '<div style="background:var(--bg-card);border:1px dashed var(--border);border-radius:var(--radius);padding:10px 14px;margin-bottom:10px;font-size:13px;">🚛 คนขับวิ่งเที่ยว: ระบบจะเช็กเบิกเกิน 50% ให้เองทันทีหลังบันทึก</div>';
   const c = _rcEarn[_rcEarnKey(ym, up)], fresh = c && c.res.ok && Date.now() - c.at < RC_EARN_TTL;
   const t = fresh ? ('✅ ยอดรุ่งชัยถึง ' + isoToBE(c.res.upTo) + ' · ดึงเมื่อ ' + new Date(c.at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น. (ใช้ได้ 30 นาที)')
-    : ('⚠️ ' + (c && !c.res.ok ? c.res.error : (c ? 'ยอดรุ่งชัยเกิน 30 นาทีแล้ว' : 'ยังไม่ได้ดึงยอดรุ่งชัย')) + ' — คนขับวิ่งเที่ยวใช้วงเงินเดิมไปก่อน');
+    : ('⚠️ ' + (c && !c.res.ok ? c.res.error : (c ? 'ยอดรุ่งชัยเกิน 30 นาทีแล้ว' : 'ยังไม่ได้ดึงยอดรุ่งชัย')) + ' — แสดงวงเงินเดิมไปก่อน ระบบจะเช็ก 50% ให้หลังบันทึก');
   const el = document.createElement('div'); el.textContent = t;   // ข้อความจากระบบอื่น → ใส่ผ่าน textContent
   return '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--bg-card);border:1px dashed var(--border);border-radius:var(--radius);padding:10px 14px;margin-bottom:10px;font-size:13px;">'
     + '<span style="flex:1;min-width:200px;">' + el.innerHTML + '</span>'
@@ -3230,11 +3237,10 @@ function prWdRef(emp, ym, period){
     }
     const inc = prTripIncome(emp.id, ym);
     const ref = inc.entered ? inc.total : (+emp.rate || 0);
-    const st = rcEarnState(ym);
-    const why = !emp.rcEmpId ? 'ยังไม่ได้จับคู่กับรุ่งชัยในทะเบียนพนักงาน' : (st && !st.ok ? st.error : 'ยังไม่ได้ดึงยอดรุ่งชัย');
+    const why = 'ยังไม่ได้จับคู่กับรุ่งชัยในทะเบียนพนักงาน';
     return { per, ref, taken, left: Math.max(0, ref - taken), trip: true, rc: false,
       label: inc.entered ? 'รายได้เดือนนี้ (โปรแกรมรุ่งชัย)' : 'วงเงินเบิกเดือนนี้ · จ่ายสิ้นเดือน',
-      info: '⚠️ ' + why + ' — ใช้วงเงินเดิม ' + fmtBaht(ref) + ' ฿ · เบิกแล้ว ' + fmtBaht(taken) + ' ฿ · เบิกได้อีก ' + fmtBaht(Math.max(0, ref - taken)) + ' ฿' };
+      info: (emp.rcEmpId ? 'ระบบจะเช็กเกิน 50% ให้หลังบันทึก · วงเงินเดิม ' : '⚠️ ' + why + ' — ใช้วงเงินเดิม ') + fmtBaht(ref) + ' ฿ · เบิกแล้ว ' + fmtBaht(taken) + ' ฿ · เบิกได้อีก ' + fmtBaht(Math.max(0, ref - taken)) + ' ฿' };
   }
   const earned = calcPeriodEarned(emp.id, ym, period), taken = totalWithdrawn(emp.id, ym, period);
   return { per: period, ref: earned, taken, left: Math.max(0, earned - taken), trip: false, label: 'ค่าแรงรอบนี้' };
@@ -3244,6 +3250,19 @@ function prWdRef(emp, ym, period){
 function prWdOver(R, amt){
   const y = R.taken + amt;
   return (R.trip && R.rc) ? (y > 0 && y >= R.ref - 0.001) : (y > R.ref + 0.001);
+}
+// ระบบกลางเช็ก 50% ให้ (26 ธ.ค. 69) — ใช้เมื่อเครื่องนี้ไม่ได้ดึงยอดรุ่งชัยไว้ (แท็บเล็ตแอดมิน) · เช็กหลังบันทึก · ตอบแค่เกิน/ไม่เกิน ไม่มีตัวเลขรายได้
+function prChk50Use(emp, R){ return !!(emp && R && R.trip && !R.rc && emp.rcEmpId); }
+async function prChk50(ym, ids){
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 25000);
+  try {
+    const u = firebase.auth().currentUser; if (!u) throw new Error('ยังไม่ได้เข้าระบบ');
+    const r = await fetch('/api/tha-wd-check', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (await u.getIdToken()) }, body: JSON.stringify({ ym, ids }) });
+    const j = await r.json();
+    if (!j || j.ok !== true || !j.rows || typeof j.rows !== 'object') throw new Error((j && j.error) || 'ตอบผิดรูป');
+    return { ok: true, rows: j.rows, tg: j.tg === true };
+  } catch (e) { return { ok: false, rows: {}, tg: false, error: String((e && e.name === 'AbortError') ? 'รอนานเกินไป' : (e && e.message) || e).slice(0, 120) }; }
+  finally { clearTimeout(t); }
 }
 // งวดสิ้นเดือน (16-end) ปิดแล้ว = จ่ายแล้ว → ห้ามทับยอดรายได้คนขับ (26 ธ.ค. 69)
 const PR_TRIP_CLOSED = 'งวดสิ้นเดือนนี้ปิด (จ่าย) แล้ว — ยังไม่ได้แก้ยอดใด ถ้าต้องแก้ ให้กด “🔓 ยกเลิกปิดงวด” ก่อน';
@@ -4200,7 +4219,7 @@ async function renderWdPanel() {
             หักปกส 875฿
           </label>` : ''}
         </div>
-        <div id="wdwarn_${emp.id}" style="display:none;font-size:11px;color:var(--accent-amber);margin-top:6px;padding:4px 8px;background:rgba(245,158,11,0.1);border-radius:4px;">⚠️ เบิกเกิน${R.trip?(R.rc?'กติกา (เบิกรวมเกิน 2 เท่ารายได้ถึงวันนี้)':'วงเงิน')+' — บันทึกได้ แต่จะแจ้งเตือนใน Telegram':'ค่าแรงงวดนี้ (รวมที่เบิกไปแล้ว)'}</div>
+        <div id="wdwarn_${emp.id}" style="display:none;font-size:11px;color:var(--accent-amber);margin-top:6px;padding:4px 8px;background:rgba(245,158,11,0.1);border-radius:4px;">⚠️ เบิกเกิน${R.trip?(R.rc?'กติกา (เบิกรวมเกิน 2 เท่ารายได้ถึงวันนี้)':'วงเงิน')+(prChk50Use(emp,R)?'เดิม — บันทึกได้ ระบบจะเช็ก 50% ให้หลังบันทึก':' — บันทึกได้ แต่จะแจ้งเตือนใน Telegram'):'ค่าแรงงวดนี้ (รวมที่เบิกไปแล้ว)'}</div>
         ${R.trip && R.info ? `<div style="font-size:11.5px;color:${R.rc?'var(--text-secondary)':'var(--accent-amber)'};margin-top:6px;">🚛 ${escHtml(R.info)}</div>` : ''}
         ${prevWd.length > 0 ? `<div style="margin-top:10px;">
           <div style="font-size:11px;color:var(--text-secondary);margin-bottom:6px;font-weight:600;">📋 ประวัติเบิกเงินรอบนี้ (${prevWd.length} ครั้ง)</div>
@@ -4345,7 +4364,7 @@ async function submitAllWithdrawals() {
 
   // ── ยืนยันก่อนบันทึก: แสดงรายชื่อ+ยอด และเตือนถ้าเบิกเต็มยอดคงเหลือ (= เหมือนจ่ายเงินเดือนทั้งงวด) · 15 ต.ค. 69
   if (checked.some(e => prIsTrip(e))) await rcEnsureEarnings(ym);   // รายได้คนขับจากรุ่งชัย (ใช้ยอดที่กดดึงไว้ ไม่เกิน 30 นาที)
-  const preview = [], fullPay = [], overMsg = [];
+  const preview = [], fullPay = [], overMsg = []; let chkN = 0;
   const amtOf = {}, socOf = {};   /* ยอดที่แสดงในกล่องยืนยัน = ยอดที่บันทึก (Codex UIDLG2 r1) */
   let preTotal = 0;
   for (const emp of checked) {
@@ -4357,6 +4376,7 @@ async function submitAllWithdrawals() {
     preview.push('• ' + emp.nickname + '  ' + fmtBaht(amt) + ' ฿');
     preTotal += amt;
     if (!R.trip && left > 0 && amt >= left - 0.01) fullPay.push(emp.nickname);
+    if (prChk50Use(emp, R)) { chkN++; continue; }   // ระบบกลางเช็กให้หลังบันทึก
     if (prWdOver(R, amt)) {
       if (R.trip && R.rc) overMsg.push('🚨 ' + emp.nickname + ' เบิกรวมเดือนนี้ ' + fmtBaht(R.taken + amt) + ' ฿ เกินกติกา 50% — รายได้ถึงวันนี้ (รุ่งชัย) ' + fmtBaht(R.earnX) + ' ฿ (ต้องเกิน ' + fmtBaht((R.taken + amt) / 2) + ' ฿)');
       else if (R.trip) overMsg.push('🚨 ' + emp.nickname + ' เบิกรวมเดือนนี้ ' + fmtBaht(R.taken + amt) + ' ฿ เกินวงเงิน ' + fmtBaht(R.ref) + ' ฿ (ดึงยอดรุ่งชัยไม่ได้ — ใช้วงเงินเดิม)');
@@ -4370,12 +4390,15 @@ async function submitAllWithdrawals() {
          + '\nถ้านี่คือ “จ่ายเงินเดือนตามงวด” ไม่ต้องบันทึกที่หน้านี้ — ให้เจ้าของกด “ยืนยันจ่าย & ปิดงวด” ในหน้าสรุปตามงวด';
   }
   if (overMsg.length) msg += '\n\n' + overMsg.join('\n') + '\n(บันทึกได้ แต่จะติดธงเบิกเกินและแจ้ง Telegram ให้เจ้าของ)';
+  if (chkN) msg += '\n\n🚛 คนขับ ' + chkN + ' คน: ระบบจะเช็กเบิกเกิน 50% ให้ทันทีหลังบันทึก — รอผลก่อนโอนเงิน';
   if (!(await uiConfirm(msg))) return;
 
   toast('⏳ กำลังบันทึก...');
   let count = 0;
   let totalAmt = 0;
-  const tgLines = [], overLines = [];
+  const tgLines = [], overLines = [], pend = [];
+  let chkRes = null;
+  const runChk = async () => { if (pend.length && !chkRes) { toast('⏳ บันทึกแล้ว กำลังเช็กเบิกเกิน 50%...'); chkRes = await prChk50(ym, pend.map(x => x.w.fsId)); } };
   try {
     for (const emp of checked) {
       const amt = amtOf[emp.id] || 0;
@@ -4384,10 +4407,10 @@ async function submitAllWithdrawals() {
       const R = prWdRef(emp, ym, period);
       const earned = R.ref;
       const isSocial = emp.socialSecurity && period === '16-end' && !R.trip;
-      const socialDeducted = isSocial && socOf[emp.id];
+      const socialDeducted = !!(isSocial && socOf[emp.id]);
       // เกินเกณฑ์: คนขับวิ่งเที่ยว = เบิกรวมทั้งเดือน > 2×รายได้ (หรือวงเงินเดิม) · คนอื่น = เบิกแล้ว+ครั้งนี้ > ค่าแรงงวด
-      const over = prWdOver(R, amt);
-      await prSaveWithdrawal({
+      const over = prWdOver(R, amt), chk = prChk50Use(emp, R);
+      const saved = await prSaveWithdrawal({
         empId: emp.id, period: R.per, month: ym,
         date: todayYMD(), amount: amt,
         earnedAtTime: (R.trip && R.rc) ? R.earnX : earned, socialDeducted,
@@ -4395,16 +4418,30 @@ async function submitAllWithdrawals() {
         recordedBy: typeof curEmail !== 'undefined' ? curEmail : 'admin'
       });
       count++;
-      tgLines.push('• ' + emp.nickname + ' ' + fmtBaht(amt) + ' ฿' + (over ? ' ⚠️' : ''));
-      if (over && R.trip && R.rc) overLines.push('🚨 เบิกเกินกติกา 50%: <b>' + emp.nickname + '</b> เบิกรวม <b>' + fmtBaht(R.taken + amt) + ' ฿</b> · รายได้ถึงวันนี้ ' + fmtBaht(R.earnX) + ' ฿ (ต้องเกิน ' + fmtBaht((R.taken + amt) / 2) + ' ฿)');
-      else if (over && !R.trip) overLines.push('⚠️ <b>' + emp.nickname + '</b> เบิกรวมงวดนี้ <b>' + fmtBaht(R.taken + amt) + ' ฿</b> เกินค่าแรงงวด ' + fmtBaht(R.ref) + ' ฿');
-      else if (over && R.trip) overLines.push('⚠️ <b>' + emp.nickname + '</b> (คนขับวิ่งเที่ยว) เบิกเดือนนี้รวม <b>' + fmtBaht(R.taken + amt) + ' ฿</b> เกิน' + (prTripIncome(emp.id, ym).entered ? 'รายได้' : 'วงเงิน') + ' ' + fmtBaht(R.ref) + ' ฿ อยู่ <b>' + fmtBaht(R.taken + amt - R.ref) + ' ฿</b>');
+      if (chk) { pend.push({ w: saved, emp, R, amt, over }); continue; }
+      tgLines.push('• ' + escHtml(emp.nickname) + ' ' + fmtBaht(amt) + ' ฿' + (over ? ' ⚠️' : '') + (R.trip && !emp.rcEmpId ? ' (ยังไม่จับคู่รุ่งชัย เช็ก 50% ไม่ได้)' : ''));
+      if (over && R.trip && R.rc) overLines.push('🚨 เบิกเกินกติกา 50%: <b>' + escHtml(emp.nickname) + '</b> เบิกรวม <b>' + fmtBaht(R.taken + amt) + ' ฿</b> · รายได้ถึงวันนี้ ' + fmtBaht(R.earnX) + ' ฿ (ต้องเกิน ' + fmtBaht((R.taken + amt) / 2) + ' ฿)');
+      else if (over && !R.trip) overLines.push('⚠️ <b>' + escHtml(emp.nickname) + '</b> เบิกรวมงวดนี้ <b>' + fmtBaht(R.taken + amt) + ' ฿</b> เกินค่าแรงงวด ' + fmtBaht(R.ref) + ' ฿');
+      else if (over && R.trip) overLines.push('⚠️ <b>' + escHtml(emp.nickname) + '</b> (คนขับวิ่งเที่ยว) เบิกเดือนนี้รวม <b>' + fmtBaht(R.taken + amt) + ' ฿</b> เกิน' + (prTripIncome(emp.id, ym).entered ? 'รายได้' : 'วงเงิน') + ' ' + fmtBaht(R.ref) + ' ฿ อยู่ <b>' + fmtBaht(R.taken + amt - R.ref) + ' ฿</b>');
     }
-    await renderWdPanel();
-    toast('✅ บันทึก ' + count + ' คนแล้ว' + (overLines.length ? ' · ⚠️ มีเบิกเกิน ' + overLines.length + ' คน (แจ้ง Telegram แล้ว)' : ''));
+    await runChk();
+    const ovN = [], naN = [];
+    pend.forEach(x => {
+      const s = chkRes.rows[x.emp.id], known = s === 'over' || s === 'ok', ov = known ? s === 'over' : x.over;
+      x.w.isOverdrawn = ov;
+      tgLines.push('• ' + escHtml(x.emp.nickname) + ' ' + fmtBaht(x.amt) + ' ฿' + (ov ? ' ⚠️' : ''));
+      if (known) { if (ov) { ovN.push(x.emp.nickname); if (!chkRes.tg) overLines.push('🚨 เบิกเกินกติกา 50%: <b>' + escHtml(x.emp.nickname) + '</b> เบิกรวม <b>' + fmtBaht(x.R.taken + x.amt) + ' ฿</b>'); } }
+      else { naN.push(x.emp.nickname); if (ov) overLines.push('⚠️ <b>' + escHtml(x.emp.nickname) + '</b> (คนขับวิ่งเที่ยว) เบิกเดือนนี้รวม <b>' + fmtBaht(x.R.taken + x.amt) + ' ฿</b> เกินวงเงินเดิม ' + fmtBaht(x.R.ref) + ' ฿'); }
+    });
+    if (naN.length) overLines.push('⚠️ ระบบเช็ก 50% ไม่ได้: ' + escHtml(naN.join(', ')) + ' — ใช้วงเงินเดิม');
+    try { await renderWdPanel(); } catch (x) { console.warn(x); }   // วาดหน้าไม่สำเร็จ ต้องยังแจ้งผลเช็กและส่ง Telegram
+    const chkMsg = (ovN.length ? '🚨 ' + ovN.join(', ') + ' เบิกเกินกติกา 50%\n' + (chkRes.tg ? 'บันทึกแล้วและแจ้งเจ้าของแล้ว — ถ้ายังไม่ได้โอน ถามเจ้าของก่อน' : 'บันทึกแล้ว แต่ยืนยันไม่ได้ว่า Telegram ถึงเจ้าของ — โทรบอกเจ้าของก่อนโอน') : '') + (naN.length ? (ovN.length ? '\n\n' : '') + '⚠️ เช็ก 50% ของ ' + naN.join(', ') + ' ไม่ได้' + (chkRes.error ? ' (' + chkRes.error + ')' : '') + '\nบันทึกแล้ว ใช้วงเงินเดิมไปก่อน — ถามเจ้าของก่อนโอน' : '');
+    if (chkMsg) setTimeout(() => uiAlert(chkMsg), 0);
+    toast('✅ บันทึก ' + count + ' คนแล้ว' + (overLines.length ? ' · ⚠️ มีเรื่องต้องดู ' + overLines.length + ' รายการ (แจ้ง Telegram แล้ว)' : (pend.length && !ovN.length ? ' · เช็ก 50% แล้ว ไม่เกิน' : '')));
     if(count>0){ tgNotify((overLines.length ? '🚨 <b>มีการเบิกเงินเกิน</b>\n' + overLines.join('\n') + '\n\n' : '') + '👷 <b>เบิกเงินเดือน</b>\nวันที่ '+isoToBE(todayYMD())+'\n'+tgLines.join('\n')+'\nรวม '+count+' คน '+fmtBaht(totalAmt)+' ฿'); }
   } catch(e) {
     toast('❌ ' + e.message);
+    if (count > 0 && !chkRes) { try { await runChk(); const bad = pend.filter(x => chkRes.rows[x.emp.id] !== 'ok').map(x => x.emp.nickname); uiAlert('❌ บันทึกไม่ครบ: ' + e.message + '\nบันทึกไปแล้ว ' + count + ' คน — ดูประวัติก่อนกดซ้ำ' + (bad.length ? '\n🚨 เกิน 50% หรือเช็กไม่ได้: ' + bad.join(', ') + ' — ถามเจ้าของก่อนโอน' : '')); tgNotify('⚠️ <b>บันทึกเบิกไม่ครบ</b> (หลุดกลางทาง) วันที่ ' + isoToBE(todayYMD()) + (overLines.length ? '\n' + overLines.join('\n') : '') + '\nบันทึกแล้ว ' + count + ' คน:\n' + pend.map(x => '• ' + escHtml(x.emp.nickname) + ' ' + fmtBaht(x.amt) + ' ฿' + (chkRes.rows[x.emp.id] === 'over' ? ' 🚨 เกินกติกา 50%' : chkRes.rows[x.emp.id] === 'ok' ? '' : ' ⚠️ เช็ก 50% ไม่ได้')).join('\n') + (tgLines.length ? (pend.length ? '\n' : '') + tgLines.join('\n') : '')); } catch (x) { console.warn(x); } }
   }
 }
 

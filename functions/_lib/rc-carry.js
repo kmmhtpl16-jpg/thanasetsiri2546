@@ -15,7 +15,7 @@ const FS = 'https://firestore.googleapis.com/v1/projects/thanasetsiri2546-20cb6/
 const YM_RE = /^20\d\d-(0[1-9]|1[0-2])$/, EMP_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, SOCIAL_ST = 87500;   // ปกส ตัวเดียวกับ cycleBuildRows ของหน้าเงินเดือน
 
 // อ่านในธุรกรรม คืนเอกสารดิบ (เอกสารท่าทรายมีเลขทศนิยม ตัวถอดแบบเข้มใช้ไม่ได้) · เกินเพดาน/ผิดรูป = ไม่คิดยอด
-async function rawQuery(ctx, coll, filters, limit) {
+export async function rawQuery(ctx, coll, filters, limit) {
   const at = await accessToken(ctx.env);
   const where = filters.length === 1 ? filters[0] : { compositeFilter: { op: 'AND', filters: filters } };
   const r = await fetch(FS + ':runQuery', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + at }, body: JSON.stringify({ transaction: ctx.tx, structuredQuery: { from: [{ collectionId: coll }], where: where, limit: limit + 1 } }) });
@@ -27,14 +27,18 @@ async function rawQuery(ctx, coll, filters, limit) {
   if (docs.length > limit) throw new Reject('limit', 'ข้อมูลเกินเพดานที่ระบบอ่านได้ในครั้งเดียว ติดต่อผู้ดูแล');
   return docs;
 }
-const flt = function (f, op, v) { return { fieldFilter: { field: { fieldPath: f }, op: op, value: { stringValue: v } } }; };
-const sv = function (f, k) { const v = f && f[k]; return v && 'stringValue' in v ? v.stringValue : null; };
-function moneySt(f, k, what) {   // บาท (ทศนิยม) → สตางค์
+export const flt = function (f, op, v) { return { fieldFilter: { field: { fieldPath: f }, op: op, value: { stringValue: v } } }; };
+export const sv = function (f, k) { const v = f && f[k]; return v && 'stringValue' in v ? v.stringValue : null; };
+export function moneySt(f, k, what) {   // บาท (ทศนิยม) → สตางค์
   const v = f && f[k], n = v ? ('integerValue' in v ? Number(v.integerValue) : 'doubleValue' in v ? Number(v.doubleValue) : NaN) : NaN, st = Math.round(n * 100);
   if (!Number.isFinite(n) || !Number.isSafeInteger(st)) throw new Reject('state', what + 'ผิดรูป ติดต่อผู้ดูแล');
   return st;
 }
 const lastOf = function (ym) { return ym + '-' + String(M.daysInMonth(ym)).padStart(2, '0'); };
+// งานทั้งเดือนตามวันที่ (ใช้กับ monthCalc)
+export async function monthJobs(ctx, ym) {
+  return (await rawQuery(ctx, 'rc_jobs', [flt('job_date', 'GREATER_THAN_OR_EQUAL', ym + '-01'), flt('job_date', 'LESS_THAN_OR_EQUAL', lastOf(ym))], 3000)).map(function (d) { const o = docData(d); Object.defineProperty(o, '_id', { value: d.name.split('/').pop(), enumerable: false }); return o; });
+}
 
 // แผนยกยอดของทุกคนในเดือนต้นทาง (คิดสดในธุรกรรมทุกครั้ง · ใช้ทั้งตอนดูและตอนยืนยัน)
 async function plan(ctx, from) {
@@ -55,7 +59,7 @@ async function plan(ctx, from) {
   const so = trips[cyc] && trips[cyc].fields && trips[cyc].fields.socialIds, soIds = so && so.arrayValue ? (so.arrayValue.values || []).map(function (v) { return v.stringValue; }) : null;   // ใครถูกหัก ปกส. ตอนปิดงวด · ใบปิดรุ่นเก่าไม่มี = คิดย้อนจากเงินที่จ่ายจริงตอนปิด
   const shutAt = trips[cyc] && sv(trips[cyc].fields, 'settledAt');
   const wds = await rawQuery(ctx, 'withdrawals', [flt('month', 'EQUAL', from)], 1500);
-  const jobs = (await rawQuery(ctx, 'rc_jobs', [flt('job_date', 'GREATER_THAN_OR_EQUAL', from + '-01'), flt('job_date', 'LESS_THAN_OR_EQUAL', last)], 3000)).map(function (d) { const o = docData(d); Object.defineProperty(o, '_id', { value: d.name.split('/').pop(), enumerable: false }); return o; });
+  const jobs = await monthJobs(ctx, from);
   const calc = await monthCalc(ctx, from, jobs), memo = {};
   const at = function (d) { if (!memo[d]) { memo[d] = {}; calc.run(d).forEach(function (x) { memo[d][x.rc_emp_id] = x; }); } return memo[d]; };
   const mk = (await tGet(ctx.env, ctx.tx, [adjVerPath(from)]))[adjVerPath(from)], marks = (mk && mk.carry) || {};
