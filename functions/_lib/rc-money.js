@@ -231,7 +231,7 @@ export function driverEarnings(ym, upTo, today, data) {
   const vUpTo = upTo || (today < m1 ? today : m1);
   if (vUpTo < m0 || vUpTo > m1) throw new Error('upTo ต้องอยู่ในเดือน ' + ym);
   const d = dayOf(vUpTo);
-  const vAbsLast = (vUpTo === m1 && today > m1) ? dim : d - 1;
+  const vAbsLast = vUpTo < today ? d : d - 1;   // วันสุดท้ายที่นับลา: ขอถึงวันที่ผ่านไปแล้ว (รวมเดือนที่จบแล้ว) = ถึงวันนั้น · ขอถึงวันนี้ = ถึงเมื่อวาน (วันนี้ยังไม่จบ)
   const vFull = settingSt(settings, 'allowance_per_month');   // สตางค์
   const vDed = settingSt(settings, 'deduct_per_absent_day');
   const mj = jobs.filter(j => !isVoid(j) && j.job_date >= m0 && j.job_date <= vUpTo);

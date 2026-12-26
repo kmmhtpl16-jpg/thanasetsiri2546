@@ -3065,61 +3065,113 @@ function prTripIncome(empId, ym){
   const d = (typeof prSettlements !== 'undefined' && prSettlements) ? prSettlements[prTripKey(ym, empId)] : null;
   return d ? { total: +d.total || 0, rcPart: +d.rcPart || 0, entered: true } : { total: 0, rcPart: 0, entered: false };
 }
-// ══ รายได้คนขับถึงวันนี้ จากโปรแกรมรุ่งชัย (Edge Function tha-driver-earnings) — 15 ต.ค. 69 ══
-// สัญญากลาง: _แผน-ดึงรายได้คนขับจากรุ่งชัย-15ตค69/0_กติกาและสัญญาเชื่อมต่อ.md
-// ยืนยันตัวตนด้วย Firebase ID token ของผู้ใช้ที่ล็อกอินอยู่ — ไม่มีรหัสลับในไฟล์นี้
+// ══ รายได้คนขับถึงวันนี้ จากแอปรุ่งชัย (ย้ายเข้าระบบนี้ 9 ธ.ค. 69) — C7 · ขึ้นจริงพร้อมช่อง "ถึงวันที่" 26 ธ.ค. 69 ══
+// เดิม (15 ต.ค. 69): Edge Function tha-driver-earnings ของ Supabase เรียกด้วยบัญชีท่าทราย (admin/staff ได้หมด)
+// ใหม่ (แบบข้อ 11.4/13.13 · คุณหลิงเลือก "ใส่ PIN รุ่งชัยก่อนดึง"): กดปุ่ม 🔑 → เปิดแอปรุ่งชัย /rc/#earn=… เป็นหน้าต่างย่อย
+//   → ล็อกอินแบบปกติของรุ่งชัย (PIN + เครื่องที่เจ้าของอนุมัติ · เครื่องที่เคยเข้าแล้วไม่ต้องใส่ซ้ำ) → เจ้าของเท่านั้น → ส่งยอดกลับมาทาง postMessage
+//   ไม่มีรหัสลับ/บัตรรุ่งชัยในหน้านี้ · รับเฉพาะข้อความจากหน้าต่างที่เปิดเอง โดเมนเดียวกัน และรหัสคำขอ (nonce) ตรง
 // กติกาเบิก: ยอดเบิกรวมทั้งเดือน (รวมครั้งนี้) ≤ 2 × รายได้ถึงวันนี้ · เกินได้ แต่เตือน + Telegram
-const RC_EARN_URL = 'https://gsruyrjdjbjjxoaxkbcq.supabase.co/functions/v1/tha-driver-earnings';
-const RC_EARN_TTL = 5 * 60 * 1000;
-const _rcEarn = {};   // ym → { at, res:{ok,drivers,upTo,asOf,error}, p }
+// ยอดที่ดึงแล้วใช้ได้ 30 นาที (เปิดหน้าเบิก/แก้ยอดซ้ำไม่ต้องกดใหม่) · เกิน = กดดึงใหม่ · ยังไม่ดึง = ใช้วงเงินเดิมแบบเดียวกับตอนดึงไม่ได้
+const RC_EARN_TTL = 30 * 60 * 1000;
+const _rcEarn = {};   // บัญชีที่ดึง|ym|upTo → { at, res:{ok,drivers,upTo,asOf,error} } · เปลี่ยนบัญชีในหน้าเดิม = ไม่เห็นยอดของบัญชีก่อน
+function _rcEarnKey(ym, upTo){ return (typeof curEmail !== 'undefined' ? curEmail : '') + '|' + ym + '|' + upTo; }
 function rcUpToFor(ym){   // เดือนนี้ = ถึงวันนี้ · เดือนที่ผ่านมา = ทั้งเดือน · เดือนหน้า = ไม่ดึง
   const cur = currentYM();
   if (ym === cur) return todayYMD();
   if (ym < cur) return ym + '-' + String(daysInMonth(ym)).padStart(2, '0');
   return null;
 }
+function _rcEarnParse(d, ym, upTo){
+  if (!d || d.ok !== true || !Array.isArray(d.drivers)) return { ok: false, error: 'ดึงยอดรุ่งชัยไม่ได้' + (d && d.error ? ' (' + String(d.error).slice(0, 120) + ')' : '') };
+  // ตรวจตามสัญญาเข้ม: ชนิดต้องตรงทุกช่อง (ตัวเลขเป็น number ≥ 0 จริง · รหัสเป็น uuid · ชื่อเป็นข้อความ) · รหัสไม่ซ้ำ · ผิดข้อใด = ไม่ใช้ทั้งชุด
+  const n0 = v => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  const okRow = x => x && typeof x === 'object' && typeof x.rcEmpId === 'string' && UUID.test(x.rcEmpId) && typeof x.name === 'string'
+    && (x.nickname == null || typeof x.nickname === 'string') && ['jobPay', 'jobCount', 'allowance', 'leaveDays', 'deduct', 'total'].every(k => n0(x[k]));
+  if (!d.drivers.every(okRow) || new Set(d.drivers.map(x => x.rcEmpId)).size !== d.drivers.length) return { ok: false, error: 'ยอดจากรุ่งชัยผิดรูป — ไม่ใช้ยอดชุดนี้ (แจ้งห้อง Code)' };
+  const drivers = d.drivers.map(x => ({ rcEmpId: x.rcEmpId, name: x.name, nickname: x.nickname == null ? '' : x.nickname,
+    jobPay: x.jobPay, jobCount: x.jobCount, allowance: x.allowance, leaveDays: x.leaveDays, deduct: x.deduct, total: x.total }));   // ยอดย่อยใช้แสดงเท่านั้น
+  if (String(d.upTo || '') !== upTo) return { ok: false, error: 'ยอดจากรุ่งชัยไม่ตรงวันที่ที่ขอ — กดใหม่' };
+  return { ok: true, ym, upTo, asOf: String(d.asOf || ''), drivers };
+}
+// เปิดแอปรุ่งชัยขอยอด — ต้องเรียกจากการกดปุ่มโดยตรง (เบราว์เซอร์บล็อกหน้าต่างที่ไม่ได้มาจากการกด)
+let _rcEarnFlight = null;
+function rcEarnPull(ym, upTo){
+  upTo = upTo || rcUpToFor(ym);
+  if (!/^\d{4}-\d{2}$/.test(String(ym)) || !upTo) return Promise.resolve({ ok: false, error: 'ยังไม่ถึงเดือนนี้' });
+  if (_rcEarnFlight) {
+    try { _rcEarnFlight.w.focus(); } catch (e) {}
+    if (_rcEarnFlight.key === ym + '|' + upTo) return _rcEarnFlight.p;
+    return Promise.resolve({ ok: false, error: 'กำลังดึงยอดเดือนอื่นอยู่ในหน้าต่างแอปรุ่งชัย — รอให้เสร็จ/ปิดหน้านั้นก่อน แล้วกดใหม่' });
+  }
+  const a = new Uint8Array(16); crypto.getRandomValues(a);
+  const nonce = Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+  const w = window.open('/rc/#earn=' + ym + ',' + upTo + ',' + nonce, 'rcearn', 'width=440,height=780');
+  if (!w) return Promise.resolve({ ok: false, error: 'เบราว์เซอร์บล็อกหน้าต่างแอปรุ่งชัย — อนุญาต pop-up ของเว็บนี้แล้วกดใหม่' });
+  const ck = _rcEarnKey(ym, upTo);
+  const p = new Promise(resolve => {
+    let closedAt = 0;
+    const done = r => { window.removeEventListener('message', on); clearInterval(t); _rcEarnFlight = null; resolve(r); };
+    const on = ev => {
+      if (ev.origin !== location.origin || ev.source !== w) return;   // เฉพาะหน้าต่างที่เปิดเอง โดเมนเดียวกัน
+      const d = ev.data;
+      if (!d || d.kind !== 'rc-earn' || d.v !== 1 || d.nonce !== nonce || d.ym !== ym) return;
+      done(_rcEarnParse(d, ym, upTo));
+    };
+    window.addEventListener('message', on);
+    const t0 = Date.now();
+    const t = setInterval(() => {
+      if (w.closed) { if (!closedAt) closedAt = Date.now(); else if (Date.now() - closedAt > 1500) done({ ok: false, error: 'ปิดหน้าแอปรุ่งชัยก่อนได้ยอด' }); }
+      else if (Date.now() - t0 > 10 * 60 * 1000) { try { w.close(); } catch (e) {} done({ ok: false, error: 'รอยอดจากแอปรุ่งชัยนานเกิน 10 นาที — กดใหม่' }); }
+    }, 500);
+  }).then(res => {
+    if (ck !== _rcEarnKey(ym, upTo)) return { ok: false, error: 'เปลี่ยนบัญชีระหว่างดึงยอด — กดดึงใหม่' };
+    if (res.ok || !(_rcEarn[ck] && _rcEarn[ck].res.ok)) _rcEarn[ck] = { at: Date.now(), res };   // ไม่ทับยอดที่ดึงสำเร็จแล้ว
+    return res;
+  });
+  _rcEarnFlight = { w, p, key: ym + '|' + upTo };
+  return p;
+}
+// อ่านยอด: force (มาจากการกดปุ่ม) = เปิดแอปรุ่งชัยขอใหม่ · ไม่ force = ใช้ยอดที่ดึงไว้ไม่เกิน 30 นาที ไม่งั้นบอกให้กดดึง
 async function rcFetchEarnings(ym, upTo, force){
   upTo = upTo || rcUpToFor(ym);
   if (!/^\d{4}-\d{2}$/.test(String(ym)) || !upTo) return { ok: false, error: 'ยังไม่ถึงเดือนนี้' };
-  const key = ym + '|' + upTo, c = _rcEarn[key];
-  if (c && !force && c.p) return c.p;
-  if (c && !force && Date.now() - c.at < ((c.res.ok && !c.res.stale) ? RC_EARN_TTL : 30000)) return c.res;
-  const p = (async () => {
-    try {
-      const u = typeof firebase !== 'undefined' && firebase.auth().currentUser;
-      if (!u) throw new Error('ยังไม่ได้เข้าสู่ระบบ');
-      const tok = await u.getIdToken();
-      const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const tm = ctl ? setTimeout(() => ctl.abort(), 15000) : 0;
-      const r = await fetch(RC_EARN_URL, {
-        method: 'POST',
-        headers: { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ym, upTo }),
-        signal: ctl ? ctl.signal : undefined
-      }).finally(() => { if (tm) clearTimeout(tm); });
-      let j = null; try { j = await r.json(); } catch (e) {}
-      if (!r.ok || !j || j.ok !== true || !Array.isArray(j.drivers)) throw new Error((j && j.error) || ('HTTP ' + r.status));
-      const num = v => (v !== null && v !== '' && Number.isFinite(+v)) ? +v : NaN;
-      const drivers = j.drivers.map(d => ({
-        rcEmpId: String(d.rcEmpId || ''), name: String(d.name || ''), nickname: d.nickname == null ? '' : String(d.nickname),
-        jobPay: num(d.jobPay) || 0, jobCount: num(d.jobCount) || 0, allowance: num(d.allowance) || 0,   // ยอดย่อยใช้แสดงเท่านั้น
-        leaveDays: num(d.leaveDays) || 0, deduct: num(d.deduct) || 0, total: num(d.total)
-      })).filter(d => d.rcEmpId && Number.isFinite(d.total) && d.total >= 0);   // ยอดรวมผิดรูป/ติดลบ = ไม่ใช้คนนั้น
-      return { ok: true, ym, upTo: String(j.upTo || upTo), asOf: j.asOf || '', drivers };
-    } catch (e) {
-      console.warn('rcFetchEarnings', e);
-      return { ok: false, error: 'ดึงยอดรุ่งชัยไม่ได้' + (e && e.message ? ' (' + e.message + ')' : '') };
-    }
-  })();
-  const seq = (c && c.seq || 0) + 1, okAt = c ? c.okAt : 0;
-  _rcEarn[key] = { at: c ? c.at : 0, okAt, seq, res: c ? c.res : { ok: false, error: 'กำลังดึงยอดรุ่งชัย' }, p };
-  const res = await p;
-  if (_rcEarn[key].seq !== seq) return _rcEarn[key].p || _rcEarn[key].res;   // มีคำขอใหม่กว่าแล้ว — ไม่เขียนทับ
-  // ดึงไม่ได้ → ใช้ยอดสำเร็จครั้งล่าสุดต่อได้ไม่เกิน 30 นาที (ติดป้าย "ยอดเก่า") และลองใหม่ทุก 30 วินาที
-  const keepOld = !res.ok && c && c.res.ok && Date.now() - okAt < 30 * 60 * 1000;
-  _rcEarn[key] = { at: Date.now(), okAt: res.ok ? Date.now() : okAt, seq, p: null,
-    res: keepOld ? Object.assign({}, c.res, { stale: true }) : res };
-  return _rcEarn[key].res;
+  if (force) return rcEarnPull(ym, upTo);
+  const c = _rcEarn[_rcEarnKey(ym, upTo)];
+  if (c && c.res.ok && Date.now() - c.at < RC_EARN_TTL) return c.res;
+  return { ok: false, need: true, error: c && c.res.ok ? 'ยอดรุ่งชัยที่ดึงไว้เกิน 30 นาทีแล้ว — กด 🔑 ดึงยอดรุ่งชัย' : (c ? c.res.error : 'ยังไม่ได้ดึงยอดรุ่งชัย — กด 🔑 ดึงยอดรุ่งชัย') };
+}
+// แถบบนหน้าเบิก: สถานะยอด + ปุ่มดึง (แสดงเมื่อมีคนขับวิ่งเที่ยวที่จับคู่แล้ว)
+function rcEarnBar(ym){
+  if (!prEmployees.some(e => e.active && prIsTrip(e) && e.rcEmpId)) return '';
+  if (!/^\d{4}-\d{2}$/.test(String(ym))) return '';
+  const up = rcUpToFor(ym); if (!up) return '';
+  const c = _rcEarn[_rcEarnKey(ym, up)], fresh = c && c.res.ok && Date.now() - c.at < RC_EARN_TTL;
+  const t = fresh ? ('✅ ยอดรุ่งชัยถึง ' + isoToBE(c.res.upTo) + ' · ดึงเมื่อ ' + new Date(c.at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น. (ใช้ได้ 30 นาที)')
+    : ('⚠️ ' + (c && !c.res.ok ? c.res.error : (c ? 'ยอดรุ่งชัยเกิน 30 นาทีแล้ว' : 'ยังไม่ได้ดึงยอดรุ่งชัย')) + ' — คนขับวิ่งเที่ยวใช้วงเงินเดิมไปก่อน');
+  const el = document.createElement('div'); el.textContent = t;   // ข้อความจากระบบอื่น → ใส่ผ่าน textContent
+  return '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--bg-card);border:1px dashed var(--border);border-radius:var(--radius);padding:10px 14px;margin-bottom:10px;font-size:13px;">'
+    + '<span style="flex:1;min-width:200px;">' + el.innerHTML + '</span>'
+    + '<button class="btn btn-gold btn-sm" onclick="rcEarnPullUI(\'' + ym + '\')">🔑 ดึงยอดรุ่งชัย</button>'
+    + '<span style="width:100%;font-size:11px;color:var(--text-secondary);">เปิดแอปรุ่งชัยเป็นหน้าต่างเล็ก · เครื่องนี้ต้องเคยเข้าแอปรุ่งชัยด้วย PIN เจ้าของ และเจ้าของอนุมัติเครื่องแล้ว</span></div>';
+}
+function rcEarnPullUI(ym){
+  if (!/^\d{4}-\d{2}$/.test(String(ym))) return;
+  rcEarnPull(ym).then(async res => {
+    toast(res.ok ? '✅ ได้ยอดรุ่งชัยแล้ว' : '❌ ' + res.error);
+    // วาดหน้าใหม่แล้วใส่ยอด/ติ๊กที่ค้างอยู่กลับ (ไม่ให้ที่พิมพ์ไว้หาย)
+    const g = id => document.getElementById(id);
+    const at = () => (g('wdMonth') || {}).value + '|' + (g('wdPeriodSel') || {}).value;
+    const keep = prEmployees.map(e => ({ id: e.id, a: (g('wdamt_' + e.id) || {}).value || '', c: !!(g('wdchk_' + e.id) || {}).checked, s: (g('wdsoc_' + e.id) || {}).checked })), k0 = at();
+    await renderWdPanel();
+    if (at() !== k0) return;
+    keep.forEach(k => {
+      const a = g('wdamt_' + k.id), c = g('wdchk_' + k.id), s = g('wdsoc_' + k.id);
+      if (a && k.a !== '') { a.value = k.a; a.dispatchEvent(new Event('input', { bubbles: true })); }
+      if (c && c.checked !== k.c) { c.checked = k.c; c.dispatchEvent(new Event('change', { bubbles: true })); }
+      if (s && k.s !== undefined) s.checked = k.s;
+    });
+  });
 }
 // โหลดยอดรุ่งชัยของเดือนนั้นก่อนวาดหน้าเบิก (เฉพาะเมื่อมีคนขับวิ่งเที่ยวที่จับคู่แล้ว) — ไม่ throw
 async function rcEnsureEarnings(ym, force){
@@ -3128,8 +3180,10 @@ async function rcEnsureEarnings(ym, force){
 }
 // อ่านแบบ sync จาก cache (ใช้ใน prWdRef) → {total,...} | null + สถานะ
 function rcEarnState(ym){
-  const up = rcUpToFor(ym), c = up && _rcEarn[ym + '|' + up];
-  return c ? c.res : null;
+  const up = rcUpToFor(ym), c = up && _rcEarn[_rcEarnKey(ym, up)];
+  if (!c) return null;
+  if (c.res.ok && Date.now() - c.at >= RC_EARN_TTL) return { ok: false, need: true, error: 'ยอดรุ่งชัยที่ดึงไว้เกิน 30 นาทีแล้ว — กด 🔑 ดึงยอดรุ่งชัย' };
+  return c.res;
 }
 function rcEarnOf(emp, ym){
   if (!emp || !emp.rcEmpId) return null;
@@ -3168,20 +3222,43 @@ function prWdOver(R, amt){
   const y = R.taken + amt;
   return (R.trip && R.rc) ? (y > 0 && y >= R.ref - 0.001) : (y > R.ref + 0.001);
 }
-async function _prTripWrite(ym, empId, total){
-  const emp = prEmployees.find(e => e.id === empId);
-  const doc = { kind: 'tripIncome', ym, empId, nickname: emp ? emp.nickname : '', total, rcPart: 0,
-    updatedAt: new Date().toISOString(), updatedBy: typeof curEmail !== 'undefined' ? curEmail : 'admin' };
-  await prDb().collection('settlements').doc(prTripKey(ym, empId)).set(doc);
-  prSettlements[prTripKey(ym, empId)] = { fsId: prTripKey(ym, empId), ...doc };
+// งวดสิ้นเดือน (16-end) ปิดแล้ว = จ่ายแล้ว → ห้ามทับยอดรายได้คนขับ (26 ธ.ค. 69)
+const PR_TRIP_CLOSED = 'งวดสิ้นเดือนนี้ปิด (จ่าย) แล้ว — ยังไม่ได้แก้ยอดใด ถ้าต้องแก้ ให้กด “🔓 ยกเลิกปิดงวด” ก่อน';
+function prTripClosed(ym){ return isCycleSettled(ym, '16-end'); }
+// items: [{ empId, total, upTo, parts }] = ยอดที่ดึงจากรุ่งชัย · { empId, total, manual:true } = แก้มือ (คงวันที่ "ยอดถึง" ของยอดที่ดึงไว้) · { empId, total } = วางยอด
+// เขียนทุกคนในธุรกรรมเดียว + เช็กเอกสารปิดงวดจากฐาน (อีกเครื่องอาจเพิ่งปิด) → ปิดแล้ว/เน็ตหลุด = ไม่เขียนเลยสักคน
+async function _prTripWriteAll(ym, items){
+  const db = prDb(), col = db.collection('settlements');
+  let out = {};
+  await db.runTransaction(async tx => {
+    out = {};
+    if ((await tx.get(col.doc(cycleKey(ym, '16-end')))).exists) { const e = new Error(PR_TRIP_CLOSED); e.prClosed = true; throw e; }
+    const cur = {};
+    for (const x of items) if (x.manual) { const s = await tx.get(col.doc(prTripKey(ym, x.empId))); cur[x.empId] = s.exists ? s.data() : null; }
+    for (const x of items) {
+      const emp = prEmployees.find(e => e.id === x.empId), old = cur[x.empId];
+      const doc = { kind: 'tripIncome', ym, empId: x.empId, nickname: emp ? emp.nickname : '', total: x.total, rcPart: 0,
+        updatedAt: new Date().toISOString(), updatedBy: typeof curEmail !== 'undefined' ? curEmail : 'admin' };
+      if (x.upTo) { doc.upTo = x.upTo; doc.pulled = x.total; if (x.parts) doc.parts = x.parts; }
+      else if (old && old.upTo) { doc.upTo = old.upTo; if (old.pulled != null) doc.pulled = old.pulled; if (old.parts) doc.parts = old.parts; }
+      out[prTripKey(ym, x.empId)] = doc;
+      tx.set(col.doc(prTripKey(ym, x.empId)), doc);
+    }
+  });
+  Object.keys(out).forEach(k => { prSettlements[k] = { fsId: k, ...out[k] }; });
+}
+async function _prTripFail(e){
+  toast('❌ ' + (e && e.message || e));
+  if (e && e.prClosed) await renderCycleSummary();   // เพิ่งถูกปิดจากอีกเครื่อง → วาดใหม่ให้เห็นว่าล็อก
 }
 async function prTripSave(empId, ym){
   if (typeof curRole !== 'undefined' && curRole !== 'admin') { toast('❌ เฉพาะเจ้าของ/CFO'); return; }
+  if (prTripClosed(ym)) { toast('🔒 ' + PR_TRIP_CLOSED); return; }
   const tEl = document.getElementById('trTot_' + empId);
   const total = parseFloat(tEl && tEl.value);
   if (!tEl || tEl.value === '' || !(total >= 0)) { toast('⚠️ ใส่ยอดรวมจากโปรแกรมรุ่งชัย'); return; }
-  try { await _prTripWrite(ym, empId, total); toast('✅ บันทึกยอดแล้ว'); await renderCycleSummary(); }
-  catch (e) { toast('❌ ' + e.message); }
+  try { await _prTripWriteAll(ym, [{ empId, total, manual: true }]); toast('✅ บันทึกยอดแล้ว'); await renderCycleSummary(); }
+  catch (e) { await _prTripFail(e); }
 }
 /* ส่วนค่าเที่ยวงาน 🏭 รุ่งชัย (รวมทั้งเดือน) — ท่าจ่ายแทน ไม่เก็บคืน → บันทึกเป็นต้นทุนฝั่งรุ่งชัย */
 function prTripRc(ym){ const d = prSettlements && prSettlements['tripRc__' + ym]; return d ? (+d.rcPart || 0) : null; }
@@ -3204,28 +3281,56 @@ function _prParseRows(txt){
 }
 async function prTripPaste(ym){
   if (typeof curRole !== 'undefined' && curRole !== 'admin') { toast('❌ เฉพาะเจ้าของ/CFO'); return; }
+  if (prTripClosed(ym)) { toast('🔒 ' + PR_TRIP_CLOSED); return; }
   const rows = _prParseRows((document.getElementById('trPaste') || {}).value);
   if (!rows.length) { toast('⚠️ วางข้อมูลก่อน'); return; }
   let head = rows[0], iName = head.findIndex(h => /พนักงาน/.test(h)), iTot = head.findIndex(h => /รวมจ่าย/.test(h));
   const body = (iName >= 0 && iTot >= 0) ? rows.slice(1) : rows;
   if (iName < 0) iName = 0; if (iTot < 0) iTot = (rows[0] || []).length - 1;
-  const trips = prEmployees.filter(e => e.active && prIsTrip(e)), done = [], miss = [];
+  const trips = prEmployees.filter(e => e.active && prIsTrip(e)), done = [], miss = [], put = {};
   for (const r of body) {
     const name = r[iName] || '', tot = parseFloat(String(r[iTot] || '').replace(/[^\d.\-]/g, ''));
-    if (!name || /รวม/.test(name) || isNaN(tot)) continue;
+    if (!name || /รวม/.test(name) || !(tot >= 0)) continue;
     const emp = trips.find(e => name.replace(/\s/g, '').indexOf(String(e.nickname).replace(/\s/g, '')) >= 0 || (e.fullName && name.indexOf(e.fullName) >= 0));
     if (!emp) { miss.push(name); continue; }
-    await _prTripWrite(ym, emp.id, tot); done.push(emp.nickname + ' ' + fmtBaht(tot));
+    put[emp.id] = { empId: emp.id, total: tot }; done.push(emp.nickname + ' ' + fmtBaht(tot));
   }
+  if (done.length) { try { await _prTripWriteAll(ym, Object.values(put)); } catch (e) { await _prTripFail(e); return; } }
   await renderCycleSummary();
   toast(done.length ? ('✅ ใส่ยอดแล้ว: ' + done.join(' · ') + (miss.length ? ' · ไม่พบในทะเบียน: ' + miss.join(', ') : '')) : '⚠️ ไม่พบชื่อที่ตรงกับคนขับวิ่งเที่ยวในทะเบียน');
 }
 /* ปิดงวดสิ้นเดือน: ดึงรายได้เดือนของคนขับจากรุ่งชัย (API) → บันทึกยอดรวมจ่ายแทนพิมพ์เอง · แก้มือทีหลังได้ (15 ต.ค. 69) */
+// ช่อง "ถึงวันที่" (26 ธ.ค. 69): ค่าเริ่มต้น = วันนี้ (เดือนเก่า = สิ้นเดือน) · เลือกได้เฉพาะในเดือนนั้นและไม่เกินวันนี้ · ไม่เกี่ยวกับเพดานเบิกในหน้าเบิก
+const _trUpTo = {};   // ym → วันที่ที่เลือกไว้ (จำระหว่างวาดหน้าใหม่ ไม่เก็บลงฐาน)
+function prTripUpToOk(ym, v){
+  const max = rcUpToFor(ym);
+  return !!max && /^\d{4}-\d{2}-\d{2}$/.test(String(v)) && v.slice(0, 7) === ym && +v.slice(8) >= 1 && v <= max;
+}
+function prTripUpToOf(ym){ return prTripUpToOk(ym, _trUpTo[ym]) ? _trUpTo[ym] : rcUpToFor(ym); }
+function prTripUpToPick(ym, el){
+  const ok = prTripUpToOk(ym, el.value), t = document.getElementById('trUpToTxt');
+  if (ok) _trUpTo[ym] = el.value; else delete _trUpTo[ym];
+  if (t) t.textContent = ok ? '= ' + isoToBE(el.value) : '⚠️ เลือกได้เฉพาะวันที่ในเดือนนี้ และไม่เกินวันนี้';
+}
+// ยอดแยกบรรทัด · ส่วนต่างที่ไม่ใช่ค่าเที่ยว/เบี้ยเลี้ยง/หักลา (เช่น รายการปรับยอดที่จะเพิ่มภายหลัง) แสดงเป็นบรรทัดของมันเอง
+function prTripPartLines(p, total){
+  if (!p) return [];
+  const L = ['ค่าเที่ยว ' + fmtBaht(p.jobPay) + ' (' + p.jobCount + ' งาน)', 'เบี้ยเลี้ยง ' + fmtBaht(p.allowance)];
+  if (p.deduct || p.leaveDays) L.push('หักลา ' + p.leaveDays + ' วัน −' + fmtBaht(p.deduct));
+  const o = Math.round((total - (p.jobPay + p.allowance - p.deduct)) * 100) / 100;
+  if (Math.abs(o) >= 1) L.push('ปรับยอดอื่น ' + (o > 0 ? '+' : '−') + fmtBaht(Math.abs(o)));
+  return L;
+}
 async function prTripFetchRc(ym){
   if (typeof curRole !== 'undefined' && curRole !== 'admin') { toast('❌ เฉพาะเจ้าของ/CFO'); return; }
-  const upTo = rcUpToFor(ym);
-  if (!upTo) { toast('⚠️ ยังไม่ถึงเดือน ' + ym); return; }
-  toast('⏳ กำลังดึงยอดจากรุ่งชัย...');
+  if (prTripClosed(ym)) { toast('🔒 ' + PR_TRIP_CLOSED); return; }
+  if (!rcUpToFor(ym)) { toast('⚠️ ยังไม่ถึงเดือน ' + ym); return; }
+  const upEl = document.getElementById('trUpTo'), upTo = upEl ? upEl.value : rcUpToFor(ym);
+  if (!prTripUpToOk(ym, upTo)) { toast('⚠️ เลือก “ถึงวันที่” ให้อยู่ในเดือนนี้ และไม่เกินวันนี้'); return; }
+  if (_rcEarnFlight) { try { _rcEarnFlight.w.focus(); } catch (e) {} toast('⏳ กำลังดึงยอดอยู่ในหน้าต่างแอปรุ่งชัย — รอให้เสร็จ/ปิดหน้านั้นก่อน'); return; }
+  _trUpTo[ym] = upTo;
+  toast('⏳ เปิดแอปรุ่งชัยเพื่อดึงยอดถึง ' + isoToBE(upTo) + '...');
+  // ห้ามมี await ก่อนบรรทัดนี้ — หน้าต่างต้องเปิดจากการกดปุ่มโดยตรง ไม่งั้นเบราว์เซอร์บล็อก
   const res = await rcFetchEarnings(ym, upTo, true);
   if (!res.ok || res.stale) { toast('❌ ' + (res.error || 'ดึงยอดรุ่งชัยไม่ได้')); return; }
   const trips = prEmployees.filter(e => e.active && prIsTrip(e));
@@ -3237,37 +3342,48 @@ async function prTripFetchRc(ym){
   if (!hit.length) { toast('⚠️ ไม่มีคนขับที่จับคู่กับรุ่งชัยไว้ — ไปเลือกในทะเบียนพนักงานก่อน'); return; }
   const partial = upTo < ym + '-' + String(daysInMonth(ym)).padStart(2, '0');
   const msg = 'ใส่ยอดรวมจ่ายจากรุ่งชัย เดือน ' + ym + ' (ถึงวันที่ ' + isoToBE(upTo) + ')' + (partial ? '\n⚠️ ยังไม่สิ้นเดือน — ยอดยังไม่ครบเดือน' : '') + '\n\n'
-    + hit.map(x => '• ' + x.e.nickname + '  ' + fmtBaht(x.d.total) + ' ฿  (ค่าเที่ยว ' + fmtBaht(x.d.jobPay) + ' · เบี้ยเลี้ยง ' + fmtBaht(x.d.allowance) + (x.d.deduct ? ' · หักลา ' + fmtBaht(x.d.deduct) : '') + ')').join('\n')
+    + hit.map(x => '• ' + x.e.nickname + '  ' + fmtBaht(x.d.total) + ' ฿\n    ' + prTripPartLines(x.d, x.d.total).join('\n    ')).join('\n')
     + (miss.length ? '\n\nไม่ได้ใส่: ' + miss.join(', ') : '') + '\n\nยอดเดิมที่ใส่ไว้จะถูกแทนที่ — แก้มือทีหลังได้';
   if (!(await uiConfirm(msg))) return;
   try {
-    for (const x of hit) await _prTripWrite(ym, x.e.id, x.d.total);
+    await _prTripWriteAll(ym, hit.map(x => ({ empId: x.e.id, total: x.d.total, upTo,
+      parts: { jobPay: x.d.jobPay, jobCount: x.d.jobCount, allowance: x.d.allowance, leaveDays: x.d.leaveDays, deduct: x.d.deduct } })));
     await renderCycleSummary();
-    toast('✅ ใส่ยอดจากรุ่งชัยแล้ว ' + hit.length + ' คน' + (miss.length ? ' · ไม่ได้ใส่: ' + miss.join(', ') : ''));
-  } catch (e) { toast('❌ ' + e.message); }
+    toast('✅ ใส่ยอดจากรุ่งชัยแล้ว ' + hit.length + ' คน (ถึง ' + isoToBE(upTo) + ')' + (miss.length ? ' · ไม่ได้ใส่: ' + miss.join(', ') : ''));
+  } catch (e) { await _prTripFail(e); }
 }
 function prTripBlock(ym, period){
   const trips = prEmployees.filter(e => e.active && prIsTrip(e));
   if (!trips.length) return '';
   if (period !== '16-end') return `<div style="background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.3);border-radius:var(--radius-sm);padding:10px 14px;margin-bottom:14px;font-size:12px;color:var(--text-secondary);">🚛 คนขับวิ่งเที่ยว (${trips.map(e=>e.nickname).join(', ')}) จ่ายสิ้นเดือนครั้งเดียว — ดู/ใส่ยอดที่ <b>รอบที่ 2 (16–สิ้นเดือน)</b></div>`;
   const isAdm = typeof curRole === 'undefined' || curRole === 'admin';
+  const closed = prTripClosed(ym), canEdit = isAdm && !closed, upMax = rcUpToFor(ym), upTo = prTripUpToOf(ym);
   let sumTot = 0;
   const rows = trips.map(e => {
     const inc = prTripIncome(e.id, ym), wd = totalWithdrawn(e.id, ym, '16-end'); sumTot += inc.total;
     const upd = inc.entered && prSettlements[prTripKey(ym, e.id)].updatedAt ? String(prSettlements[prTripKey(ym, e.id)].updatedAt).slice(0, 10) : '';
+    const sd = inc.entered ? prSettlements[prTripKey(ym, e.id)] : null, info = [];
+    if (sd && /^\d{4}-\d{2}-\d{2}$/.test(String(sd.upTo || ''))) {
+      info.push('<b>ยอดถึง ' + isoToBE(sd.upTo) + '</b>');
+      if (isAdm && sd.pulled != null && Math.abs(+sd.pulled - inc.total) >= 0.005) info.push('แก้มือ (ยอดที่ดึงมา ' + fmtBaht(+sd.pulled || 0) + ')');
+      if (isAdm && sd.parts) prTripPartLines({ jobPay: +sd.parts.jobPay || 0, jobCount: +sd.parts.jobCount || 0, allowance: +sd.parts.allowance || 0, leaveDays: +sd.parts.leaveDays || 0, deduct: +sd.parts.deduct || 0 }, +sd.pulled || 0).forEach(l => info.push(l));
+    }
     return `<tr>
       <td><b>${e.nickname}</b>${inc.entered ? (upd ? ` <span style="color:var(--text-secondary);font-size:11px;">อัปเดต ${isoToBE(upd)}</span>` : '') : ' <span style="color:var(--accent-red);font-size:11px;">ยังไม่ใส่ยอด</span>'}</td>
-      <td>${isAdm ? `<input type="number" id="trTot_${e.id}" class="form-input" style="width:130px;" value="${inc.entered ? inc.total : ''}" placeholder="รวมจ่าย">` : (inc.entered ? fmtBaht(inc.total) + ' ฿' : '–')}</td>
+      <td>${canEdit ? `<input type="number" id="trTot_${e.id}" class="form-input" style="width:130px;" value="${inc.entered ? inc.total : ''}" placeholder="รวมจ่าย">` : (inc.entered ? fmtBaht(inc.total) + ' ฿' : '–')}${info.length ? `<div style="font-size:11px;line-height:1.5;color:var(--text-secondary);margin-top:4px;">${info.join('<br>')}</div>` : ''}</td>
       <td style="font-family:var(--font-mono);color:var(--accent-blue);">${wd > 0 ? fmtBaht(wd) + ' ฿' : '–'}${inc.entered && wd > inc.total ? ' <span style="color:var(--accent-red);">⚠️ เบิกเกิน</span>' : ''}</td>
       <td style="font-family:var(--font-mono);font-weight:700;">${inc.entered ? fmtBaht(inc.total - wd) + ' ฿' : '–'}</td>
-      <td>${isAdm ? `<button class="btn btn-ghost" style="font-size:12px;padding:5px 10px;" onclick="prTripSave('${e.id}','${ym}')">💾 บันทึก</button>` : ''}</td>
+      <td>${canEdit ? `<button class="btn btn-ghost" style="font-size:12px;padding:5px 10px;" onclick="prTripSave('${e.id}','${ym}')">💾 บันทึก</button>` : ''}</td>
     </tr>`;
   }).join('');
   const rc = prTripRc(ym);
   return `<div class="table-wrap" style="margin-bottom:14px;border:1px solid rgba(59,130,246,0.35);">
     <div class="table-toolbar"><div class="table-toolbar-title">🚛 คนขับวิ่งเที่ยว — ยอดจากโปรแกรมค่าเที่ยวรุ่งชัย (${ym})</div></div>
-    ${isAdm ? `<div style="margin:0 14px 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><button class="btn btn-gold" style="font-size:13px;" onclick="prTripFetchRc('${ym}')">⚡ ดึงยอดจากรุ่งชัย</button><span style="font-size:12px;color:var(--text-secondary);">ดึงรายได้เดือนนี้ของคนขับที่จับคู่ไว้ในทะเบียนพนักงาน · ยังแก้ยอดเองได้ในตาราง</span></div>` : ''}
-    ${isAdm ? `<details style="margin:0 14px 10px;"><summary style="cursor:pointer;font-size:13px;color:var(--accent-blue);font-weight:700;">📋 วิธีสำรอง — วางจากโปรแกรมรุ่งชัย (ใช้เมื่อดึงยอดไม่ได้)</summary>
+    ${isAdm && closed ? `<div style="margin:0 14px 10px;font-size:13px;color:var(--accent-green);font-weight:700;">🔒 งวดนี้ปิด (จ่าย) แล้ว — ยอดล็อกไว้ ถ้าต้องแก้ ให้กด “🔓 ยกเลิกปิดงวด” ด้านล่างก่อน</div>` : ''}
+    ${canEdit && upMax ? `<div style="margin:0 14px 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><button class="btn btn-gold" style="font-size:13px;" onclick="prTripFetchRc('${ym}')">⚡ ดึงยอดจากรุ่งชัย</button>
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px;">ถึงวันที่ <input type="date" id="trUpTo" class="form-input" style="width:150px;" min="${ym}-01" max="${upMax}" value="${upTo}" oninput="prTripUpToPick('${ym}',this)"></label><b id="trUpToTxt" style="font-size:12.5px;">= ${isoToBE(upTo)}</b>
+      <span style="width:100%;font-size:12px;color:var(--text-secondary);">ดึงรายได้ตั้งแต่วันที่ 1 ถึงวันที่เลือก ของคนขับที่จับคู่ไว้ในทะเบียนพนักงาน · เปิดแอปรุ่งชัยเป็นหน้าต่างเล็ก (เครื่องนี้ต้องเคยเข้าด้วย PIN เจ้าของ) · ยังแก้ยอดเองได้ในตาราง</span></div>` : ''}
+    ${canEdit ? `<details style="margin:0 14px 10px;"><summary style="cursor:pointer;font-size:13px;color:var(--accent-blue);font-weight:700;">📋 วิธีสำรอง — วางจากโปรแกรมรุ่งชัย (ใช้เมื่อดึงยอดไม่ได้)</summary>
       <div style="font-size:12px;color:var(--text-secondary);margin:8px 0;line-height:1.6;">1) เปิดโปรแกรมค่าเที่ยวรุ่งชัย → แท็บ <b>สรุปสิ้นเดือน</b> → เลือกเดือน → กดปุ่ม <b>“คัดลอกสรุปรายคน”</b><br>2) คลิกในกล่องนี้ กด Ctrl+V แล้วกด <b>ใส่ยอดให้อัตโนมัติ</b> — ทำซ้ำระหว่างเดือนได้ ยอดจะอัปเดตเป็นล่าสุด</div>
       <textarea id="trPaste" class="form-input" rows="3" style="width:100%;font-family:var(--font-mono);font-size:12px;" placeholder="วางข้อมูลที่คัดลอกมาตรงนี้"></textarea>
       <button class="btn btn-gold" style="margin-top:8px;font-size:13px;" onclick="prTripPaste('${ym}')">⚡ ใส่ยอดให้อัตโนมัติ</button>
@@ -4018,12 +4134,12 @@ async function renderWdPanel() {
 
   await prLoadWithdrawals(ym);
   await prLoadSettlements(ym);
-  await rcEnsureEarnings(ym);   // รายได้คนขับวิ่งเที่ยวจากรุ่งชัย (cache 5 นาที · พังไม่ทำให้หน้าพัง)
+  // รายได้คนขับวิ่งเที่ยวจากรุ่งชัย: ใช้ยอดที่กด 🔑 ดึงไว้ (30 นาที) · ยังไม่ดึง = วงเงินเดิม (แถบด้านบนบอก)
 
   const panel  = document.getElementById('wdPanel');
   const active = prEmployees.filter(e => e.active);
 
-  panel.innerHTML = '<div style="display:flex;flex-direction:column;gap:10px;">' +
+  panel.innerHTML = rcEarnBar(ym) + '<div style="display:flex;flex-direction:column;gap:10px;">' +
     active.map(emp => {
       const R         = prWdRef(emp, ym, period);
       const earned    = R.ref;
@@ -4201,7 +4317,7 @@ async function submitAllWithdrawals() {
   if (!checked.length) { toast('⚠️ ติ๊กเลือกพนักงานก่อน'); return; }
 
   // ── ยืนยันก่อนบันทึก: แสดงรายชื่อ+ยอด และเตือนถ้าเบิกเต็มยอดคงเหลือ (= เหมือนจ่ายเงินเดือนทั้งงวด) · 15 ต.ค. 69
-  if (checked.some(e => prIsTrip(e))) await rcEnsureEarnings(ym);   // รายได้คนขับจากรุ่งชัย (ใช้ cache ถ้ายังไม่เกิน 5 นาที)
+  if (checked.some(e => prIsTrip(e))) await rcEnsureEarnings(ym);   // รายได้คนขับจากรุ่งชัย (ใช้ยอดที่กดดึงไว้ ไม่เกิน 30 นาที)
   const preview = [], fullPay = [], overMsg = [];
   const amtOf = {}, socOf = {};   /* ยอดที่แสดงในกล่องยืนยัน = ยอดที่บันทึก (Codex UIDLG2 r1) */
   let preTotal = 0;
@@ -4373,7 +4489,7 @@ async function renderPayrollSummary() {
     </div>
     ${tripEst ? `<div id="sumTripNote" style="font-size:12px;color:var(--text-secondary);margin-top:8px;">* รายได้ถึงวันนี้จากแอปค่าเที่ยว (คนขับวิ่งเที่ยว ยังไม่ปิดเดือน) — แสดงอย่างเดียว ยังไม่รวมใน "รวมรายจ่ายบริษัท" · ยอดจริงกรอกตอนจ่ายปิดงวดรอบ 2</div>` : ''}`;
 }
-// ปุ่ม "ดึงรายได้" ในสรุปเงินเดือน (คนขับวิ่งเที่ยว) — ใช้ตัวดึงเดิม rcEnsureEarnings (ใช้บัตรผ่านของคนที่ล็อกอินอยู่ ไม่เปิดหน้าต่างใหม่)
+// ปุ่ม "ดึงรายได้" ในสรุปเงินเดือน (คนขับวิ่งเที่ยว) — เปิดแอปรุ่งชัยเป็นหน้าต่างเล็กเหมือนหน้าเบิก (ห้ามมี await ก่อนเรียก)
 async function prSumFetchRc(){
   const ym = (document.getElementById('sumMonth') || {}).value || currentYM();
   toast('⏳ กำลังดึงรายได้คนขับจากแอปค่าเที่ยว…');
@@ -4653,6 +4769,7 @@ async function settleCycle(){
     if(miss.length){ toast('⚠️ ใส่ยอดจากโปรแกรมรุ่งชัยของ '+miss.map(e=>e.nickname).join(', ')+' ก่อนปิดงวด'); return; }
   }
   const rows = cycleBuildRows(ym, period).filter(r=> r.pending>0);
+  const trips = period==='16-end' ? prEmployees.filter(e=> e.active && prIsTrip(e)).map(e=> ({ e, total: prTripIncome(e.id, ym).total })) : [];   // ทุกคนรวมคนที่คงเหลือ 0 · จำพร้อม rows ก่อนกล่องยืนยัน ไว้เทียบกับฐานตอนบันทึก
   if(!rows.length){ toast('⚠️ ไม่มียอดรอรับให้จ่าย'); return; }
   const total = rows.reduce((s,r)=> s + r.pending, 0);
   if(typeof prLoadSlips==='function') await prLoadSlips(ym);   // เช็กชื่อในสลิปจากฐานล่าสุด (อีกเครื่องอาจติดชื่อไปแล้ว · Codex r1)
@@ -4662,8 +4779,7 @@ async function settleCycle(){
   toast('⏳ กำลังบันทึกการจ่าย...');
   try{
     // เขียนแบบ batch = สำเร็จทั้งหมดหรือไม่ทำเลย (กันค้างครึ่งทางแล้วกดซ้ำกลายเป็นจ่ายซ้อน)
-    const batch = prDb().batch();
-    const entries=[], newWds=[];
+    const entries=[], newWds=[], puts=[];
     for(const r of rows){
       const ref = prDb().collection('withdrawals').doc();
       const data = {
@@ -4673,15 +4789,24 @@ async function settleCycle(){
         recordedBy: typeof curEmail!=='undefined'?curEmail:'admin',
         fsId:ref.id, createdAt:new Date().toISOString()
       };
-      batch.set(ref, data);
+      puts.push([ref, data]);
       newWds.push(data);
       entries.push({empId:r.emp.id, amount:r.pending});
     }
     const doc = { ym, period, settledAt:new Date().toISOString(),
       settledBy: typeof curEmail!=='undefined'?curEmail:'admin',
       total, count:rows.length, entries };
-    batch.set(prDb().collection('settlements').doc(cycleKey(ym,period)), doc);
-    await batch.commit();
+    // ธุรกรรมเดียว: อีกเครื่องปิดไปแล้ว หรือยอดคนขับในฐานไม่ตรงกับยอดที่เพิ่งยืนยัน = ไม่บันทึกอะไรเลย (26 ธ.ค. 69)
+    const sCol = prDb().collection('settlements'), cRef = sCol.doc(cycleKey(ym,period));
+    await prDb().runTransaction(async tx=>{
+      if((await tx.get(cRef)).exists) throw new Error('งวดนี้เพิ่งถูกปิดจากอีกเครื่อง — ยังไม่ได้บันทึกซ้ำ เปิดหน้านี้ใหม่');
+      for(const t of trips){
+        const s = await tx.get(sCol.doc(prTripKey(ym, t.e.id)));
+        if(Math.abs((s.exists ? (+s.data().total||0) : 0) - t.total) >= 0.005) throw new Error('ยอดของ '+t.e.nickname+' เพิ่งถูกแก้จากอีกเครื่อง — ยังไม่ได้ปิดงวด เปิดหน้านี้ใหม่แล้วตรวจยอดอีกครั้ง');
+      }
+      puts.forEach(x=> tx.set(x[0], x[1]));
+      tx.set(cRef, doc);
+    });
     newWds.forEach(w=> prWithdrawals.push(w));
     prSettlements[cycleKey(ym,period)] = {fsId:cycleKey(ym,period), ...doc};
     await renderCycleSummary();
@@ -5000,7 +5125,7 @@ async function rcFillEmpSelect(){
   sel.value = val;
   sel.dataset.ready = '1';
   sel.onchange = () => { sel.dataset.picked = sel.value; };
-  if (hint) hint.textContent = !res.ok ? (res.error + ' — ลองเปิดหน้านี้ใหม่ภายหลัง')
+  if (hint) hint.textContent = !res.ok ? (res.error + ' (ไปหน้าเบิก กด 🔑 ดึงยอดรุ่งชัย แล้วเปิดหน้านี้ใหม่)')
     : guessed ? '⚠️ เลือกให้ตามชื่อเล่น — ตรวจให้ถูกคนก่อนกดบันทึก'
     : 'เบิกได้รวมทั้งเดือนไม่เกิน 2 เท่าของรายได้ถึงวันนี้ · ยังไม่จับคู่ = ใช้วงเงินด้านบนแทน';
 }
