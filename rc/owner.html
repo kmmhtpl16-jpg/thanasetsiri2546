@@ -1031,6 +1031,10 @@ img.ph-bad{background:var(--surface2); outline:1.5px dashed var(--line)}
 
     <section id="v-jobs" class="view hidden">
       <div class="sec-title">งานทั้งหมด</div>
+      <div class="card pad" style="margin-bottom:12px">
+        <label class="f">🔍 ค้นหาเลขงาน<input type="search" id="flNo" inputmode="text" enterkeyhint="search" autocomplete="off" maxlength="20" placeholder="เช่น 226 หรือ 6912-226"></label>
+        <p class="hint hidden" id="flNoHint" style="margin:8px 0 0" aria-live="polite"></p>
+      </div>
       <div class="card pad row">
         <label class="f" style="flex:1; min-width:140px">พนักงาน<select id="flEmp"></select></label>
         <label class="f" style="flex:1; min-width:140px">รถ<select id="flTruck"></select></label>
@@ -1080,6 +1084,7 @@ img.ph-bad{background:var(--surface2); outline:1.5px dashed var(--line)}
         <p class="hint" style="margin:0">กระดาษ A4 แนวตั้ง คนละ 1 แผ่น · มีทะเบียนรถทุกคันที่ขับเดือนนั้น · มีช่องเซ็นรับเงิน</p>
         <div class="row" style="align-items:flex-end">
           <label class="f" style="flex:1; min-width:170px">เลือกคนขับ<select id="slipWho"></select></label>
+          <label class="f" style="min-width:150px"><span>ถึงวันที่ <small id="slipToTh"></small></span><input type="date" id="slipTo"></label>
           <label class="f" style="justify-content:flex-end"><span style="visibility:hidden">.</span><button class="btn primary" id="slipGo">ทำใบสรุป</button></label>
         </div>
       </div>

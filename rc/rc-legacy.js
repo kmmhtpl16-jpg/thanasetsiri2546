@@ -5294,21 +5294,23 @@ function startDayIn(empId,m){
    ต้องตรงกับ tha_driver_earnings (rungchai_v43_allow_dim.sql) เป๊ะ */
 function allowDen(m){ return isAutoAbs(m) ? dimOf(m) : 30; }
 function dedRate(m){ return isAutoAbs(m) ? (DB.set.allow||0)/dimOf(m) : (DB.set.deduct||0); }
-function allowDays(m,empId){
+/* cut = "นับถึงวันที่" (เลขวัน · ใบสรุปรายคน 26 ธ.ค. 69) ว่าง = แบบเดิม · ต้องได้ยอดเท่า driverEarnings(upTo) ของตัวกลาง */
+function allowDays(m,empId,cut){
   var t=today(), cur=ym(t);
   if(m>cur) return 0;
   var dim=dimOf(m), den=allowDen(m), d=(m<cur) ? dim : parseInt(t.slice(8,10),10);
+  if(cut) d=Math.min(d,cut);
   var sd=startDayIn(empId,m);
   if(sd<=1) return d>=dim ? den : Math.min(den,d);
   return Math.max(0, Math.min(den, d-sd+1));
 }
-function allowBase(m,empId){
-  var full=DB.set.allow||0, d=allowDays(m,empId), den=allowDen(m);
+function allowBase(m,empId,cut){
+  var full=DB.set.allow||0, d=allowDays(m,empId,cut), den=allowDen(m);
   return d>=den ? full : Math.round(full/den*d);
 }
-function allowOf(empId,m){
-  if(!isAutoAbs(m)) return Math.max(0, allowBase(m,empId) - absentCount(empId,m)*(DB.set.deduct||0));
-  var full=DB.set.allow||0, den=allowDen(m), d=allowDays(m,empId), n=absentCount(empId,m);
+function allowOf(empId,m,cut){
+  if(!isAutoAbs(m)) return Math.max(0, allowBase(m,empId,cut) - absentCount(empId,m)*(DB.set.deduct||0));
+  var full=DB.set.allow||0, den=allowDen(m), d=allowDays(m,empId,cut), n=absentCount(empId,m,cut);
   if(d>=den && !n) return full;
   return Math.max(0, Math.round(full*Math.max(0,d-n)/den));
 }
@@ -5346,9 +5348,9 @@ function noJobDays(empId,m){
   }
   return out;
 }
-function leaveDays(empId,m){ return noJobDays(empId,m).filter(function(x){ return !x.work; }); }
-function absentCount(empId,m){
-  if(isAutoAbs(m)) return leaveDays(empId,m).length;
+function leaveDays(empId,m,cut){ return noJobDays(empId,m).filter(function(x){ return !x.work && !(cut && x.d>cut); }); }
+function absentCount(empId,m,cut){
+  if(isAutoAbs(m)) return leaveDays(empId,m,cut).length;
   return (DB.absent[empId]||{})[m]||0;
 }
 function monthConfirmed(m){ return !!(DB.mconf||{})[m]; }
@@ -6252,6 +6254,23 @@ function renderDay(){
   groupTable($("dayByEmp"), done, function(j){return j.emp;}, function(k){return emp(k).name;}, "พนักงาน");
   jobList($("dayJobs"), sorted(all), true);
 }
+/* ค้นหาจากหมายเลขงาน (คุณหลิงขอ 26 ธ.ค. 69) — ค้นทุกเดือน ไม่สนตัวกรองอื่น · พิมพ์ 226 / 6912-226 / 6912226 / 6912 ได้ */
+var NO_MAX=60, NO_T=null;
+function noDigits(v){ return String(v||"").replace(/[๐-๙]/g,function(c){ return String(c.charCodeAt(0)-3664); }).replace(/[^0-9]/g,""); }
+function noHit(no, q){
+  if(!no || !q) return false;
+  var run=String(no).split("-")[1]||"", all=noDigits(no);
+  if(q.length>=4 && all.indexOf(q)===0) return true;
+  return run.indexOf(q)===0 || run.replace(/^0+/,"").indexOf(q)===0;
+}
+function noSearch(){
+  clearTimeout(NO_T);
+  NO_T=setTimeout(function(){
+    if(tab!=="jobs") return;
+    if(document.querySelector("#allJobs .jobedit:not(.hidden)")){ toast("มีช่องที่แก้ค้างอยู่ในรายการ — ปิดช่องนั้นก่อนแล้วค้นใหม่",4000); return; }
+    renderJobs();
+  },250);
+}
 function renderJobs(){
   fillSelect($("flEmp"), [{id:"",name:"ทุกคน"}].concat(DB.emp.filter(isDriver)), function(e){return e.id;}, function(e){return e.name;}, true);
   fillSelect($("flTruck"), [{id:"",plate:"ทุกคัน",size:""}].concat(DB.truck), function(t){return t.id;}, function(t){return t.size?t.plate+" · "+t.size:t.plate;}, true);
@@ -6259,6 +6278,16 @@ function renderJobs(){
   monthOptions($("flMonth"), true);
   var e=$("flEmp").value, t=$("flTruck").value, ty=$("flType").value, m=$("flMonth").value;
   function pass(j){ return (!e||j.emp===e)&&(!t||j.truck===t)&&(!ty||j.type===ty)&&(!m||ym(j.date)===m); }
+  var q=noDigits($("flNo").value), nh=$("flNoHint");
+  if(q || $("flNo").value.trim()){
+    ["suspBar","holdBar"].forEach(function(id){ var x=$(id); if(x) x.classList.add("hidden"); });
+    var F=sorted(DB.job.filter(function(j){ return noHit(j.no,q); }));
+    nh.classList.remove("hidden");
+    nh.textContent=!q ? "พิมพ์เป็นตัวเลข เช่น 226 หรือ 6912-226" : !F.length ? "ไม่พบเลขงานนี้" : "ค้นทุกเดือน พบ "+F.length+" งาน"+(F.length>NO_MAX?" · แสดง "+NO_MAX+" งานล่าสุด พิมพ์เลขเพิ่มเพื่อให้แคบลง":"");
+    jobList($("allJobs"), F.slice(0,NO_MAX), true);
+    return;
+  }
+  nh.classList.add("hidden");
   var bar=$("suspBar");
   if(!bar){
     bar=document.createElement("div"); bar.id="suspBar"; bar.className="fixflag";
@@ -6407,7 +6436,7 @@ function adjPaint(){
   document.querySelectorAll("[data-adjjob]").forEach(function(n){ n.innerHTML=adjBadge(n.getAttribute("data-adjjob")); });
   if(tab!=="month") return;
   var v=$("v-month"), a=document.activeElement;
-  if(v.querySelector(".jobedit:not(.hidden)") || (a && v.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))) return;   /* กำลังพิมพ์/เปิดฟอร์มอยู่ ไม่วาดทับ */
+  if(v.querySelector(".jobedit:not(.hidden)") || (a && v.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))){ slipFill($("monPick").value); return; }   /* รายชื่อใบสรุปต้องรวมคนที่มีแค่รายการปรับยอด/ยอดยก แม้ยังไม่วาดทั้งหน้า */   /* กำลังพิมพ์/เปิดฟอร์มอยู่ ไม่วาดทับ */
   renderMonth();
 }
 /* ฟอร์มเดียวใช้ทั้งที่การ์ดงาน (o.job) · เพิ่มเองในหน้าสรุปเดือน (ไม่มี job) · แก้รายการเดิม (o.item) */
@@ -6633,15 +6662,16 @@ function adjCut(pan, x, shut){
       .catch(function(e){ ok.disabled=false; toast("ยังไม่ได้ยกเลิก — "+((e&&e.message)||"ลองใหม่"),5000); adjGet(true); });
   };
 }
-function slipSheet(e, m){
-  var mine=DB.job.filter(function(j){ return j.emp===e.id && ym(j.date)===m && j.status==="done"; });
+function slipSheet(e, m, dcut){
+  var last=dcut ? m+"-"+pad(dcut) : m+"-31", inCut=function(d){ return ym(d)===m && d<=last; };   /* dcut = นับถึงวันที่ (ว่าง = ถึงวันนี้/ทั้งเดือน) */
+  var mine=DB.job.filter(function(j){ return j.emp===e.id && inCut(j.date) && j.status==="done"; });
   var list=slipDateAsc(mine.filter(function(j){ return j.priced; }));
   var pend=mine.filter(function(j){ return !j.priced; });
-  var fuels=slipDateAsc(DB.fuel.filter(function(f){ return f.emp===e.id && ym(f.date)===m; }));
+  var fuels=slipDateAsc(DB.fuel.filter(function(f){ return f.emp===e.id && inCut(f.date); }));
 
-  var ab=absentCount(e.id,m);
-  var anyJob=workedMonth(e.id,m);
-  var allow=anyJob ? allowOf(e.id,m) : 0;
+  var ab=absentCount(e.id,m,dcut);
+  var anyJob=dcut ? DB.job.some(function(j){ return j.emp===e.id && inCut(j.date) && !isCompanyJob(j); }) : workedMonth(e.id,m);
+  var allow=anyJob ? allowOf(e.id,m,dcut) : 0;
   /* 🔴 ของเดิมบวก j.price ตรงๆ → ตกค่าจุดแวะทั้งก้อน และคิดโหมด "คิว"/"วัน" ผิดด้วย
      แถวในตารางโชว์ payOf(j) ซึ่งรวมจุดแวะอยู่แล้ว ยอดรวมข้างล่างจึงน้อยกว่าผลบวกของแถว
      (เจอ 7 ก.ย. 2569 ใบของสัญจร เดือน ก.ย. รวม 3,700 ทั้งที่แถวบวกกันได้ 3,900)
@@ -6731,7 +6761,7 @@ function slipSheet(e, m){
   var TS=' style="font-size:'+fs+'; --pd:'+pd+'"';
   var table;
   if(!list.length){
-    table='<table'+TS+'>'+CG1+HEAD+'<tbody><tr><td colspan="6" class="c">ไม่มีงานที่ใส่ค่าเที่ยวแล้วในเดือนนี้</td></tr></tbody></table>';
+    table='<table'+TS+'>'+CG1+HEAD+'<tbody><tr><td colspan="6" class="c">ไม่มีงานที่ใส่ค่าเที่ยวแล้วใน'+(dcut?'ช่วงวันที่ 1–'+dcut:'เดือนนี้')+'</td></tr></tbody></table>';
   }else{
     /* ทำไว้ทั้งสองแบบ แล้ว slipFit() วัดของจริงเลือกให้ว่าจะใช้แบบไหน
        Why: คอลัมน์เดียวอ่านง่ายกว่า ใช้ก่อนเสมอ ถ้าล้นแผ่นค่อยสลับเป็นสองคอลัมน์
@@ -6752,7 +6782,7 @@ function slipSheet(e, m){
   return '<div class="sheet">' +
     '<div class="sh-top">' +
       '<div class="sh-co">รุ่งชัย น้ำโสม<small>ใบสรุปค่าเที่ยวพนักงาน</small></div>' +
-      '<div class="sh-ti">ประจำเดือน '+fmtMonth(m)+'</div>' +
+      '<div class="sh-ti">ประจำเดือน '+fmtMonth(m)+(dcut?'<br>วันที่ 1–'+dcut:'')+'</div>' +
     '</div>' +
     '<div class="sh-who">' +
       '<div><b>คนขับ:</b> '+esc(e.name||"–")+'</div>' +
@@ -6770,18 +6800,18 @@ function slipSheet(e, m){
       (waitN ? '<div class="sh-row sub"><span>ค่ารอคิวโรงโม่ '+waitN+' ครั้ง</span><span class="num">'+baht(waitTot)+'</span></div>' : '') +
       '<div class="sh-row"><span>เบี้ยเลี้ยง</span><b class="num">'+baht(allow)+'</b></div>' +
       '<div class="sh-row sub"><span>'+(anyJob
-        ? (allowDays(m,e.id)>=allowDen(m) ? 'เบี้ยเลี้ยงเต็มเดือน '+baht(DB.set.allow||0)
-            : (startDayIn(e.id,m)>1 ? 'เบี้ยเลี้ยงตั้งแต่วันเริ่มงาน '+fmtDate(e.startDate)+' = '+allowDays(m,e.id)+' วัน' : 'เบี้ยเลี้ยงถึงวันที่ '+allowDays(m,e.id))+
-              ' = '+baht(DB.set.allow||0)+' ÷ '+allowDen(m)+' × '+allowDays(m,e.id)+' = '+baht(allowBase(m,e.id)))+
-          (ab ? ' − '+(isAutoAbs(m)?'ลา':'ขาดงาน')+' '+ab+' วัน × '+baht(dedRate(m))+' = '+baht(allowBase(m,e.id)-allowOf(e.id,m)) : '') +
-          (isAutoAbs(m) && ab ? ' (วันที่ '+leaveDays(e.id,m).map(function(x){ return x.d; }).join(", ")+')' : '') +
+        ? (allowDays(m,e.id,dcut)>=allowDen(m) ? 'เบี้ยเลี้ยงเต็มเดือน '+baht(DB.set.allow||0)
+            : (startDayIn(e.id,m)>1 ? 'เบี้ยเลี้ยงตั้งแต่วันเริ่มงาน '+fmtDate(e.startDate)+' = '+allowDays(m,e.id,dcut)+' วัน' : 'เบี้ยเลี้ยงถึงวันที่ '+allowDays(m,e.id,dcut))+
+              ' = '+baht(DB.set.allow||0)+' ÷ '+allowDen(m)+' × '+allowDays(m,e.id,dcut)+' = '+baht(allowBase(m,e.id,dcut)))+
+          (ab ? ' − '+(isAutoAbs(m)?'ลา':'ขาดงาน')+' '+ab+' วัน × '+baht(dedRate(m))+' = '+baht(allowBase(m,e.id,dcut)-allowOf(e.id,m,dcut)) : '') +
+          (isAutoAbs(m) && ab ? ' (วันที่ '+leaveDays(e.id,m,dcut).map(function(x){ return x.d; }).join(", ")+')' : '') +
           (isAutoAbs(m) && !monthConfirmed(m) ? ' · ⚠️ ยังไม่ยืนยันวันหยุดของเดือนนี้' : '')
-        : 'เดือนนี้ไม่มีงานเลย จึงไม่คิดเบี้ยเลี้ยง')+'</span><span></span></div>' +
+        : (dcut?'ช่วงนี้':'เดือนนี้')+'ไม่มีงานเลย จึงไม่คิดเบี้ยเลี้ยง')+'</span><span></span></div>' +
       AD.items.map(function(x){ return '<div class="sh-row"><span>'+esc(adjText(x))+'</span><b class="num">'+adjB(x.amount_st)+'</b></div>'; }).join('') +
       '<div class="sh-net"><span>รวมจ่ายสุทธิ</span><span class="num">'+baht(net)+' บาท</span></div>' +
-      (CO?'<div class="sh-row"><span>ในยอดนี้มีส่วนที่ยกไปจ่ายรอบ '+esc(fmtMonth(CO.ym))+'</span><b class="num">'+(CO.amount_st<0?"−":"")+baht(Math.abs(CO.amount_st)/100)+'</b></div>':'') +
+      (CO&&dcut?'<div class="sh-row sub"><span>เดือนนี้มีงานท้ายเดือนยกไปจ่ายรอบ '+esc(fmtMonth(CO.ym))+'</span><span></span></div>':CO?'<div class="sh-row"><span>ในยอดนี้มีส่วนที่ยกไปจ่ายรอบ '+esc(fmtMonth(CO.ym))+'</span><b class="num">'+(CO.amount_st<0?"−":"")+baht(Math.abs(CO.amount_st)/100)+'</b></div>':'') +
     '</div>' +
-    '<div class="sh-fuel"><b>ค่าน้ำมันที่เติมเดือนนี้ '+baht(fuelBaht)+' บาท</b>' +
+    '<div class="sh-fuel"><b>ค่าน้ำมันที่เติม'+(dcut?'วันที่ 1–'+dcut:'เดือนนี้')+' '+baht(fuelBaht)+' บาท</b>' +
       (fuelL?' ('+fuelL.toFixed(1)+' ลิตร)':'') + ' · '+fuels.length+' ครั้ง — บริษัทเป็นผู้ออก <b>ไม่รวมในยอดจ่าย</b>ด้านบน</div>' +
     '<div class="sh-sign">' +
       '<div><div class="ln"></div>ผู้รับเงิน (คนขับ)<br>'+esc(e.name||"")+'<br>วันที่ ......... / ......... / .........</div>' +
@@ -6832,36 +6862,56 @@ function slipFit(sheet){
   tr.forEach(function(x){ x.style.fontSize=f.toFixed(2)+"pt"; x.style.setProperty("--pd", p.toFixed(2)+"pt"); });
   probe.innerHTML = "";
 }
-function slipFill(){
+/* คนที่ออกใบสรุปเดือนนั้นได้ = มีงาน หรือมีรายการปรับยอด (คุณหลิงสั่ง 26 ธ.ค. 69: ไม่มีรายการ ไม่ต้องขึ้นชื่อ) */
+function slipHas(e, m, cut){
+  return isDriver(e) && (adjSum(e.id,m).items.length>0 || !!carryOut(e.id,m) || DB.job.some(function(j){ return j.emp===e.id && ym(j.date)===m && !(cut && j.date>m+"-"+pad(cut)); }));
+}
+/* ช่อง "ถึงวันที่": เดือนนี้เลือกได้ถึงวันนี้ · เดือนก่อนถึงสิ้นเดือน · เปลี่ยนเดือน = กลับค่าตั้งต้น */
+function slipMax(m){ var t=today(); return ym(t)===m ? t : m+"-"+pad(dimOf(m)); }
+function slipToFill(m){
+  var d=$("slipTo"); if(!d || d===document.activeElement) return;
+  var mx=slipMax(m), auto=d.dataset.auto===d.value;
+  d.min=m+"-01"; d.max=mx;
+  if(!d.value || ym(d.value)!==m || d.value>mx || auto){ d.value=mx; d.dataset.auto=mx; }
+  slipToTxt(); d.onchange=slipToTxt;
+}
+function slipToTxt(){ var d=$("slipTo"); $("slipToTh").textContent=d.value ? "= "+fmtDate(d.value) : ""; }
+/* คืน 0 = ถึงสิ้นเดือน (ทั้งเดือน) · เลขวัน = ตัดที่วันนั้น · -1 = ไม่ถูกต้อง */
+function slipCut(m){
+  var v=$("slipTo").value, mx=slipMax(m);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v) || ym(v)!==m || v>mx) return -1;
+  return v===m+"-"+pad(dimOf(m)) ? 0 : parseInt(v.slice(8,10),10);
+}
+function slipFill(m){
   var sel=$("slipWho"); if(!sel) return;
   var keep=sel.value;
   var opts='<option value="*">ทุกคน (แยกคนละแผ่น)</option>';
-  DB.emp.filter(isDriver).forEach(function(e){ opts+='<option value="'+e.id+'">'+esc(e.name||"(ไม่มีชื่อ)")+'</option>'; });
+  DB.emp.filter(function(e){ return slipHas(e,m); }).forEach(function(e){ opts+='<option value="'+e.id+'">'+esc(e.name||"(ไม่มีชื่อ)")+'</option>'; });
   sel.innerHTML=opts;
   if(keep) sel.value=keep;
   if(!sel.value) sel.value="*";
+  slipToFill(m);
 }
 /* รายการปรับยอดต้องสดและโหลดได้ก่อน ถึงออกใบ (26 ธ.ค. 69) */
 function slipOpen(){
-  var m=$("monPick").value, who=$("slipWho").value||"*", b=$("slipGo");
-  if(m<ADJ_FROM){ slipShow(m,who); return; }
+  var m=$("monPick").value, who=$("slipWho").value||"*", b=$("slipGo"), cut=slipCut(m);
+  if(cut<0){ toast("เลือก \"ถึงวันที่\" ให้อยู่ในเดือนนี้ก่อน"); return; }
+  if(m<ADJ_FROM){ slipShow(m,who,cut); return; }
   b.disabled=true;
-  adjGet(true).then(function(d){ b.disabled=false; if(d) slipShow(m,who); else toast("ยังทำใบสรุปไม่ได้ — โหลดรายการปรับยอดไม่ได้ ("+ADJ.err+")",5000); });
+  adjGet(true).then(function(d){ b.disabled=false; if(d) slipShow(m,who,cut); else toast("ยังทำใบสรุปไม่ได้ — โหลดรายการปรับยอดไม่ได้ ("+ADJ.err+")",5000); });
 }
-function slipShow(m, who){
+function slipShow(m, who, cut){
   var who_list;
   if(who==="*"){
     /* ออกใบเฉพาะคนที่มีงานในเดือนนั้น จะได้ไม่พิมพ์แผ่นเปล่าเปลืองกระดาษ */
-    who_list = DB.emp.filter(function(e){
-      return isDriver(e) && (adjSum(e.id,m).items.length || DB.job.some(function(j){ return j.emp===e.id && ym(j.date)===m; }));
-    }).sort(function(a,b){ return (a.name||"").localeCompare(b.name||"","th"); });
-    if(!who_list.length){ toast("เดือนนี้ยังไม่มีใครมีงาน"); return; }
+    who_list = DB.emp.filter(function(e){ return slipHas(e,m,cut); }).sort(function(a,b){ return (a.name||"").localeCompare(b.name||"","th"); });
+    if(!who_list.length){ toast(cut?"ช่วงวันที่นี้ยังไม่มีใครมีงาน":"เดือนนี้ยังไม่มีใครมีงาน"); return; }
   } else {
     who_list = [find(DB.emp,who)].filter(Boolean);
   }
   if(!who_list.length){ toast("ยังไม่มีคนขับในระบบ"); return; }
   var body="";
-  who_list.forEach(function(e){ body+=slipSheet(e,m); });
+  who_list.forEach(function(e){ body+=slipSheet(e,m,cut); });
   var host=$("slip");
   host.innerHTML=
     '<div class="slipbar">' +
@@ -6878,7 +6928,7 @@ function slipShow(m, who){
     /* ชื่อไฟล์ PDF ตอนบันทึก = ชื่อหน้าเว็บขณะพิมพ์ (3 ต.ค. 2569 — เจ้าของขอ)
        "ค่าเที่ยว รุ่งชัย - นายแม็ก กันยายน 69" · เลือกทุกคน = "… - ทุกคน กันยายน 69" */
     var fm=fmtMonth(m).split(" "), oldTitle=document.title;
-    document.title="ค่าเที่ยว รุ่งชัย - "+(who_list.length===1 ? (who_list[0].name||"").trim() : "ทุกคน")+" "+fm[0]+" "+String(fm[1]||"").slice(-2);
+    document.title="ค่าเที่ยว รุ่งชัย - "+(who_list.length===1 ? (who_list[0].name||"").trim() : "ทุกคน")+" "+fm[0]+" "+String(fm[1]||"").slice(-2)+(cut?" (1-"+cut+")":"");
     var back=function(){ document.title=oldTitle; window.removeEventListener("afterprint", back); };
     window.addEventListener("afterprint", back);
     try{ window.print(); }
@@ -6893,8 +6943,8 @@ function slipClose(){
 }
 function renderMonth(){
   monthOptions($("monPick"), true);
-  slipFill();
   var m=$("monPick").value;
+  slipFill(m);
   var list=DB.job.filter(function(j){ return ym(j.date)===m && j.status==="done" && j.priced; });
   /* เดือนไหนคนขับไม่มีงานเลย ไม่ต้องขึ้นในตาราง และไม่คิดเบี้ยเลี้ยง
      Why: เดิมนับทุกคนที่ role=driver แล้วให้เบี้ยเลี้ยงเต็ม 3,000 ต่อให้ไม่ได้วิ่งสักงาน
@@ -8716,7 +8766,9 @@ $("dayPick").onchange=renderDay;
 $("dayPrev").onclick=function(){ $("dayPick").value=shift($("dayPick").value||today(),-1); renderDay(); };
 $("dayNext").onclick=function(){ $("dayPick").value=shift($("dayPick").value||today(), 1); renderDay(); };
 $("monPick").onchange=renderMonth;
-["flEmp","flTruck","flType","flMonth"].forEach(function(id){ $(id).onchange=renderJobs; });
+["flEmp","flTruck","flType","flMonth"].forEach(function(id){ $(id).onchange=function(){ $("flNo").value=""; renderJobs(); }; });   /* เปลี่ยนตัวกรอง = เลิกค้นเลขงาน */
+$("flNo").oninput=noSearch;
+$("flNo").onkeydown=function(ev){ if(ev.key==="Enter"){ ev.preventDefault(); this.blur(); } };
 $("csvMonth").onclick=csvMonth;
 $("csvJobs").onclick=csvJobs;
 
