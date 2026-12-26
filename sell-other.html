@@ -1525,5 +1525,22 @@ html.smb .billrow .acts button{padding:7px 10px;font-size:13px;}
 (function(){ var t0=0; function f(){ var t=Date.now(); if(t-t0>15000){ t0=t; try{ localStorage.setItem('thn_lastActive',String(t)); }catch(e){} } }
   ['pointerdown','keydown','touchstart'].forEach(function(ev){ document.addEventListener(ev,f,{passive:true,capture:true}); }); })();
 </script>
+<style id="pcw-css">
+/* จอคอมใช้พื้นที่เต็มจอ (26 ธ.ค. 69) — เฉพาะเปิดในกรอบหน้าหลัก + เมาส์ + กรอบกว้าง ≥1100px · แท็บเล็ต/มือถือ/ตอนพิมพ์ ไม่โดน */
+@media screen and (min-width:1100px) and (pointer:fine){
+  html.emb #app{max-width:none}
+  html.emb .pane .card{margin-bottom:0}
+  html.emb #pane-sell.on,html.emb #pane-prod.on,html.emb #pane-owner.on{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:stretch}
+  html.emb .pane>.notice,html.emb #pane-sell>.bigsave,html.emb #pane-owner>.card:has(#creditOutstanding){grid-column:1/-1}
+  html.emb .pane .notice{margin-bottom:0}
+  html.emb #pane-day>.card{margin-bottom:14px}
+  html.emb #dayList{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:0 14px;align-items:start}
+  html.emb #dayList>*{grid-column:1/-1;min-width:0}
+  html.emb #dayList>.billrow{grid-column:auto}
+  /* ยอดค้าง: ลูกค้าเรียงหลายคอลัมน์ ชื่อ/บิลไม่ห่างจากยอดและปุ่มรับชำระ */
+  html.emb #creditOutstanding{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:0 14px;align-items:start}
+  html.emb #creditOutstanding>.total-line,html.emb #creditOutstanding>.empty{grid-column:1/-1}
+}
+</style>
 </body>
 </html>
