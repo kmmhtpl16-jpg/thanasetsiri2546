@@ -798,7 +798,7 @@
     }
     kick(0);
   }
-  var FINAL = { field: 1, forbidden: 1, not_found: 1, state: 1, odo: 1, dup_active: 1, limit: 1, op_conflict: 1, conflict: 1 };
+  var FINAL = { field: 1, forbidden: 1, not_found: 1, state: 1, odo: 1, dup_active: 1, limit: 1, op_conflict: 1, conflict: 1, need_ack: 1 };
   function fail(it, err) { it.state = 'fail'; it.err = err; afterSave(function () { settle(it.opId, null, err); emit('failed', it); }); }
   function run() {
     if (running || !RC.me || !qOn || halted) return;

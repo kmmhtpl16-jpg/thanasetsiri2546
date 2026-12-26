@@ -1678,7 +1678,7 @@
       h += tile('วันที่ออกงาน', Object.keys(days).length, 'วันในเดือนนี้');
     } else {
       var allowNet = Math.max(0, (r.allowanceSt || 0) - (r.deductSt || 0));
-      h = tile('รวมรับเดือนนี้', baht(stB(r.totalSt)), 'ค่าเที่ยว + เบี้ยเลี้ยง', true) +
+      h = tile('รวมรับเดือนนี้', baht(stB(r.totalSt)), 'ค่าเที่ยว + เบี้ยเลี้ยง' + (r.adjustSt ? ' · ปรับยอด ' + adjB(r.adjustSt) : ''), true) +
         tile('ค่าเที่ยว', baht(stB(r.jobPaySt)), (r.jobCount || 0) + ' งาน' + (wait ? ' · รอราคา ' + wait : '')) +
         tile('เบี้ยเลี้ยง', baht(stB(allowNet)), r.leaveDays ? 'เต็ม ' + baht(stB(r.allowanceSt)) + ' · ลา ' + r.leaveDays + ' วัน หัก ' + baht(stB(r.deductSt)) : 'ไม่มีวันลา') +
         tile('วันที่ออกงาน', Object.keys(days).length, 'วันในเดือนนี้');
@@ -1691,7 +1691,7 @@
       } else h += tile('ยอดเบิก', '–', w && w.linked === false ? 'ยังไม่ได้จับคู่ชื่อกับหน้าเงินเดือน (แจ้งเจ้าของ)' : 'ดูไม่ได้ตอนนี้ ลองใหม่ภายหลัง');
     }
     $('myTiles').innerHTML = h;
-    renderMyWd(m, r && r.ok ? r.wd : null);
+    renderMyWd(m, r && r.ok ? r.wd : null, r && r.ok ? adjCard(r) : '');
     $('foldJobsSub').textContent = Y.jobs ? list.length + ' งาน' : '';
     if (Y.jobs === null) $('myJobs').innerHTML = '<div class="pad hint">กำลังโหลด…</div>'; else jobList($('myJobs'), list.slice(0, mineLimit));
     var more = $('mineMore');
@@ -1701,13 +1701,22 @@
   // รายการเบิกของเดือน + ปุ่มดูสลิป (สลิปที่เจ้าของติดชื่อคนนี้ไว้เท่านั้น · เซิร์ฟเวอร์กรองแล้ว)
   function wdDate(d) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? esc(fmtDate(d)) : 'ไม่ระบุวันที่'; }
   function slipKeyOf(it) { return it.k === 's' ? 'c:' + it.p : 'd:' + it.d; }
-  function renderMyWd(m, w) {
+  // ปรับยอดตอนจ่าย (26 ธ.ค. 69): หัก/เพิ่มที่เจ้าของลงไว้ในรอบนี้ แยกบรรทัดพร้อมเลขที่งานและเหตุผล
+  function adjB(st) { return (st < 0 ? '−' : '+') + baht(stB(Math.abs(st))); }
+  function adjCard(r) {
+    var L = r && Array.isArray(r.adjusts) ? r.adjusts : [];
+    if (!L.length) return '';
+    return '<div class="wdcard"><div class="wd-h">± ปรับยอดตอนจ่าย<span class="r">' + adjB(r.adjustSt || 0) + '</span></div>' + L.map(function (x) {
+      return '<div class="wd-r"><div class="wd-d">' + esc((x.st < 0 ? 'ปรับลด' : 'ปรับเพิ่ม') + (x.no ? ' งาน ' + x.no : '') + (x.d ? ' (' + fmtDate(x.d).slice(0, 5) + ')' : '') + ' ' + x.reason) + '</div><span class="wd-a">' + adjB(x.st) + '</span></div>';
+    }).join('') + '</div>';
+  }
+  function renderMyWd(m, w, pre) {
     var box = $('myWd');
-    if (!w || !w.linked || !Array.isArray(w.items)) { box.innerHTML = ''; return; }
+    if (!w || !w.linked || !Array.isArray(w.items)) { box.innerHTML = pre; return; }
     var slips = Array.isArray(w.slips) ? w.slips : null, byKey = {}, used = {};
     (slips || []).forEach(function (x) { var k = x.c ? 'c:' + x.c : 'd:' + x.d; (byKey[k] = byKey[k] || []).push(x.id); });
     var tot = (w.advanceSt || 0) + (w.settleSt || 0);
-    var h = '<div class="wdcard"><div class="wd-h">💵 รายการเบิก ' + esc(fmtMonth(m)) + '<span class="r">รวม ' + baht(stB(tot)) + '</span></div>';
+    var h = pre + '<div class="wdcard"><div class="wd-h">💵 รายการเบิก ' + esc(fmtMonth(m)) + '<span class="r">รวม ' + baht(stB(tot)) + '</span></div>';
     if (!w.items.length) h += '<div class="wd-r"><div class="wd-d hint">ยังไม่มีรายการเบิกเดือนนี้</div></div>';
     w.items.forEach(function (it, i) {
       var k = slipKeyOf(it), ids = it.k === 's' ? (it.p ? byKey[k] : null) : (it.d ? byKey[k] : null);
@@ -1751,15 +1760,15 @@
     var y = today().slice(0, 4), thisMonth = ym(today());
     $('yearLabel').textContent = (parseInt(y, 10) + 543);
     var months = []; for (var i = 1; i <= 12; i++) { var mk = y + '-' + pad(i); if (mk > thisMonth) break; months.push(mk); }
-    var totFee = 0, totAllow = 0, totJobs = 0, totNights = 0, totKm = 0, worked = 0, missing = [];
+    var totFee = 0, totAllow = 0, totJobs = 0, totNights = 0, totKm = 0, worked = 0, missing = [], totAdj = 0;   // totAdj เป็นสตางค์
     var totWd = 0, wdKnown = false, wdGap = false;
     var h = '<thead><tr><th>เดือน</th><th class="r">งาน</th><th class="r">ค่าเที่ยว</th><th class="r">เบี้ยเลี้ยง</th><th class="r">รวมรับ</th><th class="r">เบิก</th></tr></thead><tbody>';
     months.forEach(function (mk) {
       var r = Y.earn[mk], mo = Y.mon[mk];
       if (!r || (!r.ok && !r._p && !r.code)) missing.push(mk);
-      var ok = r && r.ok, any = ok && ((r.jobCount || 0) > 0 || (r.totalSt || 0) > 0);
+      var ok = r && r.ok, any = ok && ((r.jobCount || 0) > 0 || (r.totalSt || 0) !== 0 || !!(r.adjusts && r.adjusts.length));
       var fee = ok ? stB(r.jobPaySt) : 0, allow = ok ? stB(Math.max(0, (r.allowanceSt || 0) - (r.deductSt || 0))) : 0;
-      if (any) { worked++; totFee += fee; totAllow += allow; totJobs += r.jobCount || 0; }
+      if (any) { if ((r.jobCount || 0) > 0 || (r.totalSt || 0) - (r.adjustSt || 0) > 0) worked++; totAdj += r.adjustSt || 0; totFee += fee; totAllow += allow; totJobs += r.jobCount || 0; }
       if (mo) { totNights += mo.nights || 0; totKm += (mo.km_t || 0) / 10; } else if (Y.mon[mk] === undefined) monGet(mk).then(function () { if (S.tab === 'mine') renderMyYear(); });
       var dash = ok ? '–' : (r && r.code ? '!' : '…');
       var w = ok && r.wd && r.wd.linked ? r.wd : null, wdSt = w ? (w.advanceSt || 0) + (w.settleSt || 0) : 0;
@@ -1768,14 +1777,14 @@
       if (ok && !any && w && !wdSt && mk !== thisMonth) return;   // Codex r3 ข้อ 5: ซ่อนเฉพาะเดือนที่รู้แน่ว่าเบิก 0
       h += '<tr' + (mk === thisMonth ? ' style="background:var(--surface2)"' : '') + '><td style="white-space:nowrap">' + TH_MS[parseInt(mk.slice(5), 10) - 1] + '' + '</td>' +
         '<td class="r num">' + (any ? r.jobCount : dash) + '</td><td class="r num">' + (any ? baht(fee) : dash) + '</td><td class="r num">' + (any ? baht(allow) : dash) + '</td>' +
-        '<td class="r num" style="font-weight:600">' + (any ? baht(stB(r.totalSt)) : dash) + '</td>' +
+        '<td class="r num" style="font-weight:600">' + (any ? baht(stB(r.totalSt)) + (r.adjustSt ? '<div class="hint">ปรับ ' + adjB(r.adjustSt) + '</div>' : '') : dash) + '</td>' +
         '<td class="r num">' + (w ? (wdSt ? baht(stB(wdSt)) : '–') : dash) + '</td></tr>';
     });
-    h += '</tbody><tfoot><tr><td>รวมทั้งปี</td><td class="r num">' + totJobs + '</td><td class="r num">' + baht(totFee) + '</td><td class="r num">' + baht(totAllow) + '</td><td class="r num">' + baht(totFee + totAllow) + '</td><td class="r num">' + (wdKnown ? baht(totWd) + (wdGap ? '*' : '') : '–') + '</td></tr></tfoot>';
-    $('foldYearSub').textContent = 'รวมรับ ' + baht(totFee + totAllow);
+    h += '</tbody><tfoot><tr><td>รวมทั้งปี</td><td class="r num">' + totJobs + '</td><td class="r num">' + baht(totFee) + '</td><td class="r num">' + baht(totAllow) + '</td><td class="r num">' + baht(totFee + totAllow + stB(totAdj)) + '</td><td class="r num">' + (wdKnown ? baht(totWd) + (wdGap ? '*' : '') : '–') + '</td></tr></tfoot>';
+    $('foldYearSub').textContent = 'รวมรับ ' + baht(totFee + totAllow + stB(totAdj));
     if (wdKnown && wdGap) h = '<caption style="caption-side:bottom; text-align:left; padding:8px; font-size:12px; color:var(--ink3)">* ยอดเบิกรวมยังไม่ครบ บางเดือนดูไม่ได้ตอนนี้</caption>' + h;
     $('yearTable').innerHTML = h;
-    $('yearTiles').innerHTML = tile('รวมรับทั้งปี', baht(totFee + totAllow), 'ค่าเที่ยว + เบี้ยเลี้ยง ปี ' + (parseInt(y, 10) + 543), true) +
+    $('yearTiles').innerHTML = tile('รวมรับทั้งปี', baht(totFee + totAllow + stB(totAdj)), 'ค่าเที่ยว + เบี้ยเลี้ยง' + (totAdj ? ' · ปรับยอด ' + adjB(totAdj) : '') + ' ปี ' + (parseInt(y, 10) + 543), true) +
       tile('ค่าเที่ยวทั้งปี', baht(totFee), totJobs + ' งาน' + (totNights ? ' · นอนหน้างาน ' + totNights + ' คืน' : '')) +
       tile('เบี้ยเลี้ยงทั้งปี', baht(totAllow), worked + ' เดือนที่มีงาน') + tile('ระยะทางทั้งปี', totKm.toFixed(0), 'กิโลเมตร');
     // ดึงยอดเดือนที่ยังไม่มีทีละเดือน (ไม่ยิงพร้อมกัน) แล้ววาดใหม่

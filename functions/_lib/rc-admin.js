@@ -7,6 +7,7 @@ import { Reject, tGet, tQuery, wSet, wLog, stableJson } from './rc-store.js';
 import { isStaff, isOwner } from './rc-auth.js';
 import { bkkDate, addDays, validDate, str, CFG_PATHS, recalcDays, validRates } from './rc-jobs.js';
 import { thaMyWithdrawals, thaMySlip } from './rc-wd.js';
+import { adjRows, adjVer, adjPub } from './rc-adj.js';
 
 // ปฏิทิน/วันลา: เอกสารมีอยู่ = ทุกช่องต้องถูกรูปครบทุกสมาชิก (ผิด = ปฏิเสธ ไม่ข้ามเงียบ ๆ เพราะกระทบวันลา = เงิน)
 function calOf(doc) {
@@ -165,15 +166,16 @@ ADMIN_COMMANDS['my-earnings'] = {
     const cal = calOf(mine(calDoc, 'work')), absences = absOf(mine(absDoc, 'items'));
     const dayMarks = cal.holidays.map(function (d) { return { kind: 'holiday', d: d }; }).concat(cal.work.map(function (w) { return { kind: 'work', emp_id: w.emp_id, d: w.d }; }));
     const settings = { allowance_per_month: ctx.cfg.settings.allowance_per_month, deduct_per_absent_day: ctx.cfg.settings.deduct_per_absent_day };
+    const adjusts = await adjRows(ctx, b.ym, me);
     let out;
-    try { out = M.driverEarnings(b.ym, null, today, { jobs: jobs, employees: emps, trucks: trucksDay, dayMarks: dayMarks, absences: absences, settings: settings }); }
+    try { out = M.driverEarnings(b.ym, null, today, { jobs: jobs, employees: emps, trucks: trucksDay, dayMarks: dayMarks, absences: absences, settings: settings, adjusts: adjusts }); }
     catch (err) { throw new Reject('field', err.message); }
-    const x = out.find(function (r) { return r.rc_emp_id === me; }) || { job_pay_st: 0, job_count: 0, allowance_st: 0, leave_days: 0, deduct_st: 0, total_st: 0 };
+    const x = out.find(function (r) { return r.rc_emp_id === me; }) || { job_pay_st: 0, job_count: 0, allowance_st: 0, leave_days: 0, deduct_st: 0, adjust_st: 0, adjusts: [], total_st: 0 };
     // ยอดที่เบิกแล้วของเดือนนี้ (หน้าเบิกเงินเดือนท่าทราย · คนในบัตรเท่านั้น) · อ่านไม่ได้ = wd null (ยอดรายได้ยังตอบตามปกติ)
     // จำกัดเวลารวม 8 วิ: ช้า/ค้าง = ไม่โชว์ยอดเบิก แต่ยอดรายได้ต้องกลับไปเสมอ
     let wd = null, tmr = null;
     try { const dl = Date.now() + 7700; wd = await Promise.race([thaMyWithdrawals(ctx.env, me, b.ym, dl), new Promise(function (res, rej) { tmr = setTimeout(function () { rej(new Error('wd timeout')); }, 8e3); })]); } catch (err) { wd = null; } finally { if (tmr) clearTimeout(tmr); }
-    return { writes: [], result: { ym: b.ym, asOf: ctx.now, jobPaySt: x.job_pay_st, jobCount: x.job_count, allowanceSt: x.allowance_st, leaveDays: x.leave_days, deductSt: x.deduct_st, totalSt: x.total_st, wd: wd } };
+    return { writes: [], result: { ym: b.ym, asOf: ctx.now, jobPaySt: x.job_pay_st, jobCount: x.job_count, allowanceSt: x.allowance_st, leaveDays: x.leave_days, deductSt: x.deduct_st, adjustSt: x.adjust_st, adjusts: x.adjusts.map(adjPub), totalSt: x.total_st, wd: wd } };
   }
 };
 
@@ -251,11 +253,12 @@ ADMIN_COMMANDS['tha-earnings'] = {
     const cal = calOf(ctx.docs['rc_config/calendar']), absences = absOf(ctx.docs['rc_config/absences']);
     const dayMarks = cal.holidays.map(function (d) { return { kind: 'holiday', d: d }; }).concat(cal.work.map(function (w) { return { kind: 'work', emp_id: w.emp_id, d: w.d }; }));
     const settings = { allowance_per_month: ctx.cfg.settings.allowance_per_month, deduct_per_absent_day: ctx.cfg.settings.deduct_per_absent_day };
+    const adjusts = await adjRows(ctx, b.ym), ver = await adjVer(ctx, b.ym);
     let out;
-    try { out = M.driverEarnings(b.ym, b.upTo || null, today, { jobs: jobs, employees: emps, trucks: trucksDay, dayMarks: dayMarks, absences: absences, settings: settings }); }
+    try { out = M.driverEarnings(b.ym, b.upTo || null, today, { jobs: jobs, employees: emps, trucks: trucksDay, dayMarks: dayMarks, absences: absences, settings: settings, adjusts: adjusts }); }
     catch (e) { throw new Reject('field', e.message); }
     // รูปแบบเดียวกับ Edge Function เดิม (หน้าเงินเดือนท่าทรายอ่านช่องเหล่านี้) · เงินเป็นบาท
-    return { writes: [], result: { ym: b.ym, upTo: b.upTo || (today < b.ym + '-' + String(M.daysInMonth(b.ym)).padStart(2, '0') ? today : b.ym + '-' + String(M.daysInMonth(b.ym)).padStart(2, '0')), asOf: ctx.now,
-      drivers: out.map(function (x) { return { rcEmpId: x.rc_emp_id, name: x.name, nickname: x.nickname, jobPay: x.job_pay_st / 100, jobCount: x.job_count, allowance: x.allowance_st / 100, leaveDays: x.leave_days, deduct: x.deduct_st / 100, total: x.total_st / 100 }; }) } };
+    return { writes: [], result: { ym: b.ym, upTo: b.upTo || (today < b.ym + '-' + String(M.daysInMonth(b.ym)).padStart(2, '0') ? today : b.ym + '-' + String(M.daysInMonth(b.ym)).padStart(2, '0')), asOf: ctx.now, adjVer: ver,
+      drivers: out.map(function (x) { return { rcEmpId: x.rc_emp_id, name: x.name, nickname: x.nickname, jobPay: x.job_pay_st / 100, jobCount: x.job_count, allowance: x.allowance_st / 100, leaveDays: x.leave_days, deduct: x.deduct_st / 100, adjust: x.adjust_st / 100, adjusts: x.adjusts.map(adjPub), total: x.total_st / 100 }; }) } };
   }
 };

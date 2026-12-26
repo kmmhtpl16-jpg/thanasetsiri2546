@@ -6,15 +6,16 @@ import { rcToken, actorPaths, checkActor, rcBody, only } from '../../_lib/rc-aut
 import { COMMANDS as JOB_COMMANDS, jobNoAfter } from '../../_lib/rc-jobs.js';
 import { FUEL_COMMANDS } from '../../_lib/rc-fuel.js';
 import { ADMIN_COMMANDS } from '../../_lib/rc-admin.js';
+import { ADJ_COMMANDS } from '../../_lib/rc-adj.js';   // 26 ธ.ค. 69 ปรับยอดตอนจ่าย
 import { USER_COMMANDS, rcUserExists, rcRevoke } from '../../_lib/rc-login.js';
 import { PHOTO_COMMANDS, dupAfter } from '../../_lib/rc-photos.js';
 import { CONFIG_COMMANDS } from '../../_lib/rc-config.js';
 import { MATCH_COMMANDS } from '../../_lib/rc-match.js';
 import { PUSH_COMMANDS, pushKick } from '../../_lib/rc-push.js';
 import { AI_COMMANDS } from '../../_lib/rc-ai.js';   // 15 ธ.ค. 69 ขั้น 3 AI อ่านรูป: ai-info / ai-set / photo-ai-ok
-const COMMANDS = Object.assign(Object.create(null), JOB_COMMANDS, FUEL_COMMANDS, ADMIN_COMMANDS, USER_COMMANDS, PHOTO_COMMANDS, CONFIG_COMMANDS, MATCH_COMMANDS, PUSH_COMMANDS, AI_COMMANDS);
+const COMMANDS = Object.assign(Object.create(null), JOB_COMMANDS, FUEL_COMMANDS, ADMIN_COMMANDS, USER_COMMANDS, PHOTO_COMMANDS, CONFIG_COMMANDS, MATCH_COMMANDS, PUSH_COMMANDS, AI_COMMANDS, ADJ_COMMANDS);
 
-const STATUS = { frozen: 423, odo: 409, auth: 401, session: 401, inactive: 403, forbidden: 403, origin: 403, method: 405, not_found: 404, conflict: 409, op_conflict: 409, dup_active: 409, state: 409, limit: 409, retry: 503 };
+const STATUS = { frozen: 423, odo: 409, auth: 401, session: 401, inactive: 403, forbidden: 403, origin: 403, method: 405, not_found: 404, conflict: 409, op_conflict: 409, dup_active: 409, need_ack: 409, state: 409, limit: 409, retry: 503 };
 
 export async function onRequestPost(context) {
   const { request, env, params } = context;

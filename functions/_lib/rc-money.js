@@ -224,7 +224,7 @@ export function monthTrip(jobs, empId, ym) {
 export const MISSED_SRC = 'ตกหล่น';
 export function driverEarnings(ym, upTo, today, data) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(ym))) throw new Error('ym ต้องเป็นรูปแบบ YYYY-MM');
-  const { jobs = [], employees = [], trucks = [], dayMarks = [], absences = [], settings = {} } = data || {};
+  const { jobs = [], employees = [], trucks = [], dayMarks = [], absences = [], settings = {}, adjusts = [] } = data || {};   // adjusts = รายการปรับยอดตอนจ่ายของรอบนี้ [{ emp_id, amount_st }] (ผู้เรียกกรองเดือนแล้ว) · นับครบทุกค่า upTo เพราะเป็นของทั้งรอบ
   const m0 = ymd(ym, 1), dim = daysInMonth(ym), m1 = ymd(ym, dim);
   const vNew = ym >= ALLOW_NEW_FROM;
   const den = vNew ? dim : 30;
@@ -264,14 +264,16 @@ export function driverEarnings(ym, upTo, today, data) {
     const net = !vNew ? Math.max(0, base - Math.min(n * vDed, base))
       : (days >= den && n === 0) ? vFull
       : Math.max(0, roundDiv(vFull * Math.max(0, days - n), den * 100) * 100);
-    if (!(worked || e.active)) continue;
+    const mine = adjusts.filter(a => a.emp_id === e.id), adj = mine.reduce((a, x) => safe(a + intOf(x.amount_st), 'adjust'), 0);
+    if (!(worked || e.active || mine.length)) continue;
     out.push({
       rc_emp_id: e.id, name: e.name, nickname: e.nickname ?? null,
       job_pay_st: roundDiv(payU, U_PER_ST), job_count: paid.length,
       allowance_st: worked ? base : 0,
       leave_days: worked ? n : 0,
       deduct_st: worked ? base - net : 0,
-      total_st: roundDiv(safe(payU + (worked ? net : 0) * U_PER_ST, 'total'), U_PER_BAHT) * 100
+      adjust_st: adj, adjusts: mine,
+      total_st: roundDiv(safe(payU + (worked ? net : 0) * U_PER_ST, 'total'), U_PER_BAHT) * 100 + adj   // ยอดปรับเป็นบาทเต็ม บวกหลังปัดเศษ
     });
   }
   // ของเดิม order by e.name (collation ของฐาน) — เรียงแบบ localeCompare ภาษาไทย ไว้แสดงผล · การเทียบยอดใช้ rc_emp_id

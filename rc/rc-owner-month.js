@@ -42,8 +42,8 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
   function csvSummary() {
-    var rows = [['เดือน', 'รหัสพนักงาน', 'ชื่อ', 'ชื่อเล่น', 'จำนวนงาน', 'ค่าเที่ยว(บาท)', 'เบี้ยเลี้ยง(บาท)', 'วันลา', 'หัก(บาท)', 'รวม(บาท)']];
-    shown().forEach(function (x) { rows.push([M.ym, x.rcEmpId, x.name, x.nickname || '', x.jobCount, +x.jobPay.toFixed(2), +x.allowance.toFixed(2), x.leaveDays, +x.deduct.toFixed(2), +x.total.toFixed(2)]); });
+    var rows = [['เดือน', 'รหัสพนักงาน', 'ชื่อ', 'ชื่อเล่น', 'จำนวนงาน', 'ค่าเที่ยว(บาท)', 'เบี้ยเลี้ยง(บาท)', 'วันลา', 'หัก(บาท)', 'ปรับยอด(บาท)', 'รวม(บาท)']];
+    shown().forEach(function (x) { rows.push([M.ym, x.rcEmpId, x.name, x.nickname || '', x.jobCount, +x.jobPay.toFixed(2), +x.allowance.toFixed(2), x.leaveDays, +x.deduct.toFixed(2), +adjOf(x).toFixed(2), +x.total.toFixed(2)]); });
     download('rc-summary-' + M.ym + '.csv', rows);
   }
   function csvJobs(emp) {
@@ -53,7 +53,8 @@
     });
     download('rc-jobs-' + M.ym + (emp ? '-' + K.empName(emp) : '') + '.csv', rows);
   }
-  function shown() { return ((M.earn && M.earn.drivers) || []).filter(function (x) { return x.jobCount > 0 || x.total !== 0 || x.allowance !== 0 || x.deduct !== 0 || x.leaveDays > 0; }); }   // ไม่แสดงเฉพาะคนที่ไม่มีงาน ยอด และวันลาเลย
+  function adjOf(x) { return Number(x.adjust || 0); }   // ปรับยอดตอนจ่าย (26 ธ.ค. 69)
+  function shown() { return ((M.earn && M.earn.drivers) || []).filter(function (x) { return x.jobCount > 0 || x.total !== 0 || (x.adjusts || []).length > 0 || x.allowance !== 0 || x.deduct !== 0 || x.leaveDays > 0; }); }   // ไม่แสดงเฉพาะคนที่ไม่มีงาน ยอด และวันลาเลย
 
   // ---------- ใบสรุปรายคน (พิมพ์) ----------
   function slipView(v, emp) {
@@ -76,8 +77,8 @@
     t.appendChild(tb); box.appendChild(t);
     if (x) {
       var s = el('table', { cls: 'rc-table', style: 'margin-top:10px' });
-      [['ค่าเที่ยว (' + x.jobCount + ' งานที่มีราคา)', x.jobPay], ['เบี้ยเลี้ยง', x.allowance], ['หักวันลา ' + x.leaveDays + ' วัน', -x.deduct], ['รวมรับ', x.total]].forEach(function (r, i) {
-        s.appendChild(el('tr', { style: i === 3 ? 'font-weight:700' : '' }, [td(r[0]), td(bahtN(r[1]), 'r num')]));
+      [['ค่าเที่ยว (' + x.jobCount + ' งานที่มีราคา)', x.jobPay], ['เบี้ยเลี้ยง', x.allowance], ['หักวันลา ' + x.leaveDays + ' วัน', -x.deduct]].concat((x.adjusts || []).map(function (a) { return [(a.st < 0 ? 'ปรับลด' : 'ปรับเพิ่ม') + (a.no ? ' งาน ' + a.no : '') + (a.d ? ' (' + K.thDate(a.d) + ')' : '') + ' ' + a.reason, a.st / 100]; }), [['รวมรับ', x.total]]).forEach(function (r, i, R) {
+        s.appendChild(el('tr', { style: i === R.length - 1 ? 'font-weight:700' : '' }, [td(r[0]), td(bahtN(r[1]), 'r num')]));
       });
       box.appendChild(s);
       box.appendChild(el('p', { cls: 'rc-muted', text: 'ยอดจากระบบกลาง (สูตรเดียวกับหน้าเงินเดือน) ณ ' + new Date(M.earn.asOf || Date.now()).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) + ' · ผลรวมรายการด้านบนอาจต่างจากค่าเที่ยวเพราะการปัดเศษต่อใบ' }));
@@ -108,25 +109,25 @@
     if (K.isOwner()) {
       if (M.loading && !M.earn) { v.appendChild(el('p', { cls: 'hint', text: 'กำลังดึงยอดจากระบบกลาง…' })); return; }
       if (!M.earn || M.earn.error) { v.appendChild(el('p', { cls: 'hint', text: 'ดึงยอดไม่ได้: ' + ((M.earn && M.earn.error) || '') })); return; }
-      var rows = shown(), tot = { n: 0, p: 0, a: 0, t: 0, ni: 0 };
+      var rows = shown(), tot = { n: 0, p: 0, a: 0, t: 0, ni: 0, j: 0 };
       // วันออกงาน/คืน นับจากงานที่มีราคาแล้วของเดือนนี้ (แบบแอปเดิม) · ยอดเงินมาจากตัวกลางเท่านั้น
       var dayN = {}, nightN = {}, jobsOk = !!M.jobs && !M.jobsErr;
       (M.jobs || []).forEach(function (j) { if (!j.priced) return; (dayN[j.emp_id] = dayN[j.emp_id] || {})[j.job_date] = 1; nightN[j.emp_id] = (nightN[j.emp_id] || 0) + (Number(j.nights) || 0); });
       var t = el('table', { cls: 'rc-table rc-mon' });
-      t.appendChild(el('thead', {}, [el('tr', {}, [th('พนักงาน'), th('งาน', 'r'), th('วันออกงาน', 'r'), th('คืน', 'r'), th('วันลา', 'r'), th('เบี้ยเลี้ยง', 'r'), th('ค่าเที่ยว', 'r'), th('รวมจ่าย', 'r')])]));
+      t.appendChild(el('thead', {}, [el('tr', {}, [th('พนักงาน'), th('งาน', 'r'), th('วันออกงาน', 'r'), th('คืน', 'r'), th('วันลา', 'r'), th('เบี้ยเลี้ยง', 'r'), th('ค่าเที่ยว', 'r'), th('ปรับยอด', 'r'), th('รวมจ่าย', 'r')])]));
       var tb = el('tbody');
       rows.forEach(function (x) {
         var allowNet = x.allowance - x.deduct, ni = nightN[x.rcEmpId] || 0;
-        tot.n += x.jobCount; tot.p += x.jobPay; tot.a += allowNet; tot.t += x.total; tot.ni += ni;
+        tot.n += x.jobCount; tot.p += x.jobPay; tot.a += allowNet; tot.t += x.total; tot.ni += ni; tot.j += adjOf(x);
         tb.appendChild(el('tr', {}, [el('td', {}, [el('div', { text: x.nickname || x.name }), el('button', { cls: 'btn sm rc-no-print', type: 'button', text: 'ใบสรุป', on: { click: function () { M.slip = x.rcEmpId; RENDER.month(); window.scrollTo(0, 0); } } })]),
           td(String(x.jobCount), 'r num'), td(jobsOk ? String(Object.keys(dayN[x.rcEmpId] || {}).length) : '–', 'r num'), td(jobsOk ? String(ni) : '–', 'r num'), td(String(x.leaveDays), 'r num'),
-          td(bahtN(allowNet), 'r num'), td(bahtN(x.jobPay), 'r num'), td(bahtN(x.total), 'r num b')]));
+          td(bahtN(allowNet), 'r num'), td(bahtN(x.jobPay), 'r num'), td(adjOf(x) ? bahtN(adjOf(x)) : '–', 'r num'), td(bahtN(x.total), 'r num b')]));
       });
       t.appendChild(tb);
-      t.appendChild(el('tfoot', {}, [el('tr', {}, [td('รวมทั้งหมด'), td(String(tot.n), 'r num'), td(''), td(jobsOk ? String(tot.ni) : '–', 'r num'), td(''), td(bahtN(tot.a), 'r num'), td(bahtN(tot.p), 'r num'), td(bahtN(tot.t), 'r num b')])]));
+      t.appendChild(el('tfoot', {}, [el('tr', {}, [td('รวมทั้งหมด'), td(String(tot.n), 'r num'), td(''), td(jobsOk ? String(tot.ni) : '–', 'r num'), td(''), td(bahtN(tot.a), 'r num'), td(bahtN(tot.p), 'r num'), td(tot.j ? bahtN(tot.j) : '–', 'r num'), td(bahtN(tot.t), 'r num b')])]));
       var tile = function (k, val, sub, hero) { return el('div', { cls: 'tile' + (hero ? ' hero' : '') }, [el('div', { cls: 'k', text: k }), el('div', { cls: 'v', text: val }), el('div', { cls: 's', text: sub })]); };
       v.appendChild(el('div', { cls: 'tiles', style: 'margin:8px 0' }, [
-        tile('ต้นทุนคนขับรวม', bahtN(tot.t), 'เบี้ยเลี้ยง + ค่าเที่ยว · ' + M.ym, true),
+        tile('ต้นทุนคนขับรวม', bahtN(tot.t), 'เบี้ยเลี้ยง + ค่าเที่ยว' + (tot.j ? ' + ปรับยอด' : '') + ' · ' + M.ym, true),
         tile('ค่าเที่ยว', bahtN(tot.p), tot.n + ' งาน' + (waitN ? ' · รอราคา ' + waitN : '')),
         tile('เบี้ยเลี้ยง', bahtN(tot.a), rows.length + ' คนที่มีงานเดือนนี้ · หักวันลาแล้ว')]));
       v.appendChild(el('div', { cls: 'card pad', style: 'overflow-x:auto' }, [el('b', { text: 'ต้นทุนคนขับ เดือน ' + M.ym }), t,

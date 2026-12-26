@@ -161,7 +161,7 @@
     if (me.offline) return fin({ ok: false, error: 'แอปรุ่งชัยต่อระบบไม่ได้ (ออฟไลน์)' }, 'แจ้งหน้าเงินเดือนแล้ว: ออฟไลน์');
     toast('กำลังดึงยอดรายได้คนขับ…', 8000);
     RC.read('tha-earnings', { ym: req.ym, upTo: req.upTo }).then(function (r) {
-      if (r && r.ok === true && Array.isArray(r.drivers)) fin({ ok: true, upTo: r.upTo, asOf: r.asOf, drivers: r.drivers }, 'ส่งยอดให้หน้าเงินเดือนแล้ว');
+      if (r && r.ok === true && Array.isArray(r.drivers)) fin({ ok: true, upTo: r.upTo, asOf: r.asOf, adjVer: r.adjVer, drivers: r.drivers }, 'ส่งยอดให้หน้าเงินเดือนแล้ว');
       else fin({ ok: false, error: (r && r.error) || 'ดึงยอดไม่ได้' }, 'แจ้งหน้าเงินเดือนแล้ว: ดึงยอดไม่ได้');
     }, function () { fin({ ok: false, error: 'การเชื่อมต่อขัดข้อง' }, 'แจ้งหน้าเงินเดือนแล้ว: เชื่อมต่อไม่ได้'); });
   }
