@@ -9073,7 +9073,7 @@ function prSlipPick(date, opt){
       if(!(await uiConfirm('สลิปใบนี้คือการโอนให้ '+_emps.map(_slipEmpName).join(' + ')+' ใช่ไหม?\nกดยืนยัน = ติดชื่อทุกคนนี้ในสลิป (คนขับจะเห็นสลิปนี้)\nถ้าไม่ใช่ กดยกเลิก แล้วแนบใหม่ที่การ์ดที่ถูกต้อง'))) return;
     }
     toast('⏳ กำลังย่อและบันทึกสลิป '+files.length+' ใบ…');
-    var ok=0;
+    var ok=0, _new=[];
     for(var i=0;i<files.length;i++){
       try{
         var r=await prSlipShrink(files[i]);
@@ -9087,11 +9087,11 @@ function prSlipPick(date, opt){
           if(!_fw){ toast('❌ อ่านรายการเบิกล่าสุดไม่ได้ — ยังไม่ได้แนบ ลองใหม่อีกครั้ง'); break; }
           var _okE3={}; prSlipCands(date, _fw).forEach(function(c){ _okE3[c.id]=1; });
           if(_emps.some(function(id){ return !_okE3[id]; })){ toast('⚠️ รายการเบิกของวันนี้เปลี่ยนไประหว่างยืนยัน — ยังไม่ได้แนบ ลองใหม่'); break; } }
-        await prDb().collection('wd_slips').add(_doc);
-        ok++;
+        var _ref=await prDb().collection('wd_slips').add(_doc);
+        ok++; if(_ref && _ref.id) _new.push(_ref.id);
       }catch(e){ toast('❌ '+(e.message||e)+(String(e.message||'').indexOf('ermission')>=0?' (ต้องเพิ่มสิทธิ์ wd_slips ใน Firebase rules)':'')); break; }
     }
-    if(ok){ toast('✅ แนบสลิป '+ok+' ใบแล้ว'); _slipRefresh(); }
+    if(ok){ toast('✅ แนบสลิป '+ok+' ใบแล้ว'); _slipRefresh(); if(typeof frnWdSlip==='function') frnWdSlip(_new); }
   };
   inp.click();
 }
@@ -9209,14 +9209,15 @@ function prSlipListen(){
       +'<div class="sn-a"><button type="button" class="sn-go" onclick="prSlipGo()">ดูสลิป / ส่งต่อ LINE</button><button type="button" class="sn-x" onclick="prSlipMarkSeen()">ปิด</button></div>';
   },function(e){ console.warn('slip notify',e); });
 }
-function prSlipGo(){
+function prSlipGo(ym){   /* ym = เดือนของสลิป (มาจากแตะแจ้งเตือน) */
   prSlipMarkSeen();
+  var _pay=function(){ if(typeof prSwitch!=='function') return; if(/^\d{4}-\d{2}$/.test(ym||'')) ['payHistMonth','wdMonth'].forEach(function(k){ var e=document.getElementById(k); if(e) e.value=ym; }); prSwitch('pay'); };   /* ตั้งเดือนหลังเปิดแท็บ — ตอนเปิดแท็บระบบตั้งเป็นเดือนนี้ก่อน */
   try{
     var i=(window.sbItems||[]).findIndex(function(x){ return x && x.label==='เบิก / จ่ายเงิน'; });
-    if(i>=0 && typeof sbRunIdx==='function'){ sbRunIdx(i); if(typeof prSwitch==='function') prSwitch('pay'); return; }
+    if(i>=0 && typeof sbRunIdx==='function'){ sbRunIdx(i); _pay(); return; }
   }catch(e){}
   if(typeof goTab==='function') goTab(6);
-  if(typeof prSwitch==='function') prSwitch('pay');
+  _pay();
 }
 
 /* ══ ทะเบียนที่ยังไม่มีเจ้าของ (จากใบชั่ง + บิลเที่ยวดิน) — ติ๊กหลายคันแล้วตั้งเจ้าของทีเดียว ══ */
@@ -21194,7 +21195,7 @@ var frnQ=Promise.resolve();
 function frnInit(){
   var who=frnWho(); if(!who) return; var g=FRN.gen=(FRN.gen||0)+1, live=function(){ if(g!==FRN.gen || frnWho()!==who) throw new Error('role'); };
   if(FRN.want) frnOpen(); else frnNavRead();
-  if(who==='admin') frnFlush();
+  if(who==='admin'){ frnFlush(); fwsFlush(true); }
   if(!frnCan() || frnIosTab()){ FRN.st='no'; frnDraw(); return; }
   frnQ=frnQ.then(function(){ live(); return navigator.serviceWorker.register('/tha-push/sw.js',{scope:'/tha-push/'}); }).then(function(r){ FRN.reg=r; return r.pushManager.getSubscription(); }).then(function(s){ live(); FRN.sub=s;
     return frnApi(s?{action:'info',endpoint:s.endpoint}:{action:'info'}).then(function(j){ live(); if(!j.configured){ FRN.st='none'; return; } FRN.key=j.key;
@@ -21221,7 +21222,7 @@ function frnIcon(){ var s=FRN.st, show=s==='on' || (s==='off' && frnWho()==='adm
 function frnHtml(){
   var who=frnWho(), d=FRN.busy?' disabled':'', s=FRN.st, h='', btn='<button type="button" class="btn btn-green" onclick="frnOn()"'+d+'>'+(FRN.busy?'⏳ กำลังเปิด…':'เปิดแจ้งเตือน')+'</button>';
   if(s==='on' && FRN.menu) h='<div class="frn-box frn-on"><span class="frn-t">🔔 เครื่องนี้เปิดแจ้งเตือนอยู่</span><button type="button" class="vr-rb" onclick="frnTest()"'+d+'>ส่งทดสอบ</button><button type="button" class="vr-rb" onclick="frnOff()"'+d+'>ปิด</button></div>';
-  else if(s==='off' && (who==='staff' || FRN.menu)) h='<div class="frn-box frn-of"><div class="frn-t"><b>🔔 เปิดแจ้งเตือนเครื่องนี้</b>เมื่อจ่ายรถร่วมแล้ว เครื่องนี้จะเด้งบอกทันที ให้แชร์สลิปต่อได้เลย</div>'+btn+'</div>';
+  else if(s==='off' && (who==='staff' || FRN.menu)) h='<div class="frn-box frn-of"><div class="frn-t"><b>🔔 เปิดแจ้งเตือนเครื่องนี้</b>เมื่อจ่ายรถร่วมหรือแนบสลิปเงินเดือนแล้ว เครื่องนี้จะเด้งบอก ให้แชร์สลิปต่อได้เลย</div>'+btn+'</div>';
   else if(who==='staff' && s==='no') h='<div class="vr-mut">🔔 เครื่องนี้เปิดแจ้งเตือนไม่ได้'+(frnIosTab()?' — iPhone ต้องเปิดจากไอคอนบนหน้าจอโฮม':'')+'</div>';
   else if(who==='staff' && s==='none') h='<div class="vr-mut">🔔 ระบบยังไม่ได้ตั้งรหัสแจ้งเตือน</div>';
   else if(who==='staff' && s==='err') h='<button type="button" class="vr-rb" onclick="FRN.st=\'\';frnDraw();frnInit()">🔔 เช็กสถานะแจ้งเตือนไม่ได้ — ลองใหม่</button>';
@@ -21237,17 +21238,41 @@ function frnFlush(){
   Promise.all(ids.map(function(id){ return frnApi({action:'paid',id:id}).then(function(j){ var o=frnQGet(); if(!j.wait && !j.fail && (!j.missing || Date.now()-o[id]>600000)){ /* ไม่พบใบจ่ายเกิน 10 นาที = บันทึกไม่สำเร็จจริง เลิกลอง */ delete o[id]; frnQSet(o); } }, function(){}); }))
     .then(function(){ FRN.flying=false; var n=FRN.tries=(FRN.tries||0)+1, left=Object.keys(frnQGet()); if(left.length) FRN.ft=setTimeout(frnFlush, left.some(function(x){ return ids.indexOf(x)<0; }) ? 0 : [5000,65000,300000][Math.min(n-1,2)]); });
 }
+/* แนบสลิปเงินเดือนแล้ว → แจ้งทุกเครื่องที่เปิดไว้ (26 ธ.ค. 69) · รอ 8 วิ รวมใบที่แนบติดกันเป็นเด้งเดียว (พับจอ/สลับแอป = ส่งเลย)
+   จำไว้ในเครื่องจนส่งสำเร็จ (ไม่เกิน 12 ชม.) · 1 ชุด = 1 ช่องเก็บแยกกัน เพิ่มใบได้เฉพาะแท็บที่สร้าง หลายแท็บจึงไม่เขียนทับกัน
+   เริ่มส่งแล้ว (s=1) รายชื่อไม่เปลี่ยนอีก → ส่งซ้ำกี่ครั้ง/กี่แท็บ เซิร์ฟเวอร์ก็เด้งครั้งเดียว */
+var FWS={mem:{}, cur:'', fly:false, tries:0, t:0, WAIT:8000, OPEN:20000, P:'tha_slipq_'};
+function fwsSave(k, c){ try{ localStorage.setItem(k, JSON.stringify(c)); delete FWS.mem[k]; }catch(e){ FWS.mem[k]=c; } }
+function fwsDel(k){ delete FWS.mem[k]; try{ localStorage.removeItem(k); }catch(e){} }
+function fwsAll(){ var o={}, now=Date.now(), K=[]; try{ for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(k.indexOf(FWS.P)===0) K.push(k); } }catch(e){}
+  K.forEach(function(k){ try{ o[k]=JSON.parse(localStorage.getItem(k)); }catch(e){ o[k]=null; } }); Object.keys(FWS.mem).forEach(function(k){ o[k]=FWS.mem[k]; });
+  Object.keys(o).forEach(function(k){ var c=o[k]; if(!c || !Array.isArray(c.ids) || !c.ids.length || c.ids.length>20 || !c.ids.every(function(x){ return typeof x==='string' && /^[A-Za-z0-9]{10,40}$/.test(x); }) || !(Math.abs(now-c.at)<12*3600e3)){ delete o[k]; fwsDel(k); } });
+  return o; }
+function frnWdSlip(ids){ try{ if(!ids || !ids.length) return; var now=Date.now(), c=fwsAll()[FWS.cur];
+    ids.forEach(function(x){ if(!c || c.s || Math.abs(now-c.at)>FWS.OPEN-5000 || c.ids.length>=20){ FWS.cur=FWS.P+now.toString(36)+Math.random().toString(36).slice(2,10); c={ids:[], at:now, s:0}; } if(c.ids.indexOf(x)<0) c.ids.push(x); c.at=now; fwsSave(FWS.cur, c); });
+    FWS.tries=0; clearTimeout(FWS.t); FWS.t=setTimeout(fwsFlush, document.visibilityState==='hidden'?0:FWS.WAIT); }catch(e){ console.warn('[fws]', e); } }
+/* เหลืออีกกี่ ms ถึงเวลาส่ง · ชุดของแท็บอื่นที่ยังไม่เริ่มส่ง (แท็บถูกปิดไปก่อน) = รับช่วงหลังหมดเวลาเพิ่มใบ */
+function fwsLeft(k, c){ return c.s || c.ids.length>=20 ? 0 : Math.max(0, Math.min(FWS.OPEN, c.at+(k===FWS.cur?FWS.WAIT-50:FWS.OPEN)-Date.now())); }
+function fwsNext(ms){ clearTimeout(FWS.t); FWS.t=setTimeout(fwsFlush, ms); }
+function fwsFlush(now){
+  if(FWS.fly || !frxAdm()) return; clearTimeout(FWS.t); var o=fwsAll(), wait=[], K=Object.keys(o).filter(function(k){ var c=o[k], n=now===true && k===FWS.cur ? 0 : document.visibilityState==='hidden' && k===FWS.cur ? 0 : fwsLeft(k, c); if(n>0){ wait.push(n); return false; } if(!c.s){ c.s=1; fwsSave(k, c); } return true; });
+  if(!K.length){ if(wait.length) fwsNext(Math.min.apply(null, wait)); return; } FWS.fly=true;
+  Promise.all(K.map(function(k){ return frnApi({action:'wdslip', ids:o[k].ids}).then(function(j){ if(!j.wait && !j.fail && (!j.missing || Date.now()-o[k].at>600000)) fwsDel(k); }, function(){}); }))
+    .then(function(){ FWS.fly=false; var q=fwsAll(), n=FWS.tries=(FWS.tries||0)+1, L=Object.keys(q), P=L.filter(function(k){ return !q[k].s; }).map(function(k){ return fwsLeft(k, q[k]); }); if(P.length<L.length) P.push([5000,65000,300000][Math.min(n-1,2)]); if(P.length) fwsNext(Math.min.apply(null, P)); });
+}
 /* ที่ตัวรับแจ้งเตือนจดไว้ (ไม่เกิน 10 นาที) · อ่านตอนเข้าระบบและตอนกลับมาที่หน้านี้ · ใบใหม่สุดชนะ */
 function frnNavClear(id){ try{ caches.open('tha-push-nav').then(function(c){ return c.delete('/tha-push/__nav/'+encodeURIComponent(id)); }).catch(function(){}); }catch(e){} }
 function frnNavRead(){ if(!frnWho() || !('caches' in window)) return; caches.open('tha-push-nav').then(function(c){ return c.keys().then(function(K){ return Promise.all(K.filter(function(k){ return new URL(k.url).pathname.indexOf('/tha-push/__nav/')===0; }).map(function(k){ return c.match(k).then(function(r){ return r.json(); }).catch(function(){ return null; }).then(function(o){ return c.delete(k).then(function(){ return o; }); }); })); }); })
   .then(function(L){ L=L.filter(function(o){ return o && typeof o.id==='string' && Date.now()-o.at<600000; }).sort(function(a,b){ return b.at-a.at; }); if(L.length){ FRN.want=L[0].id.slice(0,200); frnOpen(); } }).catch(function(){}); }
-document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible'){ setTimeout(frnNavRead,300); frnFlush(); } });
-window.addEventListener('online',function(){ frnFlush(); });
+document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible'){ setTimeout(frnNavRead,300); frnFlush(); fwsFlush(); } else fwsFlush(true); });
+window.addEventListener('online',function(){ frnFlush(); fwsFlush(); });
+window.addEventListener('storage',function(e){ if(e.key && e.key.indexOf(FWS.P)===0 && e.newValue && frxAdm()) setTimeout(fwsFlush, FWS.OPEN+500); });   /* อีกแท็บเพิ่งแนบ = ครบเวลาแล้วมาดู เผื่อแท็บนั้นถูกปิดก่อนส่ง */
 /* แตะแจ้งเตือน → (ใส่ PIN ก่อนถ้ายังไม่ได้เข้า) → หน้าจ่ายรถร่วม แท็ก/งวดของใบนั้น แท็บจ่ายแล้ว เลื่อนไปที่การ์ด */
 function frnOpen(){
   var id=FRN.want; if(!id || !frnWho()) return; if(id.indexOf('inbox:')===0 && typeof ibGo!=='function') return;   /* กล่องข้อมูลเข้ายังไม่โหลด = ibInit เปิดต่อให้ */
   FRN.want=''; frnNavClear(id); if(id.indexOf('inbox:')===0){ ibGo(); return; }
   if(FRN.last && FRN.last.id===id && Date.now()-FRN.last.at<8000) return; FRN.last={id:id, at:Date.now()};   /* ข้อความ + ที่จดไว้ มาคู่กัน = เปิดครั้งเดียว */
+  if(id.indexOf('wdslip:')===0){ prSlipGo(id.slice(7)); return; }   /* สลิปเงินเดือน → เบิก / จ่ายเงิน > ประวัติ + สลิป ของเดือนนั้น */
   var vis=function(){ var e=document.getElementById('frx-pay'); return !!e && e.offsetParent!==null; }, go=function(){ if(!vis()){ goTab(5); frSetType('payment'); } };
   ['frx-slip-ov','frx-detail-ov'].forEach(function(x){ var o=document.getElementById(x); if(o) o.remove(); });
   go(); frxStart(); var n=0, seq=FRN.seq=(FRN.seq||0)+1, who=frnWho();

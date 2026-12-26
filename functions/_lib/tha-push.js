@@ -3,7 +3,7 @@
 // เครื่องที่รับ: จำบทบาทที่เข้าใช้ล่าสุด (admin/staff) + เลขรุ่น PIN (pv) ของบทบาทนั้นต้องตรงกับปัจจุบัน → เปลี่ยน PIN แล้วเครื่องเดิมหยุดรับจนกว่าจะเข้าด้วย PIN ใหม่
 // staff ได้เฉพาะแท็กที่กฎเปิดให้อ่าน (STAFF_TAGS ต้องตรงกับ thaStaffTag() ใน firestore.rules และ FRX_STAFF_TAGS ใน index.html) · admin ได้ทุกแท็ก
 // ข้อความ: ชื่อผู้รับ · ยอดโอน · แท็ก/งวด — ไม่มีเลขบัญชี ไม่มี PIN
-import { txGet, fv, sha256hex } from './tha-auth.js';
+import { txGet, fv, sha256hex, accessToken, docName } from './tha-auth.js';
 import { docData, wSet, wPatch, withTx5, Reject } from './rc-store.js';
 import { vapidKeys, vapidAuth, encrypt, endpointOk, subKeysOk, unb64u, oneLine } from './rc-push.js';
 
@@ -129,6 +129,49 @@ export async function paid(env, id) {
   });
   if (!x.devs) return Object.assign({ sent: 0 }, x);
   const r = await send(env, x.devs, { title: x.msg.title, body: x.msg.body, tag: 'paid_' + mark.slice(-40), id: id });
+  try { await withTx5(env, async function (tx) { const m = docData((await txGet(env, tx, [mark]))[mark]); return { writes: m && m.at === x.at ? [wPatch(mark, { st: r.fail ? 'part' : 'done', end: x.end.concat(r.end) }, { updateTime: m._updateTime })] : [], result: null }; }); } catch (e) {}
+  return { sent: r.sent, fail: r.fail, bad: r.bad };
+}
+
+// แนบสลิปเงินเดือน/รายการเบิก (26 ธ.ค. 69 คุณหลิงขอ): เด้งทุกเครื่องที่เปิดไว้ (เจ้าของ + แอดมิน) · ข้อความบอกแค่จำนวนใบกับวันที่ ไม่มีชื่อ/ยอด
+// ids = สลิปที่แนบติดกัน 1 ชุด (หน้าเว็บส่งชุดเดิมซ้ำเมื่อยังไม่สำเร็จ) · อ่านเฉพาะช่องที่ใช้ ไม่ดึงรูป
+export const SLIP_MAX = 20;
+export function slipText(L) {
+  const be = function (y) { return String((Number(y) + 543) % 100).padStart(2, '0'); }, MM = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  const w = L.map(function (x) {
+    let m = /^cyc_(\d{4})-(0[1-9]|1[0-2])_(1-15|16-end)$/.exec(x.cycle); if (m) return 'จ่ายงวด ' + (m[3] === '1-15' ? '1–15' : '16–สิ้นเดือน') + ' ' + MM[+m[2] - 1] + ' ' + be(m[1]);
+    m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(x.date); return m ? 'รายการเบิก ' + m[3] + '/' + m[2] + '/' + be(m[1]) : '';
+  }).filter(function (x, i, a) { return x && a.indexOf(x) === i; }).sort();
+  return { title: '🧾 มีสลิปเงินเดือนใหม่ ' + L.length + ' ใบ', body: (w.length ? w.slice(0, 3).join(' · ') + (w.length > 3 ? ' และอื่น ๆ' : '') + '\n' : '') + 'แตะเพื่อเปิดดูและส่งต่อ' };
+}
+async function slipHeads(env, ids) {
+  const root = docName(env, '').slice(0, -1), r = await fetch('https://firestore.googleapis.com/v1/' + root + ':batchGet', { method: 'POST', signal: AbortSignal.timeout(TP.TIMEOUT), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (await accessToken(env)) },
+    body: JSON.stringify({ documents: ids.map(function (x) { return docName(env, 'wd_slips/' + x); }), mask: { fieldPaths: ['date', 'month', 'cycle'] } }) });
+  const j = r.status === 200 ? await r.json() : null; if (!Array.isArray(j)) throw new Error('slips ' + r.status);
+  const seen = {}, out = [];
+  j.forEach(function (x) { const n = (x.found && x.found.name) || x.missing || '', id = ids.find(function (y) { return n === docName(env, 'wd_slips/' + y); }); if (!id || seen[id]) throw new Error('slips bad'); seen[id] = 1; if (x.found) out.push(x.found); });
+  if (ids.some(function (x) { return !seen[x]; })) throw new Error('slips incomplete');
+  return out;
+}
+export async function wdSlip(env, ids) {
+  if (!Array.isArray(ids) || !ids.length || ids.length > SLIP_MAX || !ids.every(function (x) { return typeof x === 'string' && /^[A-Za-z0-9]{10,40}$/.test(x); })) throw new Reject('field', 'เลขสลิปไม่ถูกต้อง');
+  ids = ids.filter(function (x, i) { return ids.indexOf(x) === i; }).sort();
+  if (!(await vapidKeys(env))) throw new Reject('state', 'ระบบยังไม่ได้ตั้งรหัสแจ้งเตือน');
+  const all = await slipHeads(env, ids); if (!all.length) return { sent: 0, missing: true };
+  const docs = all.filter(function (d) { return Date.now() - Date.parse(d.createTime || '') < TP.AGE; }); if (!docs.length) return { sent: 0, old: true };
+  const L = docs.map(function (d) { return { date: pick(d, ['date']) + '', month: pick(d, ['month']) + '', cycle: pick(d, ['cycle']) + '' }; }), msg = slipText(L), mon = L.map(function (x) { return x.month; }).sort().pop();
+  const mark = 'tha_push/w_' + (await sha256hex('wdslip|' + ids.join(','))).slice(0, 40);
+  const x = await withTx5(env, async function (tx) {
+    const g = await txGet(env, tx, [mark, DEV, AUTH.admin, AUTH.staff]), mk = docData(g[mark]);
+    if (mk && mk.st === 'done') return { writes: [], result: { dup: true } };
+    if (mk && mk.st === 'run' && Date.now() - Date.parse(mk.at) < TP.LEASE) return { writes: [], result: { wait: true } };
+    const end = mk && Array.isArray(mk.end) ? mk.end : [], ok = live(g), devs = listOf(g[DEV]).list.filter(function (v) { return ok(v) && end.indexOf(v.id) < 0; });
+    if (!devs.length) return { writes: [], result: end.length ? { dup: true } : { none: true } };
+    const at = new Date().toISOString();
+    return { writes: [wSet(mark, { st: 'run', at: at, end: end }, mk ? { updateTime: mk._updateTime } : { mustNotExist: true })], result: { devs: devs, at: at, end: end } };
+  });
+  if (!x.devs) return Object.assign({ sent: 0 }, x);
+  const r = await send(env, x.devs, { title: msg.title, body: msg.body, tag: 'wdslip_' + mark.slice(-40), id: 'wdslip:' + (/^\d{4}-\d{2}$/.test(mon) ? mon : '') });
   try { await withTx5(env, async function (tx) { const m = docData((await txGet(env, tx, [mark]))[mark]); return { writes: m && m.at === x.at ? [wPatch(mark, { st: r.fail ? 'part' : 'done', end: x.end.concat(r.end) }, { updateTime: m._updateTime })] : [], result: null }; }); } catch (e) {}
   return { sent: r.sent, fail: r.fail, bad: r.bad };
 }
