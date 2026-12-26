@@ -58,6 +58,8 @@ function lgBusyUi() {
   var a = document.activeElement;
   if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return true;
   var v = document.querySelector('.view:not(.hidden)');
+  var dr = v && v.querySelector('[data-draft]');   /* พิมพ์/เลือกราคาค้างไว้ในการ์ดรอใส่ราคา (26 ธ.ค. 69) = ไม่วาดทับ จนพ้น 3 นาทีหลังแตะล่าสุด */
+  if (dr && Date.now() - (+dr.getAttribute('data-draft') || 0) < 180000) return true;
   return !!(v && v.querySelector('.jobedit:not(.hidden)')) || !!document.querySelector('#lb.on, #ask.on') ||   /* กล่องดูรูป/กล่องถามเปิดอยู่ (เดิม #lbBox:not(.hidden) = จริงตลอด → ข้อมูลใหม่ไม่วาดจนกด F5 · แก้ 16 ธ.ค. 69) */
     LG_SYNCING || LG_CMDN > 0;
 }
@@ -3054,6 +3056,47 @@ function roadPoll(){
     if((DB.job||[]).some(roadPending)) roadPollSoon();
   }).catch(function(){ roadPollSoon(); });
 }
+/* ระยะถนนทันที (26 ธ.ค. 69 · คุณหลิง: แก้พิกัดแล้วรอนาน กดราคาผิด) — การ์ดรอใส่ราคาที่ยังไม่มีระยะถนน → ขอตัวกลางคิดเดี๋ยวนี้
+   ทีละงาน · ผลใช้ได้เมื่อจุดที่ตัวกลางใช้คิดตรงกับจุดบนจอ · เกิน 45 วิ/ล้ม = เลิกพักปุ่ม ตัวตั้งเวลาทำต่อเอง */
+var RNOW={}, RNOW_BUSY=false, RNOW_CARD={}, RNOW_MS=45000;
+function rnKey(j){ return j.id+"|"+roadSig(j); }
+function rnPts(a){ return a.map(function(p){ return p.join(","); }).join("|"); }
+function rnMine(j){ return rnPts(routePts(j).map(function(p){ return [Math.round(p.lat*1e6), Math.round(p.lng*1e6)]; })); }
+function rnState(j){
+  if(roadOk(j)) return "ok";
+  if(PRV.on || !isStaff(me) || !isUuid(j.id) || j.status!=="done" || routePts(j).length<2) return "none";
+  var k=rnKey(j), r=RNOW[k];
+  if(!r) r=RNOW[k]={id:j.id, st:"wait", at:Date.now(), next:0, skip:false}, setTimeout(function(){ rnCard(j.id); }, RNOW_MS+200);   /* ครบ 45 วิ (รวมเวลาต่อคิว/รอบันทึก) = ปลดปุ่มเสมอ */
+  if(r.st==="wait") rnRun();
+  return r.st;
+}
+function rnCard(id){ var c=RNOW_CARD[id]; if(c && c.el.isConnected) c.paint(); }
+function rnRun(){
+  if(RNOW_BUSY) return;
+  var now=Date.now(), pick=null, soon=0;
+  Object.keys(RNOW).forEach(function(k){
+    var r=RNOW[k]; if(r.st!=="wait") return;
+    var j=find(DB.job, r.id);
+    if(!j || rnKey(j)!==k){ delete RNOW[k]; return; }
+    if(roadOk(j)){ r.st="ok"; rnCard(r.id); return; }
+    if(r.sent && now-r.sent>RNOW_MS){ r.st="fail"; rnCard(r.id); return; }
+    if(!lgSaving() && r.next<=now){ if(!pick) pick=k; } else soon=1;
+  });
+  if(!pick){ if(soon){ RNOW_BUSY=true; setTimeout(function(){ RNOW_BUSY=false; rnRun(); }, 700); } return; }
+  var q=RNOW[pick]; q.sent=q.sent||now; RNOW_BUSY=true;
+  var over=false, cut=setTimeout(function(){ end(null); }, 25000);
+  function end(x){
+    if(over) return; over=true; clearTimeout(cut); RNOW_BUSY=false;
+    var j=find(DB.job, q.id);
+    if(j && rnKey(j)===pick && !roadOk(j)){
+      if(x && x.ok && x.road==="done" && Array.isArray(x.pts) && rnPts(x.pts)===rnMine(j)){ j.roadKm=num(x.km_t,0)/10; j._roadSig=roadSig(j); q.st="ok"; }
+      else if(x && x.ok && x.road!=="fail" && x.road!=="none") q.next=Date.now()+2500;   /* พิกัดใหม่ยังไม่ถึงตัวกลาง / มีรอบอื่นกำลังคิด = ลองอีก */
+      else q.st="fail";
+    }
+    rnCard(q.id); rnRun();
+  }
+  RC.call("job-road-now",{job_id:q.id}).then(end, function(){ end(null); });
+}
 function nightRate(j){ return (j.nightRate!=null && j.nightRate!=="") ? j.nightRate : (DB.set.night||0); }
 function nightPay(j){ return (j.nights||0)*nightRate(j); }
 /* ฐานค่าเที่ยว ต้องตรงกับสูตร total_pay ใน DB (rungchai_v5_thasai.sql) เป๊ะๆ
@@ -5841,14 +5884,35 @@ function rvSaveSettings(){
    setPrice(v) = เติมช่องค่าเที่ยว (คนเรียกส่งฟังก์ชันมา เพื่อไม่ผูกกับโครงฟอร์ม) */
 function rvCard(j, setPrice){
   var box=document.createElement("div"); box.className="rvbox hidden";
-  var st={kind:"off"}, rounds=null, used=false;
+  var st={kind:"off"}, rounds=null, used=false, picked=null, open=false;
   function live(){ return rv2().mode==="live"; }
   function line(a,b){ return '<div class="rvl"><span>'+a+'</span><b>'+b+'</b></div>'; }
   function pname(p){ return p ? "📍 "+esc(p.name) : "❓ ไม่ตรงสถานที่"; }
   function useBtn(v, txt){ return '<div class="row" style="margin-top:6px"><button class="btn sm '+(used?'ghost':'primary')+'" type="button" data-rvuse="'+v+'">'+(used?'✓ ใช้เรตใหม่แล้ว '+baht(v):txt)+'</button></div>'; }
+  /* ตารางเรตในการ์ด: ขั้นที่ตรงระยะ = สีส้ม · แตะ = ใส่ราคานั้น (ไม่ทับราคาของชื่องานในสมุด) · มือถือโชว์ 3 ขั้นใกล้ระยะจริง กดกางครบได้ */
+  function bandsHtml(){
+    var B=rv2().bands, lo=0, km=(st.leg && !st.noroad) ? st.leg.km : null, hit=-1;
+    if(!B.length) return "";
+    B.forEach(function(b,i){ if(hit<0 && km!=null && km<=b.to) hit=i; });
+    var mid = km==null ? -9 : Math.min(B.length-2, Math.max(1, hit<0 ? B.length-1 : hit)), h="";
+    B.forEach(function(b,i){
+      var p=rvCap({from:lo, to:b.to, price:b.price}, j, st.lab).price;
+      h+='<button type="button" class="'+(i===hit?'on':'')+(B.length>3 && Math.abs(i-mid)>1?' far':'')+(picked===i?' pick':'')+'" data-rvpick="'+i+'" data-p="'+p+'">'+bandTxt({from:lo,to:b.to})+'<b>'+baht(p)+'</b></button>';
+      lo=b.to;
+    });
+    return '<div class="rvk'+(open?' open':'')+'">'+h+'</div>'+(B.length>3?'<button type="button" class="rvmore" data-rvmore="1">'+(open?'ย่อเก็บ ▴':'ดูเรตทั้งหมด ▾')+'</button>':'');
+  }
+  function roadHtml(){
+    if(st.noroad){
+      var w=rnState(j), far="ตอนนี้มีแค่ระยะเส้นตรง "+kmTxt(st.leg.km)+" กม.";
+      return w==="wait" ? '<div>⏳ <b>กำลังคิดระยะถนน…</b><div class="hint">ยังไม่เสนอราคาตามระยะ เพราะ'+far+'</div></div>'
+        : '<div>⚠️ <b>ยังไม่ได้ระยะถนน</b><div class="hint">'+far+' (ถนนจริงมักไกลกว่า) จึงไม่เสนอราคาตามระยะ — ระบบจะลองคิดให้ใหม่เอง</div>'+(w==="fail"?'<button type="button" class="btn sm ghost" data-rvagain="1" style="margin-top:6px">ลองคิดอีกครั้ง</button>':'')+'</div>';
+    }
+    return st.leg ? line(st.leg.stops ? "ระยะขาไปส่ง (ประมาณ · ตัดจุดแวะออก)" : "ระยะตามถนน", kmTxt(st.leg.km)+" กม.") : "";
+  }
   function paint(){
     box.classList.toggle("hidden", st.kind==="off");
-    box.classList.toggle("q", st.kind==="noplace" || st.kind==="far" || st.kind==="nokm");
+    box.classList.toggle("q", st.kind==="noplace" || st.kind==="far" || st.kind==="nokm" || st.kind==="noroad");
     var h='<div style="font-weight:600; margin-bottom:4px">💰 เรตใหม่ '+(live()?'<span class="hint">(ใช้ตั้งแต่ '+fmtDate(rv2().from)+')</span>':'<span class="pill t4">ทดลองคู่กับเรตเดิม</span>')+'</div>';
     if(st.kind==="round"){
       h+='<div class="rvrow"><label class="f" style="width:150px">จำนวนรอบ<input type="number" min="1" max="200" step="1" data-rvn="1" value="'+(rounds||"")+'" placeholder="เช่น 12"></label>'+
@@ -5856,7 +5920,7 @@ function rvCard(j, setPrice){
          '<div class="hint" data-rvt="1"></div><div data-rvb="1"></div>';
     } else if(st.kind==="band"){
       h+=line("ต้นทาง", pname(st.ps))+line("ปลายทาง", pname(st.pe))+
-         line("ระยะขาไปส่ง"+(st.leg.est?" (ประมาณ"+(st.leg.stops?" · ตัดจุดแวะออก":" · เส้นตรง")+")":""), kmTxt(st.leg.km)+" กม.")+
+         roadHtml()+
          line("ขั้น "+bandTxt(st.band), baht(st.price)+" บาท")+(st.band.cap ? '<div class="hint">อิฐบล็อก สูงสุด '+baht(RV_BLOCK_CAP)+' บาท (ตามตารางระยะ = '+baht(st.band.orig)+')</div>' : '')+
          (live() ? '<div class="hint">ใส่ให้แล้ว ตรวจแล้วกดยืนยันได้เลย</div>'
                  : useBtn(st.price, 'ใช้ราคาเรตใหม่ '+baht(st.price))+(used?'':'<div class="hint">ช่องค่าเที่ยวตอนนี้ = ราคาแบบเดิม · กดปุ่มถ้าจะใช้เรตใหม่</div>'));
@@ -5866,16 +5930,20 @@ function rvCard(j, setPrice){
          (st.band ? '<br>ถ้าเชื่อหมุดของคนขับ: '+kmTxt(st.leg.km)+' กม. → ขั้น '+bandTxt(st.band)+' = '+baht(st.band.price)+' บาท' : '')+'</div>'+
          (st.band ? useBtn(st.band.price, 'ใช้ราคา '+baht(st.band.price)+' (ตามหมุดคนขับ)') : '');
     } else if(st.kind==="far"){
-      h+=line("ระยะขาไปส่ง", kmTxt(st.leg.km)+" กม.")+'<div class="hint">ไกลเกินตาราง (เกิน '+rv2().bands[rv2().bands.length-1].to+' กม.) — ใส่ราคาเอง</div>';
+      h+=roadHtml()+'<div class="hint">ไกลเกินตาราง (เกิน '+rv2().bands[rv2().bands.length-1].to+' กม.) — ใส่ราคาเอง</div>';
     } else if(st.kind==="book"){
       var bu=st.rate.unit||"เที่ยว";
-      h+='<div class="hint">ใช้ราคาของชื่องานนี้ <b>'+baht(st.rate.price)+' บาท/'+esc(bu)+'</b> (ใส่ในช่องค่าเที่ยวให้แล้ว)'+
-         (st.newp!=null ? ' · เรตตามระยะคิดได้ '+baht(st.newp)+(st.newp>st.rate.price?' (แพงกว่า)':st.newp<st.rate.price?' (ถูกกว่า)':' (เท่ากัน)') : '')+'</div>'+
+      h+=roadHtml()+line("ราคาของชื่องานนี้", baht(st.rate.price)+" บาท/"+esc(bu))+
+         (st.newp!=null ? line("เรตตามระยะ ขั้น "+bandTxt(st.band), baht(st.newp)+" บาท "+(st.newp>st.rate.price?'(แพงกว่า)':st.newp<st.rate.price?'(ถูกกว่า)':'✓ ตรงกัน')) : '')+
+         (st.band0==="far" ? '<div class="hint">ไกลเกินตารางเรต</div>' : '')+
          /* [stated 11 พ.ย. 2569 เจ้าของ: "...ต้องแก้เป็นราคาใหม่เองทุกครั้ง"] + [14 ธ.ค. 69] เรตตามระยะไม่เท่าราคาชื่องาน = มีปุ่มกดใช้เอง (ไม่เขียนทับสมุด — ดูบรรทัด r.price ใน confirm) */
          (st.newp!=null && st.newp!==st.rate.price ? useBtn(st.newp, 'ใช้เรตตามระยะ '+baht(st.newp)+' แทน') : '');
+    } else if(st.kind==="noroad"){
+      h+=roadHtml();
     } else if(st.kind==="nokm"){
       h+='<div class="hint">ยังไม่มีระยะทาง (พิกัดไม่ครบ) — ใส่ราคาเอง</div>';
     }
+    if(st.kind!=="round" && st.kind!=="off") h+=bandsHtml();
     box.innerHTML=h;
     var n=box.querySelector("[data-rvn]");
     if(n){
@@ -5899,33 +5967,44 @@ function rvCard(j, setPrice){
     wire();
   }
   function wire(){
+    box.querySelectorAll("[data-rvpick]").forEach(function(u){
+      u.onclick=function(){ var v=parseFloat(u.getAttribute("data-p"))||0; picked=+u.getAttribute("data-rvpick"); used=true; setPrice(v); paint(); };
+    });
+    var mo=box.querySelector("[data-rvmore]"); if(mo) mo.onclick=function(){ open=!open; paint(); };
+    var ag=box.querySelector("[data-rvagain]"); if(ag) ag.onclick=function(){ delete RNOW[rnKey(j)]; rnState(j); rnCard(j.id); };
     box.querySelectorAll("[data-rvuse]").forEach(function(u){
       u.onclick=function(){
         var v=parseFloat(u.getAttribute("data-rvuse"))||0;
-        used=true; setPrice(v); toast("ใส่ "+baht(v)+" บาทแล้ว ตรวจแล้วกดยืนยัน");
+        used=true; picked=null; setPrice(v); toast("ใส่ "+baht(v)+" บาทแล้ว ตรวจแล้วกดยืนยัน");
         var keep=rounds; paint(); if(keep!=null){ var n=box.querySelector("[data-rvn]"); if(n && !n.value) n.value=keep; }
       };
     });
   }
   return {
     box: box,
-    apply: function(label){
-      st=rvSuggest(j, label); used=false;
+    /* keep = ระยะถนนเพิ่งมา แต่เจ้าของพิมพ์/เลือกราคาไว้แล้ว → อัปเดตกล่องอย่างเดียว ไม่แตะช่องราคา */
+    apply: function(label, keep){
+      var was=used;
+      st=rvSuggest(j, label); used=false; if(!keep) picked=null;
+      st.lab=label;
+      /* 26 ธ.ค. 69: ยังไม่มีระยะถนน = ห้ามเสนอราคาจากระยะเส้นตรง (สั้นกว่าจริง → ได้ขั้นถูกเกินไป) */
+      if((st.kind==="band" || st.kind==="noplace" || st.kind==="far") && !st.leg.road){ st={kind:"noroad", noroad:true, leg:st.leg, lab:label}; }
       /* [stated 3 พ.ย. 2569 เจ้าของ: "เกือบทุกงานจ่ายแพงขึ้น"] งานที่มีราคาในสมุดแล้ว เรตใหม่ห้ามเสนอแพงกว่าราคาเดิม */
       /* [stated 14 ธ.ค. 69 คุณหลิง: "เลือกชื่องานแล้วราคาเปลี่ยนตามเสมอ"] ชื่องานที่มีราคาในสมุด = ราคาของชื่องานชนะเสมอ
          เดิม: เรตตามระยะถูกกว่าสมุด → เขียนทับช่องค่าเที่ยวเงียบๆ (ส่งบล็อก กุดจับ 57.4 กม. = ขั้น 46–70 = 250 ทับ 500 ของชื่องาน 13 ธ.ค.)
          ตอนนี้: ช่องค่าเที่ยว = ราคาของชื่องาน (suggest()/guessRate เติมไว้แล้ว ไม่แตะซ้ำ) · เรตตามระยะเหลือเป็นปุ่มให้กดเองถ้าจะใช้ */
       var bk=findRate(j.type, label!=null ? label : j.label), bp=(st.kind==="band") ? st.price : (st.kind==="noplace" && st.band ? st.band.price : null);
-      if(bk && bk.price>0 && st.kind!=="round" && st.kind!=="off") st={kind:"book", rate:bk, newp:bp};
+      if(bk && bk.price>0 && st.kind!=="round" && st.kind!=="off") st={kind:"book", rate:bk, newp:bp, leg:st.leg||null, band:st.band||null, noroad:st.noroad===true, lab:label, band0:st.kind};
       /* งานแบบรอบ: ราคาต่อรอบ = ราคาของชื่องานในสมุด (ถ้ามี · หน่วยเที่ยว) — ตารางรอบในหน้าตั้งค่าบอกแค่ว่าชื่อนี้คิดเป็นรอบ */
       if(st.kind==="round" && bk && bk.price>0 && (bk.unit||"เที่ยว")==="เที่ยว") st.rate=bk.price;
-      if(st.kind==="band" && live()){ setPrice(st.price); used=true; }
+      if(keep) used=was;
+      else if(st.kind==="band" && live()){ setPrice(st.price); used=true; }
       paint();
     },
-    state: function(){ return {kind:st.kind, rate:st.rate, rounds:rounds, used:used}; },
+    state: function(){ return {kind:st.kind, rate:st.rate, rounds:rounds, used:used, noroad:st.noroad===true}; },
     off: function(){ st={kind:"off"}; paint(); },
     /* เจ้าของพิมพ์ราคาเอง = ราคาไม่ได้มาจากปุ่มเรตแล้ว (ตอนยืนยันจะได้อัปเดตสมุดตามจริง และกล่องเตือนบอกถูก) */
-    unuse: function(){ if(used && (st.kind==="book" || st.kind==="band")){ used=false; paint(); } }
+    unuse: function(){ if(used && st.kind!=="round"){ used=false; picked=null; paint(); } }
   };
 }
 /* ---------- เตือนช่วงค่าแรงในสรุปสิ้นเดือน (เจ้าของเท่านั้น) ---------- */
@@ -5961,7 +6040,7 @@ function renderWait(){
       '<div class="meta"><span class="pill '+TYPE_PILL[j.type]+'">'+TYPE_LABEL[j.type]+'</span>' +
       '<span>'+emp(j.emp).name+'</span>'+plateChip(j) +
       '<span class="num">'+fmtDate(j.date)+'</span>' +
-      (kmText(j)?'<span class="num">'+kmText(j)+'</span>':'') +
+      (kmText(j)?'<span class="num" data-wkm="1">'+kmText(j)+'</span>':'') +
       (j.nights?'<span>🌙 '+(j.sleepOk==="yes"?'ยืนยันค้างคืนแล้ว ':'คนขับแจ้งค้าง ')+j.nights+' คืน</span>':'') +
       (j.bill?'<span>บิล '+esc(j.bill)+'</span>':'') +
       (j.start&&j.start.lat!=null&&j.end&&j.end.lat!=null?'<a class="geo" target="_blank" rel="noopener" href="'+mapsRoute(j.start,j.end)+'">🗺️ เส้นทาง</a>':'') +
@@ -6082,7 +6161,16 @@ function renderWait(){
       pw.innerHTML = x ? ('⚠️ <b>ราคาในช่อง '+baht(x.v)+' บาท/'+esc(x.m)+' ไม่ตรงกับราคาของชื่องาน</b> "'+esc(x.r.label)+'" = <b>'+baht(x.r.price)+' บาท/'+esc(x.u)+'</b>'+
         '<br>'+(x.rnd!=null ? 'สมุดจำราคาต่อรอบ '+baht(x.rnd)+' บาท' : x.keep ? 'ราคาของชื่องานในสมุดไม่เปลี่ยน' : 'ถ้ายืนยัน ราคาของชื่องานนี้ในสมุดจะเปลี่ยนเป็น '+baht(x.v)+' บาท/'+esc(x.m)+' ด้วย')+
         ' · ตรวจแล้วกด "ยืนยันราคา" สองครั้ง') : "";
-      if(ok && ok.getAttribute("data-mis") && (!x || ok.getAttribute("data-mis")!==x.key)){ ok.removeAttribute("data-mis"); ok.textContent="ยืนยันราคา"; }
+      if(ok && ok.getAttribute("data-mis") && (!x || ok.getAttribute("data-mis")!==x.key)){ ok.removeAttribute("data-mis"); }
+      paintOk();
+    }
+    /* ปุ่มยืนยันบอกราคา · ระหว่างรอระยะถนน = พักปุ่มไว้ (กดข้ามได้) — เฉพาะงานที่คิดราคาตามระยะ */
+    function held(){ if(!rvc.state().noroad || rnState(j)!=="wait") return false; var r=RNOW[rnKey(j)]; return !!r && !r.skip && Date.now()-r.at<RNOW_MS; }
+    function paintOk(){
+      if(!ok || ok.getAttribute("data-mis")) return;
+      var h=held(), v=parseFloat(pin.value)||0;
+      ok.disabled=h; okNow.classList.toggle("hidden", !h);
+      ok.textContent = h ? "รอระยะถนนก่อน" : "ยืนยันราคา"+(v>0 ? " "+baht(v)+" บาท"+(mSel.value!=="เที่ยว"?"/"+unitWord():"") : "");
     }
     /* picked = เจ้าของเพิ่งเลือกงานเดิมจากช่องเลือก → ทับราคาที่ค้างอยู่ได้เลย
        ถ้าแค่พิมพ์ชื่อเอง ยังคงพฤติกรรมเดิมคือเติมให้เฉพาะตอนช่องราคายังว่าง
@@ -6137,8 +6225,11 @@ function renderWait(){
         : ('วันนี้คิดค่าเที่ยวเหมาไปแล้วในงานอื่น งานนี้ตามกติกาจึงเป็น 0');
       if(flatW>0){ pin.value=flatW; mSel.value="เที่ยว"; calc(); }
     }
-    var ok=document.createElement("button"); ok.className="btn primary"; ok.textContent="ยืนยันราคา";
+    var ok=document.createElement("button"); ok.className="btn primary okwide"; ok.textContent="ยืนยันราคา";
+    var okNow=document.createElement("button"); okNow.type="button"; okNow.className="oknow hidden"; okNow.textContent="ยืนยันเลยโดยไม่รอ";
+    okNow.onclick=function(){ var r=RNOW[rnKey(j)]; if(r) r.skip=true; paintMis(); };
     ok.onclick=function(){
+      if(held()) return;
       if(nf.ambig()){ toast("ชื่องานที่พิมพ์คล้ายหลายชื่อในสมุด (ต่างกันแค่ช่องว่าง) — เลือกจากรายการแทน", 5000); return; }
       var m=mSel.value, per=(m!=="เที่ยว");
       var v=parseFloat(pin.value);
@@ -6218,7 +6309,16 @@ function renderWait(){
       form.appendChild(wbx);
       calc();
     }
-    form.appendChild(rvc.box); form.appendChild(pw); form.appendChild(ok); form.appendChild(sug); form.appendChild(tot);
+    form.appendChild(rvc.box); form.appendChild(pw); form.appendChild(ok); form.appendChild(okNow); form.appendChild(sug); form.appendChild(tot);
+    var draft=function(){ c.setAttribute("data-draft", Date.now()); };
+    form.addEventListener("input", draft); form.addEventListener("change", draft);
+    form.addEventListener("click", function(ev){ if(ev.target.closest && ev.target.closest("[data-rvpick],[data-rvuse]")) draft(); }, true);
+    /* ระยะถนนมาถึง → อัปเดตในการ์ดเดิม ไม่วาดใหม่ทั้งหน้า (ของที่กรอกค้างไม่หาย) */
+    RNOW_CARD[j.id]={el:c, paint:function(){
+      var k=c.querySelector("[data-wkm]"); if(k) k.textContent=kmText(j);
+      if(rvc.state().noroad) asType(function(){ rvc.apply(nf.get(), c.hasAttribute("data-draft")); });
+      paintMis();
+    }};
     paintMis();
     c.appendChild(form); host.appendChild(c);
   });

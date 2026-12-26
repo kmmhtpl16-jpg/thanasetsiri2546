@@ -14,7 +14,8 @@ import { CONFIG_COMMANDS } from '../../_lib/rc-config.js';
 import { MATCH_COMMANDS } from '../../_lib/rc-match.js';
 import { PUSH_COMMANDS, pushKick } from '../../_lib/rc-push.js';
 import { AI_COMMANDS } from '../../_lib/rc-ai.js';   // 15 ธ.ค. 69 ขั้น 3 AI อ่านรูป: ai-info / ai-set / photo-ai-ok
-const COMMANDS = Object.assign(Object.create(null), JOB_COMMANDS, FUEL_COMMANDS, ADMIN_COMMANDS, USER_COMMANDS, PHOTO_COMMANDS, CONFIG_COMMANDS, MATCH_COMMANDS, PUSH_COMMANDS, AI_COMMANDS, ADJ_COMMANDS, CARRY_COMMANDS);
+import { ROAD_COMMANDS, roadNow } from '../../_lib/rc-road-now.js';   // 26 ธ.ค. 69 คิดระยะถนนทันทีหลังแก้พิกัด
+const COMMANDS = Object.assign(Object.create(null), JOB_COMMANDS, FUEL_COMMANDS, ADMIN_COMMANDS, USER_COMMANDS, PHOTO_COMMANDS, CONFIG_COMMANDS, MATCH_COMMANDS, PUSH_COMMANDS, AI_COMMANDS, ADJ_COMMANDS, CARRY_COMMANDS, ROAD_COMMANDS);
 
 const STATUS = { frozen: 423, odo: 409, auth: 401, session: 401, inactive: 403, forbidden: 403, origin: 403, method: 405, not_found: 404, conflict: 409, op_conflict: 409, dup_active: 409, need_ack: 409, state: 409, limit: 409, retry: 503 };
 
@@ -93,6 +94,8 @@ export async function onRequestPost(context) {
         else result.revoke_pending = true;
       }
     }
+    // ระยะถนน: ถามบริการแผนที่นอกธุรกรรม · ล้ม = ตัวตั้งเวลาทำต่อ
+    if (cmd.after === 'road_now' && result && typeof result.job_id === 'string') { let rn; try { rn = await roadNow(env, result.job_id); } catch (e) { rn = { road: 'fail' }; } return json(Object.assign({ ok: true, job_id: result.job_id }, rn), 200); }
     const waits = [];   // งานหลัง commit ที่ต้องเสร็จก่อนออกหมายเลขงาน
     // หลัง commit: เด้งเตือนทันที (คิวอยู่ในฐานแล้ว · ล้ม = cron ส่งแทน) · ไม่ส่ง id ภายในกลับไปที่เครื่อง
     if (cmd.after === 'push_kick' && result && Array.isArray(result.push_ids)) {

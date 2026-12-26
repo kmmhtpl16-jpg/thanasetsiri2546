@@ -218,6 +218,20 @@ textarea{min-height:58px; resize:vertical}
 .rvbox .rvl{display:flex; justify-content:space-between; gap:10px; font-size:15px; padding:2px 0}
 .rvbox .rvl b{font-family:'IBM Plex Mono',monospace}
 .rvbox.q{background:var(--warn-soft); border-color:transparent}
+.rvk{display:flex; flex-wrap:wrap; gap:6px; margin-top:8px}
+.rvk button{background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:10px; min-height:52px; padding:5px 9px; font:inherit; font-size:14px; line-height:1.4; white-space:nowrap; cursor:pointer}
+.rvk button b{display:block; font-size:16px}
+.rvk button.on{background:var(--accent); border-color:var(--accent); color:#fff}
+.rvk button.pick{outline:3px solid var(--ink); outline-offset:1px}
+.rvmore{display:none; width:100%; background:none; border:0; color:var(--accent); font:inherit; font-weight:600; padding:12px 0 4px; min-height:44px; cursor:pointer}
+.oknow{background:none; border:0; font:inherit; font-size:14px; color:var(--ink2); text-decoration:underline; padding:12px 6px; min-height:44px; cursor:pointer}
+@media(max-width:640px){
+  .rvk{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px}
+  .rvk button{padding:5px 2px}
+  .rvk:not(.open) button.far{display:none}
+  .rvmore{display:block}
+  .okwide{width:100%}
+}
 .rvrow{display:flex; gap:6px; align-items:center; flex-wrap:nowrap}
 .rvrow input{width:72px; min-width:0; flex:0 0 72px}
 .rvrow select{flex:1 1 auto; min-width:0; width:auto}
