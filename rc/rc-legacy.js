@@ -5483,7 +5483,7 @@ function pvmAdj(r){
   var L=r&&Array.isArray(r.adjusts)?r.adjusts:[];
   if(!L.length) return "";
   return '<div class="wdcard"><div class="wd-h">± ปรับยอดตอนจ่าย<span class="r">'+adjB(r.adjustSt||0)+'</span></div>'+L.map(function(x){
-    return '<div class="wd-r"><div class="wd-d">'+esc(adjText({amount_st:x.st, no:x.no, d:x.d, reason:x.reason}))+'</div><span class="wd-a">'+adjB(x.st)+'</span></div>'; }).join("")+'</div>';
+    return '<div class="wd-r"><div class="wd-d">'+esc(adjText({amount_st:x.st, no:x.no, d:x.d, reason:x.reason, k:x.k}))+'</div><span class="wd-a">'+adjB(x.st)+'</span></div>'; }).join("")+'</div>';
 }
 function pvmMine(m, list){
   var g=PVM.gen, r=PVM.earn[m], wait=list.filter(function(j){ return !j.priced; }).length, days=uniqDays(list), h="";
@@ -5503,7 +5503,7 @@ function pvmMine(m, list){
     if(w && w.linked){
       var st=pvmWdSum(w), n=(w.advanceN||0)+(w.settleN||0);
       h+=tile("เบิกแล้ว", pvmSt(st), n?n+" ครั้ง · ดูรายการด้านล่าง":"ยังไม่ได้เบิกเดือนนี้")+
-         '<div class="tile wdleft"><div class="k">เหลือรับ (ประมาณ)</div><div class="v">'+pvmSt((r.totalSt||0)-st)+'</div><div class="s">รวมรับ − เบิก · ก่อนหักอื่น ๆ</div></div>';
+         '<div class="tile wdleft"><div class="k">เหลือรับ (ประมาณ)</div><div class="v">'+(r.carriedTo?"0":pvmSt((r.totalSt||0)-st))+'</div><div class="s">'+(r.carriedTo?'ยกไปรวมรอบ '+esc(fmtMonth(r.carriedTo))+' แล้ว':'รวมรับ − เบิก · ก่อนหักอื่น ๆ')+'</div></div>';
     } else h+=tile("ยอดเบิก", "–", w && w.linked===false?"ยังไม่ได้จับคู่ชื่อกับหน้าเงินเดือน (แจ้งเจ้าของ)":"ดูไม่ได้ตอนนี้ ลองใหม่ภายหลัง");
   }
   $("myTiles").innerHTML=h;
@@ -5551,12 +5551,12 @@ function pvmSlips(ids, b){
 function pvmYear(){
   var g=PVM.gen, y=today().slice(0,4), cur=ym(today()), months=[], miss=[];
   for(var i=1;i<=12;i++){ var mk=y+"-"+pad(i); if(mk>cur) break; months.push(mk); }
-  var fee=0, allow=0, jobs=0, nights=0, km=0, worked=0, wd=0, known=false, gap=false, adj=0;
+  var fee=0, allow=0, jobs=0, nights=0, km=0, worked=0, wd=0, known=false, gap=false, adj=0, carry=0;
   var h='<thead><tr><th>เดือน</th><th class="r">งาน</th><th class="r">ค่าเที่ยว</th><th class="r">เบี้ยเลี้ยง</th><th class="r">รวมรับ</th><th class="r">เบิก</th></tr></thead><tbody>';
   months.forEach(function(mk){
     var r=PVM.earn[mk], ok=!!(r&&r.ok), any=ok && ((r.jobCount||0)>0 || (r.totalSt||0)!==0 || !!(r.adjusts&&r.adjusts.length));
     if(!r) miss.push(mk);
-    if(any){ if((r.jobCount||0)>0 || (r.totalSt||0)-(r.adjustSt||0)>0) worked++; adj+=(r.adjustSt||0); fee+=(r.jobPaySt||0); allow+=pvmAllow(r); jobs+=(r.jobCount||0); }
+    if(any){ if((r.jobCount||0)>0 || (r.totalSt||0)-(r.adjustSt||0)>0) worked++; var ca=(r.adjusts||[]).reduce(function(s,x){ return s+(x.k==="carry"?x.st:0); },0); carry+=ca; adj+=(r.adjustSt||0)-ca; fee+=(r.jobPaySt||0); allow+=pvmAllow(r); jobs+=(r.jobCount||0); }
     var L=DB.job.filter(function(j){ return j.emp===me.id && ym(j.date)===mk && j.status==="done" && j.priced; });
     nights+=sum(L,"nights"); km+=sum(L,"km");
     var dash=ok?"–":(r&&!r._p?"!":"…"), w=ok&&r.wd&&r.wd.linked?r.wd:null, st=w?pvmWdSum(w):0;
@@ -5570,7 +5570,7 @@ function pvmYear(){
   if(known && gap) h='<caption style="caption-side:bottom; text-align:left; padding:8px; font-size:12px; color:var(--ink3)">* ยอดเบิกรวมยังไม่ครบ บางเดือนดูไม่ได้ตอนนี้</caption>'+h;
   var be=parseInt(y,10)+543;
   $("yearLabel").textContent=be; $("foldYearSub").textContent="รวมรับ "+pvmSt(fee+allow+adj); $("yearTable").innerHTML=h;
-  $("yearTiles").innerHTML=tile("รวมรับทั้งปี", pvmSt(fee+allow+adj), "ค่าเที่ยว + เบี้ยเลี้ยง"+(adj?" · ปรับยอด "+adjB(adj):"")+" ปี "+be, true)+
+  $("yearTiles").innerHTML=tile("รวมรับทั้งปี", pvmSt(fee+allow+adj), "ค่าเที่ยว + เบี้ยเลี้ยง"+(adj?" · ปรับยอด "+adjB(adj):"")+(carry?" · ไม่นับยอดยกข้ามเดือนซ้ำ":"")+" ปี "+be, true)+
     tile("ค่าเที่ยวทั้งปี", pvmSt(fee), jobs+" งาน"+(nights?" · ค้าง "+nights+" คืน":""))+
     tile("เบี้ยเลี้ยงทั้งปี", pvmSt(allow), worked+" เดือนที่มีงาน")+tile("ระยะทางทั้งปี", km.toFixed(0), "กิโลเมตร");
   if(!miss.length || PVM.yr) return;
@@ -6388,7 +6388,7 @@ function adjGet(force){
 }
 function adjYm(m){ return TH_MS[parseInt(m.slice(5),10)-1]+" "+String(parseInt(m,10)+543).slice(-2); }
 function adjB(st){ return (st<0?"−":"+")+baht(Math.abs(st)/100); }
-function adjText(x){ return (x.amount_st<0?"ปรับลด":"ปรับเพิ่ม")+(x.no?" งาน "+x.no:"")+(x.d?" ("+fmtDate(x.d).slice(0,5)+")":"")+" "+x.reason; }
+function adjText(x){ if(x.k==="carry") return x.reason; return (x.amount_st<0?"ปรับลด":"ปรับเพิ่ม")+(x.no?" งาน "+x.no:"")+(x.d?" ("+fmtDate(x.d).slice(0,5)+")":"")+" "+x.reason; }
 /* รายการที่นับเงินของคนนี้ในรอบนี้ · ok=false = ยังไม่รู้ (ห้ามถือว่าไม่มี) */
 function adjSum(empId, m){
   if(m<ADJ_FROM) return {ok:true, st:0, items:[]};
@@ -6536,7 +6536,7 @@ function adjMonth(m){
     pan.className="jobedit hidden";
     var shut=function(){ pan.classList.add("hidden"); pan.innerHTML=""; };
     if(ow && x.on && !c){
-      add("แก้ไข", function(){ if(!pan.classList.contains("hidden") && pan.dataset.k==="adj"){ shut(); return; } pan.dataset.k="adj"; pan.classList.remove("hidden"); adjForm(pan,{item:x, done:shut}); });
+      if(x.k!=="carry") add("แก้ไข", function(){ if(!pan.classList.contains("hidden") && pan.dataset.k==="adj"){ shut(); return; } pan.dataset.k="adj"; pan.classList.remove("hidden"); adjForm(pan,{item:x, done:shut}); });
       add("ยกเลิก", function(){ if(!pan.classList.contains("hidden") && pan.dataset.k==="cut"){ shut(); return; } pan.dataset.k="cut"; pan.classList.remove("hidden"); adjCut(pan,x,shut); });
     }
     r.appendChild(pan); box.appendChild(r);
@@ -6547,8 +6547,77 @@ function adjMonth(m){
     var sh=function(){ ap.classList.add("hidden"); ap.innerHTML=""; };
     ab.onclick=function(){ if(!ap.classList.contains("hidden")){ sh(); return; } ap.dataset.k="adj"; ap.classList.remove("hidden"); adjForm(ap,{done:sh}); };
     f.appendChild(ab); f.appendChild(ap); box.appendChild(f);
+    carryBox(m);
   }
 }
+/* =============== ยกยอดงวด — ค่าแรงช่วงหลังวันที่ดึงยอดถึงสิ้นเดือน ไปรวมรอบถัดไป (26 ธ.ค. 69 · คุณหลิงเลือก "ระบบคิดให้ เจ้าของกดยืนยัน") ===============
+   ตัวเลขคิดที่ตัวกลางทั้งหมด (carry-plan) · ตอนยืนยันส่งยอดที่เห็นไปเทียบ ไม่เท่า = ไม่บันทึก · ยืนยันแล้วเป็นรายการในรอบนั้น ยกเลิกได้จนกว่าจะปิดงวด */
+var CARRY={from:"", d:null, err:"", p:null, pick:{}};
+function carryLoad(from){
+  if(CARRY.p && CARRY.from===from) return CARRY.p;
+  CARRY.from=from; CARRY.d=null; CARRY.err=""; CARRY.pick={};
+  var p=CARRY.p=RC.read("carry-plan",{from:from}).then(function(r){ return r; }, function(){ return null; }).then(function(r){
+    if(CARRY.p!==p) return;
+    CARRY.p=null;
+    if(r && r.ok && Array.isArray(r.rows) && r.from===from) CARRY.d=r; else CARRY.err=(r&&r.error)||"โหลดไม่ได้";
+    if(tab==="month") adjMonth($("monPick").value||ym(today()));
+  });
+  return p;
+}
+function carryBox(m){
+  var host=$("monAdj"), from=ymPrev(m);
+  if(!isOwner(me) || from<ADJ_FROM || m>ym(today()) || !ADJ.d) return;
+  var box=document.createElement("div"); box.className="wdcard"; box.id="carryBox"; host.appendChild(box);
+  var mine=CARRY.from===from;
+  box.innerHTML='<div class="wd-h">↪ ยกยอดจาก '+esc(adjYm(from))+'</div>';
+  var note=function(t){ var n=document.createElement("div"); n.className="wd-r"; n.innerHTML='<div class="wd-d hint">'+t+'</div>'; box.appendChild(n); return n; };
+  var btn=function(t){ var f=document.createElement("div"), b=document.createElement("button"); f.className="wd-f"; b.type="button"; b.className="btn sm"; b.textContent=t; b.onclick=function(){ b.disabled=true; carryLoad(from); adjMonth(m); }; f.appendChild(b); box.appendChild(f); };
+  if(mine && CARRY.p){ note("กำลังคิดยอด…"); return; }
+  if(mine && CARRY.err){ note("⚠️ คิดยอดไม่ได้ ("+esc(CARRY.err)+")"); btn("ลองใหม่"); return; }
+  if(!mine || !CARRY.d){ note("ค่าแรงหลังวันที่ดึงยอดปิดงวด ถึงสิ้นเดือน ที่ยังไม่ได้จ่าย — ระบบคิดให้ แล้วกดยืนยันทีละคน"); btn("คิดยอดที่ต้องยกมา"); return; }
+  var d=CARRY.d;
+  if(!d.closed){ note("ยังไม่ได้ปิดงวด "+esc(adjYm(from))+" ในหน้าเงินเดือน จึงยังยกยอดไม่ได้"); btn("คิดยอดใหม่"); return; }
+  if(!d.rows.length) note("ไม่มีคนขับที่จับคู่กับหน้าเงินเดือน");
+  d.rows.forEach(function(r){ carryRow(box, d, r, m); });
+  btn("คิดยอดใหม่");
+}
+function carryRow(box, d, r, m){
+  var el=document.createElement("div"), h="", line=function(k,v,b){ return '<div style="display:flex; justify-content:space-between; gap:12px'+(b?'; font-weight:600; border-top:1px solid var(--line); margin-top:4px; padding-top:4px':'')+'"><span>'+esc(k)+'</span><span class="num">'+v+'</span></div>'; };
+  el.className="wd-r"; el.setAttribute("data-carry", r.emp);
+  var mon=adjYm(d.from), pick=CARRY.pick[r.emp], need=!!(!r.bad && r.diffSt && !r.done), wd=r.done?r.done.withDiff:(need?pick:true), st=r.bad?0:(wd===false?r.st-r.diffSt:r.st), day=r.upTo?parseInt(r.upTo.slice(8),10):0;
+  h='<div class="wd-d" style="width:100%"><b>'+esc(r.name)+'</b>';
+  if(r.bad) h+='<div class="hint">⚠️ '+esc(r.bad)+'</div>'+(r.done?'<div class="hint">ยืนยันไว้แล้ว '+adjB(r.done.st)+' รอบ '+esc(adjYm(r.done.ym))+'</div>':'');
+  else{
+    h+=line("ยอด "+mon+" ทั้งเดือน", baht(r.fullSt/100))+line("หัก ยอดถึงวันที่ "+day+" ที่ดึงไว้ตอนปิดงวด", "−"+baht(r.pulledSt/100))+
+      (r.advSt?line("หัก เบิกที่ยังไม่ได้หักในงวด "+mon, "−"+baht(r.advSt/100)):"")+
+      (wd===false?line("ไม่รวมส่วนที่แก้ภายหลังของวันที่ 1–"+day, adjB(-r.diffSt)):"")+
+      line("ยกมาจาก "+mon, need&&pick===undefined?"เลือกก่อน":(st<0?"−":"")+baht(Math.abs(st)/100), true);
+    if(need) h+='<div style="background:var(--warn-soft); border:1px solid var(--warn); border-radius:10px; padding:10px 12px; margin-top:8px">⚠️ งานหรือวันลาของวันที่ 1–'+day+' ถูกแก้หลังดึงยอด ทำให้ยอดช่วงนั้นเปลี่ยน '+adjB(r.diffSt)+' บาท<div class="chips" style="margin-top:8px"><button type="button" class="chip" data-w="1" aria-pressed="'+(pick===true)+'">ยังไม่ได้จ่าย/หัก รวมด้วย</button><button type="button" class="chip" data-w="0" aria-pressed="'+(pick===false)+'">จัดการด้วยมือแล้ว ไม่รวม</button></div></div>';
+    if(r.handSt) h+='<div class="hint">ตอนปิดงวดแก้ยอดด้วยมือ '+adjB(r.handSt)+' บาท — ไม่ถูกคืนกลับในยอดยก</div>';
+    if(!r.active) h+='<div class="hint">⚠️ คนนี้ไม่อยู่ในรายชื่อจ่ายของหน้าเงินเดือนแล้ว ยกไปก็จะไม่ถูกจ่าย</div>';
+    if(st<0 && !r.done) h+='<div class="hint">⚠️ เบิกเกินค่าแรง จะกลายเป็นยอดหักในรอบ '+esc(d.to?adjYm(d.to):"ถัดไป")+'</div>';
+    if(r.done) h+='<div class="hint">'+(r.done.st===st?'✅ ยืนยันแล้ว รวมในรอบ '+esc(adjYm(r.done.ym)):'⚠️ ยืนยันไว้ '+adjB(r.done.st)+' แต่ตอนนี้คิดได้ '+adjB(st)+' — ถ้าจะใช้ยอดใหม่ ให้ยกเลิกรายการยกยอดแล้วยืนยันอีกครั้ง')+'</div>';
+  }
+  h+='</div>'; el.innerHTML=h; box.appendChild(el);
+  el.querySelectorAll("[data-w]").forEach(function(b){ b.onclick=function(){ CARRY.pick[r.emp]=b.dataset.w==="1"; adjMonth(m); }; });
+  if(r.bad || r.done) return;
+  var ok=document.createElement("button"); ok.type="button"; ok.className="btn sm primary"; ok.style.marginTop="8px";
+  if(!d.to){ ok.textContent="ไม่มีรอบจ่ายที่เปิดอยู่"; ok.disabled=true; }
+  else if(need&&pick===undefined){ ok.textContent="ยืนยันยกยอด"; ok.disabled=true; }
+  else{ ok.textContent=st?"ยืนยันยก "+adjB(st)+" ไปรอบ "+adjYm(d.to):"ยืนยันว่าไม่มียอดต้องยก";
+    ok.onclick=function(){
+      if(busyGuard()) return;
+      ok.disabled=true;
+      var b={from:d.from, to:d.to, emp_id:r.emp, amount_st:st}; if(need) b.with_diff=pick;
+      lgCmd("carry-add", b, "ยกยอดงวด").then(function(){ toast("ยกยอด "+r.name+" "+adjB(st)+" บาทแล้ว"); }, function(e){ toast("ยังไม่ได้ยกยอด — "+((e&&e.message)||"ลองใหม่"),5000); })
+        .then(function(){ carryLoad(d.from); return adjGet(true); });
+    };
+  }
+  el.querySelector(".wd-d").appendChild(ok);
+}
+function ymPrev(m){ var k=parseInt(m,10)*12+parseInt(m.slice(5),10)-2; return Math.floor(k/12)+"-"+("0"+(k%12+1)).slice(-2); }
+/* ยอดที่ยกออกไปรอบอื่นแล้ว (ใช้ในใบสรุปของเดือนต้นทาง) */
+function carryOut(empId, m){ return ADJ.d ? ADJ.d.items.filter(function(x){ return x.on && x.k==="carry" && x.cf===m && x.emp_id===empId; })[0] : null; }
 function adjCut(pan, x, shut){
   pan.innerHTML='<div class="stack" style="gap:8px"><label class="f">ยกเลิกเพราะอะไร<input type="text" maxlength="200" data-a="why"></label><div class="hint" data-a="warn"></div><div class="row" style="gap:8px"><button type="button" class="btn primary" data-a="ok">ยืนยันยกเลิกรายการ</button><button type="button" class="btn ghost" data-a="x">ปิด</button></div></div>';
   var ok=pan.querySelector('[data-a="ok"]'), w=pan.querySelector('[data-a="why"]'), sure=false;
@@ -6559,7 +6628,7 @@ function adjCut(pan, x, shut){
     ok.disabled=true;
     (sure ? Promise.resolve([]) : adjWarns(x, null, x.emp_id, 0, x.ym)).then(function(W){   /* ถอนรายการเพิ่มเงินแล้วยอดติดลบ = เตือนก่อน */
       if(W.length){ sure=true; ok.disabled=false; ok.textContent="ยืนยัน ยกเลิกเลย"; pan.querySelector('[data-a="warn"]').innerHTML='⚠️ '+W.map(esc).join('<br>⚠️ '); return; }
-      return lgCmd("adj-cancel",{id:x.id, was:x.was, reason:w.value.trim()},"ยกเลิกปรับยอด").then(function(){ toast("ยกเลิกรายการแล้ว"); shut(); return adjGet(true); });
+      return lgCmd("adj-cancel",{id:x.id, was:x.was, reason:w.value.trim()},"ยกเลิกปรับยอด").then(function(){ toast("ยกเลิกรายการแล้ว"); shut(); if(x.k==="carry") CARRY.from=""; return adjGet(true); });
     })
       .catch(function(e){ ok.disabled=false; toast("ยังไม่ได้ยกเลิก — "+((e&&e.message)||"ลองใหม่"),5000); adjGet(true); });
   };
@@ -6584,7 +6653,7 @@ function slipSheet(e, m){
     stopTot+=stopsPay(j); stopN+=stopsOf(j).length;
     if(stopsOf(j).length){ stopJ++; if(!stopFlat(j)) stopOld++; }
   });
-  var AD=adjSum(e.id,m), fee=base+nightTot+stopTot+waitTot, net=fee+allow+AD.st/100;
+  var AD=adjSum(e.id,m), CO=carryOut(e.id,m), fee=base+nightTot+stopTot+waitTot, net=fee+allow+AD.st/100;
 
   var fuelBaht=0, fuelL=0;
   fuels.forEach(function(f){
@@ -6710,6 +6779,7 @@ function slipSheet(e, m){
         : 'เดือนนี้ไม่มีงานเลย จึงไม่คิดเบี้ยเลี้ยง')+'</span><span></span></div>' +
       AD.items.map(function(x){ return '<div class="sh-row"><span>'+esc(adjText(x))+'</span><b class="num">'+adjB(x.amount_st)+'</b></div>'; }).join('') +
       '<div class="sh-net"><span>รวมจ่ายสุทธิ</span><span class="num">'+baht(net)+' บาท</span></div>' +
+      (CO?'<div class="sh-row"><span>ในยอดนี้มีส่วนที่ยกไปจ่ายรอบ '+esc(fmtMonth(CO.ym))+'</span><b class="num">'+(CO.amount_st<0?"−":"")+baht(Math.abs(CO.amount_st)/100)+'</b></div>':'') +
     '</div>' +
     '<div class="sh-fuel"><b>ค่าน้ำมันที่เติมเดือนนี้ '+baht(fuelBaht)+' บาท</b>' +
       (fuelL?' ('+fuelL.toFixed(1)+' ลิตร)':'') + ' · '+fuels.length+' ครั้ง — บริษัทเป็นผู้ออก <b>ไม่รวมในยอดจ่าย</b>ด้านบน</div>' +

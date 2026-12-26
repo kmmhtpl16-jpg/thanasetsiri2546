@@ -2500,7 +2500,8 @@ async function prWdDelete(id){
   const nm = emp.nickname || w.empName || w.empId || '';
   if (!(await uiConfirm('ลบรายการเบิก ' + nm + ' ' + fmtBaht(w.amount) + ' ฿ (' + (w.date||'') + ') ?\nลบแล้วกู้คืนไม่ได้'))) return;
   try {
-    await prDb().collection('withdrawals').doc(id).delete();
+    const ref = prDb().collection('withdrawals').doc(id);
+    await prCarryWrite(w.empId, w.month, tx => tx ? tx.delete(ref) : ref.delete());
     prWithdrawals = prWithdrawals.filter(x => x.fsId !== id);
     toast('🗑️ ลบรายการเบิกแล้ว');
     tgNotify('🗑️ ยกเลิกรายการเบิก\n• ' + nm + ' ' + fmtBaht(w.amount) + ' ฿ (วันที่ ' + (w.date||'-') + ')\nลบโดย ' + String(curEmail||'').replace('@sand.local',''));
@@ -2529,7 +2530,8 @@ async function prWdUpdateAmount(id, newAmt, skipConfirm){
   const by = String(typeof curEmail!=='undefined' ? curEmail : 'admin');
   const log = (Array.isArray(w.editLog) ? w.editLog : []).concat([{ from: old, to: newAmt, at: new Date().toISOString(), by: by }]);
   try {
-    await prDb().collection('withdrawals').doc(id).update({ amount: newAmt, isOverdrawn: over, editedAt: new Date().toISOString(), editedBy: by, editLog: log });
+    const ref = prDb().collection('withdrawals').doc(id), upd = { amount: newAmt, isOverdrawn: over, editedAt: new Date().toISOString(), editedBy: by, editLog: log };
+    await prCarryWrite(w.empId, w.month, tx => tx ? tx.update(ref, upd) : ref.update(upd));
   } catch (e) { toast('❌ แก้ไม่สำเร็จ: ' + e.message); return false; }
   w.amount = newAmt; w.isOverdrawn = over; w.editLog = log;
   const diff = newAmt - old;
@@ -3016,10 +3018,22 @@ async function prSaveEmployee(emp) {
   else { prEmployees.push(emp); prSortEmployees(); }
 }
 
+// ยกยอดงวด (26 ธ.ค. 69): ยอดคงเหลือของเดือนนี้ถูกยกไปเดือนถัดไปแล้ว = ห้ามเพิ่ม/แก้/ลบเบิกของเดือนนี้ (จะไม่ถูกหัก หรือหักผิด) · รายชื่ออยู่ที่ settlements/rcadj__{เดือน}.carry
+function prCarryTo(d, emp){ return (d && d.carry && emp && emp.rcEmpId && d.carry[emp.rcEmpId]) || ''; }
+// ตรวจและเขียนในธุรกรรมเดียว (คนที่จับคู่แอปค่าเที่ยว) → กดยกยอดพร้อมกันจากอีกเครื่องก็ไม่หลุด · put(w): w = ธุรกรรม หรือ null = เขียนตรงแบบเดิม
+async function prCarryWrite(empId, ym, put){
+  const emp = prEmployees.find(e => e.id === empId);
+  if (!emp || !prIsTrip(emp) || !emp.rcEmpId || !ym) return put(null);
+  await prDb().runTransaction(async tx => {
+    const s = await tx.get(prDb().collection('settlements').doc('rcadj__' + ym)), to = prCarryTo(s.exists ? s.data() : null, emp);
+    if (to) throw new Error('ยอดเดือน ' + ym + ' ของ ' + emp.nickname + ' ถูกยกไปรวมเดือน ' + to + ' แล้ว — ลงเบิกเป็นเดือน ' + to + ' หรือยกเลิกรายการยกยอดในแอปค่าเที่ยวก่อน');
+    put(tx);
+  });
+}
 async function prSaveWithdrawal(wdData) {
   const ref = prDb().collection('withdrawals').doc();
   const data = { ...wdData, fsId: ref.id, createdAt: new Date().toISOString() };
-  await ref.set(data);
+  await prCarryWrite(data.empId, data.month, tx => tx ? tx.set(ref, data) : ref.set(data));
   prWithdrawals.push(data);
   return data;
 }
@@ -3088,18 +3102,20 @@ function _rcEarnParse(d, ym, upTo){
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   // ปรับยอดตอนจ่าย (26 ธ.ค. 69): ผลรวมรายการต้องเท่ายอดปรับ
   const okAdj = x => typeof x.adjust === 'number' && Number.isFinite(x.adjust) && Array.isArray(x.adjusts) && x.adjusts.length <= 60
-    && x.adjusts.every(a => a && Number.isSafeInteger(a.st) && a.st !== 0 && typeof a.reason === 'string' && (a.no == null || typeof a.no === 'string') && (a.d == null || /^\d{4}-\d{2}-\d{2}$/.test(a.d)))
+    && x.adjusts.every(a => a && Number.isSafeInteger(a.st) && (a.st !== 0 || a.k === 'carry') && typeof a.reason === 'string' && (a.no == null || typeof a.no === 'string') && (a.d == null || /^\d{4}-\d{2}-\d{2}$/.test(a.d)))
     && Math.abs(x.adjusts.reduce((s, a) => s + a.st, 0) / 100 - x.adjust) < 0.005;
   if (!Number.isSafeInteger(d.adjVer) || d.adjVer < 0) return { ok: false, error: 'หน้าแอปรุ่งชัยเป็นรุ่นเก่า — ปิดหน้าต่างนั้น รีเฟรชแล้วกดดึงใหม่' };
+  const cs = d.carryStale;
+  if (cs == null ? d.drivers.some(x => x && Array.isArray(x.adjusts) && x.adjusts.some(a => a && a.k === 'carry')) : !(Array.isArray(cs) && cs.every(x => typeof x === 'string'))) return { ok: false, error: 'หน้าแอปรุ่งชัยเป็นรุ่นเก่า — ปิดหน้าต่างนั้น รีเฟรชแล้วกดดึงใหม่' };
   const okRow = x => x && typeof x === 'object' && typeof x.rcEmpId === 'string' && UUID.test(x.rcEmpId) && typeof x.name === 'string'
     && (x.nickname == null || typeof x.nickname === 'string') && ['jobPay', 'jobCount', 'allowance', 'leaveDays', 'deduct'].every(k => n0(x[k]))
     && okAdj(x) && typeof x.total === 'number' && Number.isFinite(x.total) && x.total - x.adjust >= -0.005;   // ยอดรวมติดลบได้เฉพาะจากรายการปรับยอด
   if (!d.drivers.every(okRow) || new Set(d.drivers.map(x => x.rcEmpId)).size !== d.drivers.length) return { ok: false, error: 'ยอดจากรุ่งชัยผิดรูป — ไม่ใช้ยอดชุดนี้ (แจ้งห้อง Code)' };
   const drivers = d.drivers.map(x => ({ rcEmpId: x.rcEmpId, name: x.name, nickname: x.nickname == null ? '' : x.nickname,
     jobPay: x.jobPay, jobCount: x.jobCount, allowance: x.allowance, leaveDays: x.leaveDays, deduct: x.deduct, adjust: x.adjust,
-    adjusts: x.adjusts.map(a => ({ st: a.st, no: a.no || '', d: a.d || '', reason: a.reason.slice(0, 200) })), total: x.total }));   // ยอดย่อยใช้แสดงเท่านั้น
+    adjusts: x.adjusts.map(a => ({ k: a.k === 'carry' ? 'carry' : '', st: a.st, no: a.no || '', d: a.d || '', reason: a.reason.slice(0, 200) })), total: x.total }));   // ยอดย่อยใช้แสดงเท่านั้น
   if (String(d.upTo || '') !== upTo) return { ok: false, error: 'ยอดจากรุ่งชัยไม่ตรงวันที่ที่ขอ — กดใหม่' };
-  return { ok: true, ym, upTo, asOf: String(d.asOf || ''), adjVer: d.adjVer, drivers };
+  return { ok: true, ym, upTo, asOf: String(d.asOf || ''), adjVer: d.adjVer, carryStale: cs || [], drivers };
 }
 // เปิดแอปรุ่งชัยขอยอด — ต้องเรียกจากการกดปุ่มโดยตรง (เบราว์เซอร์บล็อกหน้าต่างที่ไม่ได้มาจากการกด)
 let _rcEarnFlight = null;
@@ -3324,7 +3340,7 @@ function prTripPartLines(p, total){
   if (!p) return [];
   const L = ['ค่าเที่ยว ' + fmtBaht(p.jobPay) + ' (' + p.jobCount + ' งาน)', 'เบี้ยเลี้ยง ' + fmtBaht(p.allowance)];
   if (p.deduct || p.leaveDays) L.push('หักลา ' + p.leaveDays + ' วัน −' + fmtBaht(p.deduct));
-  (p.adjusts || []).forEach(a => L.push((a.st < 0 ? 'ปรับลด' : 'ปรับเพิ่ม') + (a.no ? ' งาน ' + a.no : '') + (a.d ? ' (' + isoToBE(a.d).slice(0, 5) + ')' : '') + ' ' + a.reason + ' ' + (a.st < 0 ? '−' : '+') + fmtBaht(Math.abs(a.st) / 100)));
+  (p.adjusts || []).forEach(a => L.push((a.k === 'carry' ? '' : a.st < 0 ? 'ปรับลด' : 'ปรับเพิ่ม') + (a.no ? ' งาน ' + a.no : '') + (a.d ? ' (' + isoToBE(a.d).slice(0, 5) + ')' : '') + (a.k === 'carry' ? '' : ' ') + a.reason + ' ' + (a.st < 0 ? '−' : '+') + fmtBaht(Math.abs(a.st) / 100)));
   const o = Math.round((total - (p.jobPay + p.allowance - p.deduct + (p.adjust || 0))) * 100) / 100;
   if (Math.abs(o) >= 1) L.push('ปรับยอดอื่น ' + (o > 0 ? '+' : '−') + fmtBaht(Math.abs(o)));
   return L;
@@ -3341,6 +3357,7 @@ async function prTripFetchRc(ym){
   // ห้ามมี await ก่อนบรรทัดนี้ — หน้าต่างต้องเปิดจากการกดปุ่มโดยตรง ไม่งั้นเบราว์เซอร์บล็อก
   const res = await rcFetchEarnings(ym, upTo, true);
   if (!res.ok || res.stale) { toast('❌ ' + (res.error || 'ดึงยอดรุ่งชัยไม่ได้')); return; }
+  if (res.carryStale.length) { toast('⚠️ ยังไม่ได้ใส่ยอด — ยอดยกจากเดือนก่อนของ ' + res.carryStale.join(', ') + ' ไม่ตรงแล้ว (งาน/วันลา/เบิกเดือนก่อนถูกแก้หลังยืนยัน) ยกเลิกรายการยกยอดในแอปค่าเที่ยว แล้วยืนยันใหม่ก่อน'); return; }
   const trips = prEmployees.filter(e => e.active && prIsTrip(e));
   const hit = [], miss = [];
   trips.forEach(e => {
@@ -4766,6 +4783,19 @@ async function renderCycleSummary(){
     ${settleBar}`;
 }
 
+// คนที่งวดก่อนปิดด้วยยอดไม่เต็มเดือน (เช่น ถึงวันที่ 25) แต่ยังไม่ได้ยืนยันยกยอดส่วนที่เหลือมา → ข้อความเตือน
+async function prCarryMiss(ym, trips){
+  const pm = ymAdd1(ym, -1), col = prDb().collection('settlements'), last = pm+'-'+String(daysInMonth(pm)).padStart(2,'0');
+  if(pm < '2026-12' || !(await col.doc(cycleKey(pm,'16-end')).get()).exists) return '';
+  const mk = await col.doc('rcadj__'+pm).get(), md = mk.exists ? mk.data() : null, miss = [];
+  for(const t of trips){
+    const s = await col.doc(prTripKey(pm, t.e.id)).get(), d = s.exists ? s.data() : null;
+    if(d && !(d.upTo && d.upTo >= last) && !prCarryTo(md, t.e)) miss.push(t.e.nickname+(d.upTo ? ' (ปิดถึง '+isoToBE(d.upTo)+')' : ' (ใส่ยอดเอง)'));
+  }
+  return miss.length ? '\n⚠️ ยังไม่ได้ยกยอดท้ายเดือน '+pm+' ของ '+miss.join(', ')+' — กดยกยอดก่อนที่แอปค่าเที่ยว หน้าสรุปสิ้นเดือน เลือกเดือน '+ym : '';
+}
+function ymAdd1(ym, n){ const k = (+ym.slice(0,4))*12 + (+ym.slice(5,7)) - 1 + n; return Math.floor(k/12)+'-'+String(k%12+1).padStart(2,'0'); }
+
 async function settleCycle(){
   if(curRole!=='admin'){ toast('❌ เฉพาะเจ้าของ/CFO เท่านั้นที่ปิดงวดได้'); return; }
   const ym = document.getElementById('cycMonth').value || currentYM();
@@ -4785,12 +4815,12 @@ async function settleCycle(){
   const adjRef = prDb().collection('settlements').doc('rcadj__'+ym), adjOfSnap = s=> s.exists ? (+s.data().ver||0) : 0;
   let adjVer0 = 0, adjNote = '';
   if(trips.length){
-    try{ adjVer0 = adjOfSnap(await adjRef.get()); }catch(e){ toast('❌ ตรวจรายการปรับยอดไม่ได้ — ยังไม่ได้ปิดงวด ลองใหม่'); return; }
+    try{ adjVer0 = adjOfSnap(await adjRef.get()); adjNote = await prCarryMiss(ym, trips); }catch(e){ toast('❌ ตรวจรายการปรับยอดไม่ได้ — ยังไม่ได้ปิดงวด ลองใหม่'); return; }
     const docs = trips.map(t=>({t, d: prSettlements[prTripKey(ym, t.e.id)]})).filter(x=> x.d);
     const old = docs.filter(x=> x.d.upTo && (+x.d.adjVer||0)!==adjVer0);
     if(old.length){ toast('⚠️ มีรายการปรับยอดในแอปค่าเที่ยวเปลี่ยนหลังดึงยอด ('+old.map(x=>x.t.e.nickname).join(', ')+') — กด “⚡ ดึงยอดจากรุ่งชัย” ใหม่ก่อนปิดงวด'); return; }
     const hand = adjVer0 ? docs.filter(x=> !x.d.upTo) : [];
-    if(hand.length) adjNote = '\n⚠️ '+hand.map(x=>x.t.e.nickname).join(', ')+' ใส่ยอดเอง — ตรวจว่ารวมรายการ “ปรับยอดตอนจ่าย” แล้ว';
+    if(hand.length) adjNote += '\n⚠️ '+hand.map(x=>x.t.e.nickname).join(', ')+' ใส่ยอดเอง — ตรวจว่ารวมรายการ “ปรับยอดตอนจ่าย” แล้ว';
   }
   const total = rows.reduce((s,r)=> s + r.pending, 0);
   if(typeof prLoadSlips==='function') await prLoadSlips(ym);   // เช็กชื่อในสลิปจากฐานล่าสุด (อีกเครื่องอาจติดชื่อไปแล้ว · Codex r1)
@@ -4816,7 +4846,7 @@ async function settleCycle(){
     }
     const doc = { ym, period, settledAt:new Date().toISOString(),
       settledBy: typeof curEmail!=='undefined'?curEmail:'admin',
-      total, count:rows.length, entries };
+      total, count:rows.length, entries, socialIds: trips.filter(t=> t.e.socialSecurity).map(t=> t.e.id) };   // socialIds = คนที่ถูกหัก ปกส. งวดนี้ (ใช้ตอนยกยอด)
     // ธุรกรรมเดียว: อีกเครื่องปิดไปแล้ว หรือยอดคนขับในฐานไม่ตรงกับยอดที่เพิ่งยืนยัน = ไม่บันทึกอะไรเลย (26 ธ.ค. 69)
     const sCol = prDb().collection('settlements'), cRef = sCol.doc(cycleKey(ym,period));
     await prDb().runTransaction(async tx=>{
@@ -4858,10 +4888,16 @@ async function unsettleCycle(){
   if(!(await uiConfirm(msg))) return;
   toast('⏳ กำลังยกเลิก...');
   try{
-    const batch = prDb().batch();
-    for(const w of settleWds){ if(w.fsId) batch.delete(prDb().collection('withdrawals').doc(w.fsId)); }
-    if(hasDoc) batch.delete(prDb().collection('settlements').doc(key));
-    await batch.commit();
+    await prDb().runTransaction(async tx=>{
+      const cur = await tx.get(prDb().collection('settlements').doc(key));   // งวดถูกปิด/ยกเลิกใหม่จากอีกเครื่องระหว่างนี้ = ไม่ลบ (กันลบใบปิดใหม่แต่รายการจ่ายใหม่ค้าง)
+      if(cur.exists!==!!hasDoc || (cur.exists && cur.data().settledAt!==(prSettlements[key]||{}).settledAt)) throw new Error('งวดนี้เพิ่งถูกเปลี่ยนจากอีกเครื่อง — ยังไม่ได้ยกเลิก เปิดหน้านี้ใหม่');
+      if(period==='16-end'){
+        const s = await tx.get(prDb().collection('settlements').doc('rcadj__'+ym)), c = (s.exists && s.data().carry) || {};
+        if(Object.keys(c).length) throw new Error('งวดนี้ยกยอดไปเดือนถัดไปแล้ว '+Object.keys(c).length+' คน — ยกเลิกรายการยกยอดในแอปค่าเที่ยว (สรุปสิ้นเดือน) ก่อน');
+      }
+      for(const w of settleWds){ if(w.fsId) tx.delete(prDb().collection('withdrawals').doc(w.fsId)); }
+      if(hasDoc) tx.delete(prDb().collection('settlements').doc(key));
+    });
     delete prSettlements[key];
     prWithdrawals = prWithdrawals.filter(w=> !(w.month===ym && w.period===period && w.kind==='settle'));
     await renderCycleSummary();

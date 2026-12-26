@@ -7,7 +7,8 @@ import { Reject, tGet, tQuery, wSet, wLog, stableJson } from './rc-store.js';
 import { isStaff, isOwner } from './rc-auth.js';
 import { bkkDate, addDays, validDate, str, CFG_PATHS, recalcDays, validRates } from './rc-jobs.js';
 import { thaMyWithdrawals, thaMySlip } from './rc-wd.js';
-import { adjRows, adjVer, adjPub } from './rc-adj.js';
+import { adjRows, adjVer, adjPub, adjVerPath } from './rc-adj.js';
+import { carryStale } from './rc-carry.js';   // อ้างกันสองทาง (ใช้ตอนเรียกเท่านั้น)
 
 // ปฏิทิน/วันลา: เอกสารมีอยู่ = ทุกช่องต้องถูกรูปครบทุกสมาชิก (ผิด = ปฏิเสธ ไม่ข้ามเงียบ ๆ เพราะกระทบวันลา = เงิน)
 function calOf(doc) {
@@ -158,7 +159,7 @@ ADMIN_COMMANDS['my-earnings'] = {
       return v;
     });
     const e = ctx.actor;   // ข้อมูลพนักงานปัจจุบันจากการตรวจบัตร (checkActor)
-    const ed = (await tGet(ctx.env, ctx.tx, ['rc_employees/' + me]))['rc_employees/' + me] || {};
+    const eds = await tGet(ctx.env, ctx.tx, ['rc_employees/' + me, adjVerPath(b.ym)]), ed = eds['rc_employees/' + me] || {}, mk = eds[adjVerPath(b.ym)];
     const emps = [{ id: me, name: ed.name || e.name || '', nickname: ed.nickname ?? null, role: 'driver', active: ed.status === 'active', start_date: ed.start_date || null }];
     // ปฏิทิน/วันลา: กรองเหลือรายการของผู้เรียกก่อนตรวจรูป (ข้อมูลคนอื่นผิดรูปจะไม่ทำให้ผู้เรียกรู้อะไร) · วันหยุดส่วนกลางตรวจเต็ม
     const calDoc = ctx.docs['rc_config/calendar'], absDoc = ctx.docs['rc_config/absences'];
@@ -175,7 +176,7 @@ ADMIN_COMMANDS['my-earnings'] = {
     // จำกัดเวลารวม 8 วิ: ช้า/ค้าง = ไม่โชว์ยอดเบิก แต่ยอดรายได้ต้องกลับไปเสมอ
     let wd = null, tmr = null;
     try { const dl = Date.now() + 7700; wd = await Promise.race([thaMyWithdrawals(ctx.env, me, b.ym, dl), new Promise(function (res, rej) { tmr = setTimeout(function () { rej(new Error('wd timeout')); }, 8e3); })]); } catch (err) { wd = null; } finally { if (tmr) clearTimeout(tmr); }
-    return { writes: [], result: { ym: b.ym, asOf: ctx.now, jobPaySt: x.job_pay_st, jobCount: x.job_count, allowanceSt: x.allowance_st, leaveDays: x.leave_days, deductSt: x.deduct_st, adjustSt: x.adjust_st, adjusts: x.adjusts.map(adjPub), totalSt: x.total_st, wd: wd } };
+    return { writes: [], result: { ym: b.ym, asOf: ctx.now, jobPaySt: x.job_pay_st, jobCount: x.job_count, allowanceSt: x.allowance_st, leaveDays: x.leave_days, deductSt: x.deduct_st, adjustSt: x.adjust_st, adjusts: x.adjusts.map(adjPub), carriedTo: (mk && mk.carry && mk.carry[me]) || null, totalSt: x.total_st, wd: wd } };
   }
 };
 
@@ -222,6 +223,30 @@ ADMIN_COMMANDS['view-wd-slip'] = {
   run: async function (ctx, b) { return ADMIN_COMMANDS['my-wd-slip'].run(await asDriver(ctx, b.emp), { id: b.id }); }
 };
 
+// ตัวคิดยอดทั้งเดือนของคนขับทุกคนจากงานดิบ (tha-earnings และยกยอดงวด rc-carry ใช้ตัวเดียวกัน) · run(upTo) คิดซ้ำได้หลายวันโดยไม่อ่านฐานใหม่
+export async function monthCalc(ctx, ym, raw) {
+  // ธงรถบริษัท (สิทธิ์เบี้ยเลี้ยง "ทำงาน") ใช้รายชื่อที่ตรึงในเอกสารวันของงานนั้น เหมือนตอนคิดราคา · วันที่มีงานแต่ไม่มีเอกสารวัน = ปฏิเสธ
+  const dayPaths = []; raw.forEach(function (x) { const p = 'rc_days/' + x.emp_id + '_' + x.job_date; if (dayPaths.indexOf(p) < 0) dayPaths.push(p); });
+  const dayDocs = dayPaths.length ? await tGet(ctx.env, ctx.tx, dayPaths) : {};
+  const trucksDay = []; const jobs = raw.map(function (d) {
+    const j = Object.assign({}, d); j.id = d._id;
+    const dd = dayDocs['rc_days/' + d.emp_id + '_' + d.job_date];
+    if (!dd || !validRates(dd.rates_st)) throw new Reject('state', 'งานวันที่ ' + d.job_date + ' ไม่มีค่าตั้งที่ตรึงหรือผิดรูป ติดต่อผู้ดูแล');   // ตรวจเข้มแบบเดียวกับตอนคิดราคา
+    const v = D.moneyView(j);
+    if (v.truck_id) { const tid = v.truck_id + '|' + d.job_date + '|' + d.emp_id; trucksDay.push({ id: tid, company: dd.rates_st.co.indexOf(v.truck_id) >= 0 }); v.truck_id = tid; }
+    return v;
+  });
+  const emps = (await tQuery(ctx.env, ctx.tx, 'rc_employees', { role: 'driver' }, 60)).map(function (e) { return { id: e._id, name: e.name, nickname: e.nickname ?? null, role: 'driver', active: e.status === 'active', start_date: e.start_date || null }; });
+  const cal = calOf(ctx.docs['rc_config/calendar']), absences = absOf(ctx.docs['rc_config/absences']);
+  const dayMarks = cal.holidays.map(function (d) { return { kind: 'holiday', d: d }; }).concat(cal.work.map(function (w) { return { kind: 'work', emp_id: w.emp_id, d: w.d }; }));
+  const settings = { allowance_per_month: ctx.cfg.settings.allowance_per_month, deduct_per_absent_day: ctx.cfg.settings.deduct_per_absent_day };
+  const adjusts = await adjRows(ctx, ym), today = bkkDate(ctx.nowMs);
+  return { run: function (upTo) {
+    try { return M.driverEarnings(ym, upTo || null, today, { jobs: jobs, employees: emps, trucks: trucksDay, dayMarks: dayMarks, absences: absences, settings: settings, adjusts: adjusts }); }
+    catch (e) { throw new Reject('field', e.message); }
+  } };
+}
+
 // ยอดรายได้คนขับ (แทน Edge Function tha-driver-earnings) — อ่านอย่างเดียว · เจ้าของเท่านั้น
 ADMIN_COMMANDS['tha-earnings'] = {
   readOnly: true,
@@ -238,27 +263,9 @@ ADMIN_COMMANDS['tha-earnings'] = {
     const m0 = b.ym + '-01', last = b.ym + '-' + String(M.daysInMonth(b.ym)).padStart(2, '0');
     const raw = [];
     for (let d = m0; d <= last; d = addDays(d, 1)) { (await tQuery(ctx.env, ctx.tx, 'rc_jobs', { job_date: d }, 200)).forEach(function (x) { raw.push(x); }); }
-    // ธงรถบริษัท (สิทธิ์เบี้ยเลี้ยง "ทำงาน") ใช้รายชื่อที่ตรึงในเอกสารวันของงานนั้น เหมือนตอนคิดราคา · วันที่มีงานแต่ไม่มีเอกสารวัน = ปฏิเสธ
-    const dayPaths = []; raw.forEach(function (x) { const p = 'rc_days/' + x.emp_id + '_' + x.job_date; if (dayPaths.indexOf(p) < 0) dayPaths.push(p); });
-    const dayDocs = dayPaths.length ? await tGet(ctx.env, ctx.tx, dayPaths) : {};
-    const trucksDay = []; const jobs = raw.map(function (d) {
-      const j = Object.assign({}, d); j.id = d._id;
-      const dd = dayDocs['rc_days/' + d.emp_id + '_' + d.job_date];
-      if (!dd || !validRates(dd.rates_st)) throw new Reject('state', 'งานวันที่ ' + d.job_date + ' ไม่มีค่าตั้งที่ตรึงหรือผิดรูป ติดต่อผู้ดูแล');   // ตรวจเข้มแบบเดียวกับตอนคิดราคา
-      const v = D.moneyView(j);
-      if (v.truck_id) { const tid = v.truck_id + '|' + d.job_date + '|' + d.emp_id; trucksDay.push({ id: tid, company: dd.rates_st.co.indexOf(v.truck_id) >= 0 }); v.truck_id = tid; }
-      return v;
-    });
-    const emps = (await tQuery(ctx.env, ctx.tx, 'rc_employees', { role: 'driver' }, 60)).map(function (e) { return { id: e._id, name: e.name, nickname: e.nickname ?? null, role: 'driver', active: e.status === 'active', start_date: e.start_date || null }; });
-    const cal = calOf(ctx.docs['rc_config/calendar']), absences = absOf(ctx.docs['rc_config/absences']);
-    const dayMarks = cal.holidays.map(function (d) { return { kind: 'holiday', d: d }; }).concat(cal.work.map(function (w) { return { kind: 'work', emp_id: w.emp_id, d: w.d }; }));
-    const settings = { allowance_per_month: ctx.cfg.settings.allowance_per_month, deduct_per_absent_day: ctx.cfg.settings.deduct_per_absent_day };
-    const adjusts = await adjRows(ctx, b.ym), ver = await adjVer(ctx, b.ym);
-    let out;
-    try { out = M.driverEarnings(b.ym, b.upTo || null, today, { jobs: jobs, employees: emps, trucks: trucksDay, dayMarks: dayMarks, absences: absences, settings: settings, adjusts: adjusts }); }
-    catch (e) { throw new Reject('field', e.message); }
+    const out = (await monthCalc(ctx, b.ym, raw)).run(b.upTo), ver = await adjVer(ctx, b.ym), stale = await carryStale(ctx, b.ym, out);
     // รูปแบบเดียวกับ Edge Function เดิม (หน้าเงินเดือนท่าทรายอ่านช่องเหล่านี้) · เงินเป็นบาท
-    return { writes: [], result: { ym: b.ym, upTo: b.upTo || (today < b.ym + '-' + String(M.daysInMonth(b.ym)).padStart(2, '0') ? today : b.ym + '-' + String(M.daysInMonth(b.ym)).padStart(2, '0')), asOf: ctx.now, adjVer: ver,
+    return { writes: [], result: { ym: b.ym, upTo: b.upTo || (today < b.ym + '-' + String(M.daysInMonth(b.ym)).padStart(2, '0') ? today : b.ym + '-' + String(M.daysInMonth(b.ym)).padStart(2, '0')), asOf: ctx.now, adjVer: ver, carryStale: stale,
       drivers: out.map(function (x) { return { rcEmpId: x.rc_emp_id, name: x.name, nickname: x.nickname, jobPay: x.job_pay_st / 100, jobCount: x.job_count, allowance: x.allowance_st / 100, leaveDays: x.leave_days, deduct: x.deduct_st / 100, adjust: x.adjust_st / 100, adjusts: x.adjusts.map(adjPub), total: x.total_st / 100 }; }) } };
   }
 };

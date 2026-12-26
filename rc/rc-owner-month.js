@@ -77,7 +77,7 @@
     t.appendChild(tb); box.appendChild(t);
     if (x) {
       var s = el('table', { cls: 'rc-table', style: 'margin-top:10px' });
-      [['ค่าเที่ยว (' + x.jobCount + ' งานที่มีราคา)', x.jobPay], ['เบี้ยเลี้ยง', x.allowance], ['หักวันลา ' + x.leaveDays + ' วัน', -x.deduct]].concat((x.adjusts || []).map(function (a) { return [(a.st < 0 ? 'ปรับลด' : 'ปรับเพิ่ม') + (a.no ? ' งาน ' + a.no : '') + (a.d ? ' (' + K.thDate(a.d) + ')' : '') + ' ' + a.reason, a.st / 100]; }), [['รวมรับ', x.total]]).forEach(function (r, i, R) {
+      [['ค่าเที่ยว (' + x.jobCount + ' งานที่มีราคา)', x.jobPay], ['เบี้ยเลี้ยง', x.allowance], ['หักวันลา ' + x.leaveDays + ' วัน', -x.deduct]].concat((x.adjusts || []).map(function (a) { return [a.k === 'carry' ? a.reason : (a.st < 0 ? 'ปรับลด' : 'ปรับเพิ่ม') + (a.no ? ' งาน ' + a.no : '') + (a.d ? ' (' + K.thDate(a.d) + ')' : '') + ' ' + a.reason, a.st / 100]; }), [['รวมรับ', x.total]]).forEach(function (r, i, R) {
         s.appendChild(el('tr', { style: i === R.length - 1 ? 'font-weight:700' : '' }, [td(r[0]), td(bahtN(r[1]), 'r num')]));
       });
       box.appendChild(s);
