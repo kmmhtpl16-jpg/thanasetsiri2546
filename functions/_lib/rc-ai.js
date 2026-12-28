@@ -129,6 +129,9 @@ const baht = function (st) { return (st / 100).toLocaleString('en-US', { minimum
 const lit = function (c) { return (c / 100).toFixed(2); };
 const thd = function (d) { const p = d.split('-'); return Number(p[2]) + '/' + Number(p[1]) + '/' + String(Number(p[0]) + 543).slice(2); };
 export function billKey(s) { const d = plateDigits(s); return d.length >= 4 ? d.replace(/^0+/, '') : ''; }
+// เลขใบสั้น 1–3 หลัก (28 ธ.ค. 69 · ท่าทองไพบูลย์/มนตรีออกเลข 3 หลัก เดิมไม่ถูกตรวจเลขซ้ำเลย · เจอใบ 340 ใช้สองงานจริง)
+//   แยกดัชนีของตัวเอง 's<เลข>' ไม่ปนกับใบ ≥ 4 หลัก (เช่น 000124) · กติกาเข้มกว่า ดู pairShort
+export function shortKey(s) { const d = plateDigits(s), k = d.replace(/^0+/, ''); return d.length >= 1 && d.length <= 3 ? k : ''; }
 // ท่าต้นทางของงาน (18 ธ.ค. 69) = id สถานที่ที่ใกล้จุดเริ่มงานที่สุดและอยู่ในรัศมีของสถานที่นั้น · ไม่มีพิกัด/ไม่อยู่ในรัศมีไหน = null
 //   ท่าที่อยู่ติดกัน (จิราวัฒน์–จักรกฤษณ์ ห่าง ~130 ม.) จุดเริ่มอยู่กลาง ๆ = ไม่ชี้ขาด (ที่ใกล้สุดต้องใกล้กว่าที่ถัดไปอย่างน้อย SRC_GAP_M) → null
 const okLL = function (lat, lng) { return typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0); };
@@ -152,12 +155,12 @@ export function srcDiff(a, b, places) {
   return haversine({ lat: a.start_lat, lng: a.start_lng }, { lat: b.start_lat, lng: b.start_lng }) * 1000 > SRC_GAP_M;
 }
 // ดัชนีเลขซ้ำ (เดือนนี้ e · เดือนก่อน pe · เดือนถัดไป ne): b<เลข> → row_id ของงานแรกที่ลง · v<เลข> → รายการใบทุกงาน (ข้างล่าง)
-// คู่ [billKey, เลขที่แสดง, น้ำหนัก กก.|null] ของทุกใบในรูป (ไม่ซ้ำเลข) · รูปหลายใบ = น้ำหนักรายใบ (น้ำหนักรวมของรูปไม่ใช้)
-export function billPairs(ai) {
+// คู่ [billKey, เลขที่แสดง, น้ำหนัก กก.|null] ของทุกใบในรูป (ไม่ซ้ำเลข) · รูปหลายใบ = น้ำหนักรายใบ (น้ำหนักรวมของรูปไม่ใช้) · key = billKey (ปกติ) หรือ shortKey
+export function billPairs(ai, key) {
   const out = [], T = Array.isArray(ai && ai.tickets) ? ai.tickets : [];
   const wOk = function (w) { return Number.isSafeInteger(w) && w > 0 ? w : null; };
   const add = function (b, w) {
-    const k = billKey(b); if (!k) return;
+    const k = (key || billKey)(b); if (!k) return;
     const o = out.find(function (x) { return x[0] === k; });
     // เลขเดียวกันหลายใบในรูป: น้ำหนักตรงกัน/อีกใบไม่มี = ใช้ได้ · ขัดกัน = ไม่รู้ (null → เตือนไว้ก่อน · Codex srcdup r5 ข้อ 3)
     //   'x' ส่งต่อไปเก็บในรายการใบ ค้างตลอด (Codex srcdup r8 ข้อ 1)
@@ -230,6 +233,17 @@ export function pairOf(a, b) {
   if (a.d && b.d && a.d.slice(5) !== b.d.slice(5)) return both && a.w !== b.w ? 'diff' : 'src';
   return both && wApart(a.w, b.w) ? 'src' : 'same';
 }
+// เลขสั้น (1–3 หลัก): AI อ่านเลขเพี้ยนไปชนใบอื่นบ่อย → เลขตรงอย่างเดียวไม่พอ ต้องน้ำหนักตรงด้วย
+//   น้ำหนักเท่ากันเป๊ะ + วันเดียวกัน = 'same' · เท่ากันเป๊ะแต่วันไม่ตรง/ไม่รู้วัน = 'src'
+//   วันเดียวกัน + น้ำหนักไม่รู้ หรือเพี้ยน 1 ตัวเลข = 'src' · อย่างอื่น = 'diff'
+export function pairShort(a, b) {
+  const day = !!(a.d && b.d && a.d.slice(5) === b.d.slice(5));
+  if (a.w && b.w && a.w === b.w) return day ? 'same' : 'src';
+  return day && (!a.w || !b.w || diffN(String(a.w), String(b.w)) === 1) ? 'src' : 'diff';
+}
+const isShort = function (q) { return q[0][0] === 's'; };
+const wKey = function (q) { return (isShort(q) ? 's' : 'w') + q[0].slice(1); };
+const pairQ = function (q, a, b) { return isShort(q) ? pairShort(a, b) : pairOf(a, b); };
 // รวมข้อมูลของเลขหนึ่งจาก 3 เดือน · q = ['b<เลข>', เลขที่แสดง, กก.|null, วันที่บนใบ|null, [วันที่อื่นที่เป็นไปได้ (แก้ปีแล้ว / อ่านซ้ำได้)]]
 //   own = ผลอ่านของรูปนี้ (ครั้งนี้ + ครั้งก่อน ๆ ทุกเดือน: อ่านซ้ำได้ค่าขัดกัน = ต้องผ่านทุกค่า) · others = ผลอ่านของงานอื่น
 function ixLook(q, M, rowId, photoId) {
@@ -237,16 +251,16 @@ function ixLook(q, M, rowId, photoId) {
   let full = false;
   (Array.isArray(q[4]) ? q[4] : []).forEach(function (d) { if ((d === null || okYmd(d)) && !own.some(function (o) { return o.d === d; })) own.push({ row: rowId, ph: photoId, w: own[0].w, d: d }); });   // ต้องผ่านทุกวันที่ (เตือนเพิ่มได้ ไม่มีทางเตือนน้อยลง)
   M.forEach(function (m) {
-    const v = wParse(m['w' + n]); if (v.full) full = true;
+    const v = wParse(m[wKey(q)]); if (v.full) full = true;
     v.list.forEach(function (x) {
       if (x.row !== rowId) others.push(x);
       else if (x.ph === photoId && !own.some(function (o) { return o.w === x.w && o.d === x.d; })) own.push(x);
     });
     // ใบในดัชนีเก่าที่รู้น้ำหนัก: ใบนี้อ่านวันที่ได้หลังวันตัด แต่น้ำหนักเท่ากันเป๊ะ = อาจอ่านวันที่ผิด (Codex r1 ข้อ 2) → d 'old' = คนละวันใน pairOf
-    vParse(m['v' + n]).list.forEach(function (x) { if (x[0] !== rowId && typeof x[2] === 'number') others.push({ row: x[0], ph: x[1], w: x[2], d: 'old' }); });
+    if (!isShort(q)) vParse(m['v' + n]).list.forEach(function (x) { if (x[0] !== rowId && typeof x[2] === 'number') others.push({ row: x[0], ph: x[1], w: x[2], d: 'old' }); });
   });
   let old = null;
-  if (own.some(function (o) { return !o.d || o.d <= IX_OLD_TO; })) {
+  if (!isShort(q) && own.some(function (o) { return !o.d || o.d <= IX_OLD_TO; })) {   // เลขสั้นไม่เคยลงดัชนีเก่า
     old = ixOthers(M[0], M[1], M[2], q[0], rowId);
     old.mine = own.map(function (o) { return o.w; });   // น้ำหนักของรูปนี้ทุกค่า รวมที่เคยลงในดัชนีเก่า
     M.forEach(function (m) { vParse(m['v' + n]).list.forEach(function (x) { if (x[0] === rowId && x[1] === photoId && x[2] !== null) old.mine.push(x[2] === 'x' ? null : x[2]); }); });
@@ -259,7 +273,7 @@ export function ixNeed(keys, e, pe, ne, rowId, photoId) {
   const out = [], add = function (r) { if (out.indexOf(r) < 0) out.push(r); };
   keys.forEach(function (q) {
     const L = ixLook(q, [e, pe, ne], rowId, photoId);
-    L.others.forEach(function (x) { const p = L.own.map(function (o) { return pairOf(o, x); }); if (p.indexOf('src') >= 0 && p.indexOf('same') < 0) add(x.row); });
+    L.others.forEach(function (x) { const p = L.own.map(function (o) { return pairQ(q, o, x); }); if (p.indexOf('src') >= 0 && p.indexOf('same') < 0) add(x.row); });
     if (L.old && !L.old.full) L.old.rows.forEach(function (r) { if (oldApart(L.old, r)) add(r.row); });
   });
   return out;
@@ -277,7 +291,8 @@ export function ixBytes(x) { return new TextEncoder().encode(JSON.stringify(x)).
 //   ต้องผ่านกับ **ทุกผลอ่านของงานอื่น** (±1 เดือน) · ไม่ชัด/รายการไม่ครบ/โหลดแถวไม่ได้ = เตือนไว้ก่อน
 //   od = { 'rc_jobs/<id>': แถวงาน } · P = รายการสถานที่ · photoId = id รูปที่กำลังอ่าน · ใบน้ำมัน = แบบเดิม
 //   blocked = เดือนใดใน 3 เดือนเคยเขียนดัชนีไม่ได้ (ธง ix_full) → เตือนทุกใบ
-export function ixPlan(tbl, keys, e, pe, ne, rowId, row, od, P, photoId, blocked) {
+//   longOff = งานของเลข ≥ 4 หลักเกินเพดานโหลด → ไม่ดูท่าให้เลขยาวเลย (เหมือนเดิม) แม้บางงานถูกโหลดมาเพราะเลขสั้น
+export function ixPlan(tbl, keys, e, pe, ne, rowId, row, od, P, photoId, blocked, longOff) {
   const dup = [], put = [], hit = {}, M = [e, pe, ne];
   if (tbl !== 'jobs') {
     keys.forEach(function (q) { if (ixOthers(e, pe, ne, q[0], rowId).rows.length) dup.push(q); put.push([q[0], rowId, false]); });
@@ -285,11 +300,13 @@ export function ixPlan(tbl, keys, e, pe, ne, rowId, row, od, P, photoId, blocked
   }
   const near = M.some(function (x) { return Object.keys(x).length >= AI.IX_MAX - 64 || ixBytes(x) >= AI.IX_BYTES - 50000; });
   const idOk = ID_OK.test(String(rowId)) && ID_OK.test(String(photoId));
-  const far = function (r) { return srcDiff(row, od && od['rc_jobs/' + r], P); };
+  const shStop = !!blocked || Object.keys(e).length >= AI.IX_MAX / 2 || ixBytes(e) >= AI.IX_BYTES / 2;   // เลขสั้นใช้ดัชนีได้ถึงครึ่งเดียว ที่เหลือกันไว้ให้เลขยาว
   keys.forEach(function (q) {
-    const L = ixLook(q, M, rowId, photoId), wk = 'w' + q[0].slice(1);
-    const near1 = function (x) { return L.own.some(function (o) { const p = pairOf(o, x); return p === 'same' || (p === 'src' && !far(x.row)); }); };
-    const warn = !!blocked || L.full || (near && L.others.length > 0)
+    const L = ixLook(q, M, rowId, photoId), wk = wKey(q);
+    const far = function (r) { return !(longOff && !isShort(q)) && srcDiff(row, od && od['rc_jobs/' + r], P); };
+    const near1 = function (x) { return L.own.some(function (o) { const p = pairQ(q, o, x); return p === 'same' || (p === 'src' && !far(x.row)); }); };
+    const sh = isShort(q);   // เลขสั้น: ดัชนีเต็ม/ใกล้เต็ม = ไม่เตือนเหมา และไม่เขียนเพิ่ม (ไม่กินที่ของเลข ≥ 4 หลัก)
+    const warn = (!sh && (!!blocked || (near && L.others.length > 0))) || L.full
       || L.others.some(near1)
       || (!!L.old && (L.old.full || L.old.rows.some(function (r) { return near || !oldApart(L.old, r) || !far(r.row); })));
     if (warn) {   // hit = งานที่ทำให้เตือนจริง (ไว้บอกหมายเลขงานบนป้าย) · เตือนเพราะรายการไม่ครบ/ไม่รู้ใบไหน = ว่าง
@@ -297,11 +314,13 @@ export function ixPlan(tbl, keys, e, pe, ne, rowId, row, od, P, photoId, blocked
       L.others.forEach(function (x) { if (near1(x)) add(x.row); });
       if (L.old) L.old.rows.forEach(function (r) { if (!oldApart(L.old, r) || !far(r.row)) add(r.row); });
     }
+    if (sh && (near || shStop)) return;
     // ลงผลอ่านในเดือนของแถวนี้เสมอ (รวมผลอ่านครั้งก่อนของรูปนี้ที่อยู่เดือนอื่น) · ไม่ทับของเดิม
     const v = wParse(e[wk]), was = e[wk] || '';
     if (!idOk) v.full = true;
     else L.own.forEach(function (o) {
       if (v.list.some(function (x) { return x.row === rowId && x.ph === photoId && x.w === o.w && x.d === o.d; })) return;
+      if (sh && v.list.length >= W_MAX) v.list.shift();   // เลขสั้นวนใช้ซ้ำบ่อย: เต็ม = ทิ้งผลอ่านเก่าสุด ไม่ติด "*" (ไม่งั้นเตือนเหมา)
       if (v.list.length < W_MAX) v.list.push(o); else v.full = true;
     });
     const now = wFormat(v); if (now !== was) put.push([wk, now, true]);
@@ -316,17 +335,19 @@ function ticksOf(ai, ref) {
   const T = Array.isArray(ai.tickets) ? ai.tickets : [], n = ai.tickets_n;
   if (!Number.isSafeInteger(n) || n < 0 || (T.length ? n !== T.length : n > 1)) return null;
   const wOk = function (w) { return Number.isSafeInteger(w) && w > 0 ? w : null; };
-  const list = (T.length ? T : [ai]).map(function (t) { return { k: billKey(t && t.bill_no), w: wOk(t && t.weight_kg) }; });
+  const list = (T.length ? T : [ai]).map(function (t) { const k = billKey(t && t.bill_no); return { k: k || shortKey(t && t.bill_no), sh: !k, w: wOk(t && t.weight_kg) }; });
   const d = T.length > 1 ? null : rawDate(ai.date_raw, ref), d2 = typeof ai.date_re === 'string' ? rawDate(ai.date_re, ref) : null;
   return { list: list, d: d && d2 && d2.slice(5) !== d.slice(5) ? null : d };   // อ่านสองครั้งได้คนละวัน = วันที่เชื่อไม่ได้ ไม่ใช้ · หลายใบในรูป = มีวันที่เดียว ไม่รู้ว่าของใบไหน → ไม่ใช้ (Codex similar r1)
 }
 // สองรูปเป็นคนละใบแน่ไหม: ใบทุกคู่ต้องต่างกันอย่างน้อย 2 ใน 3 อย่าง (เลขบิล · วันที่ · น้ำหนัก) · อ่านไม่ได้ = ไม่นับว่าต่าง
 //   (อ่านเพี้ยนอย่างเดียวจึงไม่พอให้ป้ายหลุด) · วันที่ดูแค่วัน/เดือน: ต่างแค่ปี = AI อ่านปีเพี้ยน ไม่นับว่าต่าง (28 ธ.ค. 69)
+//   เลขสั้น 1–3 หลัก: AI อ่านเพี้ยนพร้อมน้ำหนักได้ (ของจริง: ใบเดียวกันอ่านเป็น 395/12850 กับ 365/12650) → นับว่าเลขต่างเฉพาะเมื่อน้ำหนักต่างกัน ≥ 2 ตัวเลข และห่างกันชัด (wApart)
+const noDiff = function (x, y) { return !!(x.k && y.k && x.k !== y.k) && (!(x.sh || y.sh) || !!(x.w && y.w && String(x.w).length === String(y.w).length && diffN(String(x.w), String(y.w)) >= 2 && wApart(x.w, y.w))); };
 export function ticketsDiffer(a, b, ref) {
   const A = ticksOf(a, ref), B = ticksOf(b, ref);
   if (!A || !B) return false;
   return A.list.every(function (x) { return B.list.every(function (y) {
-    return (x.k && y.k && x.k !== y.k ? 1 : 0) + (A.d && B.d && A.d.slice(5) !== B.d.slice(5) ? 1 : 0) + (x.w && y.w && x.w !== y.w ? 1 : 0) >= 2;
+    return (noDiff(x, y) ? 1 : 0) + (A.d && B.d && A.d.slice(5) !== B.d.slice(5) ? 1 : 0) + (x.w && y.w && x.w !== y.w ? 1 : 0) >= 2;
   }); });
 }
 // ป้ายนี้ให้ AI ตัดสินได้ไหม → รายชื่อรูปคู่ · มีไฟล์ซ้ำเป๊ะ/คู่ที่ไม่ใช่รูปงาน/รายชื่ออาจถูกตัด (เต็ม 5) = null (คงป้าย)
@@ -767,6 +788,7 @@ async function aiOne(env, id, model0, nowMs, canRe) {
           const tr2 = typeof ai.date_re === 'string' ? rawDate(ai.date_re, row.job_date) : null, alt = [yearFix(td, row.job_date), tr2, yearFix(tr2, row.job_date)].filter(function (x) { return x && x !== td; });
           if (td && tr2 && td.slice(5) !== tr2.slice(5)) alt.push(null);   // อ่านสองครั้งได้คนละวัน = ไม่รู้วันที่จริง ห้ามใช้วันที่ยืนยันว่าคนละใบ (Codex r2 ข้อ 3)
           billPairs(ai).forEach(function (p) { keys.push(['b' + p[0], p[1], p[2], td, alt]); });
+          billPairs(ai, shortKey).forEach(function (p) { keys.push(['s' + p[0], p[1], p[2], td, alt]); });
         } else if (ai.conf >= AI.CONF_MIN && s.tbl === 'fuel' && s.field === 'photos_receipt' && rcptKey(ai.receipt_no)) keys.push(['r' + rcptKey(ai.receipt_no), ai.receipt_no]);
         const date = s.tbl === 'jobs' ? row.job_date : row.fuel_date;
         if (keys.length && typeof date === 'string' && /^\d{4}-\d{2}/.test(date)) {
@@ -775,18 +797,21 @@ async function aiOne(env, id, model0, nowMs, canRe) {
           const e = Object.assign({}, (ix[xp] && ix[xp].e) || {}), pe = (ix[pp2] && ix[pp2].e) || {}, ne = (ix[np2] && ix[np2].e) || {};
           let put = false;
           // งานอื่นที่ใช้เลขเดียวกัน ต้องโหลดมาดูท่า (เฉพาะงานที่อ่านน้ำหนักได้ · เกิน ROWS_MAX = ไม่โหลด → เตือนแบบเดิม)
-          let P = [], od = {};
+          let P = [], od = {}, longOff = false;
           if (s.tbl === 'jobs') {
-            const op = ixNeed(keys, e, pe, ne, s.row_id, id).map(function (r) { return 'rc_jobs/' + r; });
-            if (op.length && op.length <= AI.SRC_ROWS_MAX) { od = await tGet(env, tx, op.concat(['rc_config/places'])); P = od['rc_config/places'] && Array.isArray(od['rc_config/places'].items) ? od['rc_config/places'].items : []; }
+            const jobsOf = function (K) { return ixNeed(K, e, pe, ne, s.row_id, id).map(function (r) { return 'rc_jobs/' + r; }); };
+            const op0 = jobsOf(keys.filter(function (q) { return !isShort(q); })), op = op0.length <= AI.SRC_ROWS_MAX ? op0 : []; longOff = op0.length > AI.SRC_ROWS_MAX;
+            // เลขสั้นนับเพดานแยก: มีมากแค่ไหนก็ไม่ทำให้เลข ≥ 4 หลักโหลดท่าไม่ได้
+            const ops = jobsOf(keys.filter(isShort)); if (ops.length <= AI.SRC_ROWS_MAX) ops.forEach(function (k) { if (op.indexOf(k) < 0) op.push(k); });
+            if (op.length) { od = await tGet(env, tx, op.concat(['rc_config/places'])); P = od['rc_config/places'] && Array.isArray(od['rc_config/places'].items) ? od['rc_config/places'].items : []; }
           }
           const blocked = [ym, pym, nym].some(function (x) { return u2.ix_full.indexOf(x) >= 0; });
-          const plan = ixPlan(s.tbl, keys, e, pe, ne, s.row_id, row, od, P, id, blocked);
+          const plan = ixPlan(s.tbl, keys, e, pe, ne, s.row_id, row, od, P, id, blocked, longOff);
           // หมายเลขงานที่ซ้ำ (19 ธ.ค. 69): โหลดเฉพาะงานที่ยังไม่ได้โหลด · อ่านในธุรกรรมก่อนเขียน
           const hp = Array.from(new Set([].concat.apply([], plan.dup.map(function (q) { return (plan.hit[q[0]] || []).slice(0, 3); })))).map(function (r) { return 'rc_jobs/' + r; }).filter(function (x) { return !(x in od); });
           let jx = {}; if (hp.length) try { jx = await tGet(env, tx, hp); } catch (e) { if (/ABORTED/.test(String(e && e.message))) throw e; }   // อ่านเลขงานไม่ได้ = เตือนว่า "งานอื่น" แบบเดิม ไม่ทำให้รูปนี้ล้ม (Codex r1)
           const jd = Object.assign({}, od, jx);
-          plan.dup.forEach(function (q) { why.push((q[0][0] === 'b' ? 'เลขบิล ' : 'เลขใบเสร็จ ') + q[1] + ' ซ้ำกับ' + (s.tbl === 'jobs' ? dupWho(plan.hit[q[0]], jd) : 'ใบน้ำมันอื่น')); });
+          plan.dup.forEach(function (q) { why.push((q[0][0] !== 'r' ? 'เลขบิล ' : 'เลขใบเสร็จ ') + q[1] + ' ซ้ำกับ' + (s.tbl === 'jobs' ? dupWho(plan.hit[q[0]], jd) : 'ใบน้ำมันอื่น')); });
           plan.put.forEach(function (kv) {
             if (e[kv[0]] && !kv[2]) return;
             if (e[kv[0]] && e[kv[0]] === kv[1]) return;
