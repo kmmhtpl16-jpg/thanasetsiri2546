@@ -6025,9 +6025,22 @@ function rvPaintMonth(m, drivers, list){
                 : '<div class="hint" style="margin-top:4px">'+(done?'ทุกคนอยู่ในช่วง':'เดือนนี้ยังไม่จบ — เตือนขั้นต่ำเมื่อจบเดือน · ตอนนี้ยังไม่มีใครเกินเพดาน')+'</div>');
 }
 
+/* [stated 28 ธ.ค. 69 คุณหลิง] "งานรออนุมัติ อยากให้เรียงจากงานเก่าสุดขึ้นก่อน" — เฉพาะหน้านี้ · sorted() กลางไม่แตะ (วันนี้/งานทั้งหมด ยังใหม่สุดก่อน) */
+function waitSorted(){
+  return waiting().sort(function(a,b){ return a.date!==b.date ? (a.date<b.date?-1:1) : (a.at||0)-(b.at||0); });
+}
+/* กดยืนยันราคาแล้วจออยู่ที่เดิม: ใบถัดไปขึ้นมาแทนตำแหน่งใบที่เพิ่งยืนยัน (เดิมเด้งขึ้นบนสุดทุกครั้ง) · ไม่มีใบถัดไป = ใบก่อนหน้า */
+function waitNext(c){
+  var n=c.nextElementSibling||c.previousElementSibling, id=n&&n.getAttribute("data-job"), top=c.getBoundingClientRect().top;
+  return function(){
+    if(!id || tab!=="wait") return;
+    var e=$("waitList").querySelector('[data-job="'+id+'"]');
+    if(e) window.scrollBy(0, e.getBoundingClientRect().top-Math.max(top, 70));   /* หัวการ์ดเลยขอบบนไปแล้ว = ให้เห็นหัวใบถัดไป */
+  };
+}
 function renderWait(){
   renderPendBanner();
-  var list=sorted(waiting());
+  var list=waitSorted();
   renderNightAsk("nightAsk2", list);   /* งานที่ยังไม่ปิด แต่คนขับแจ้งนอนหน้างานไว้ */
   var host=$("waitList"); host.innerHTML="";
   if(!list.length){ host.innerHTML='<div class="card pad hint">ไม่มีงานค้าง — ทุกงานมีค่าเที่ยวครบแล้ว</div>'; return; }
@@ -6270,7 +6283,8 @@ function renderWait(){
         else if(!isFlat(v, m)) DB.rate.push({id:uid("r"), type:j.type, label:j.label, price:bookP, unit:m, at:today(),   /* ชื่องานใหม่ในวันเหมา: ไม่จำ 50 เป็นราคาประจำชื่องาน (14 ธ.ค. 69) */
                            mat:j.mat||"", dest:j.dest||""});
       }
-      save(); toast("ใส่ค่าเที่ยวแล้ว "+baht(payOf(j))+" บาท"); go("wait");
+      var stay=waitNext(c);
+      save(); toast("ใส่ค่าเที่ยวแล้ว "+baht(payOf(j))+" บาท"); go("wait"); stay();
     };
     form.appendChild(lab); if(labT) form.appendChild(labT); form.appendChild(labM); form.appendChild(lab2); form.appendChild(labQ);
     if(tWarn) form.appendChild(tWarn);
